@@ -119,6 +119,34 @@ proxy, image tags, installing it on a phone.
 | [Architecture](docs/ARCHITECTURE.md) | Data model, auth flow, offline design, decisions |
 | [Development](docs/development.md) | Dev environment, quality gates, and the Claude Code workflow this project is built with |
 
+## Development
+
+This project is developed hand in hand with [Claude](https://claude.com/claude-code) (Anthropic's AI,
+through Claude Code). Claude writes most of the code, tests and documentation; the maintainer sets the
+direction, takes the decisions, reviews and merges every pull request, and is the only one who acts on
+production instances. Commits do not carry per-commit co-author lines: this section is the attribution
+for the whole repository.
+
+Every feature goes through the same process (the workflow is in [CLAUDE.md](CLAUDE.md), the details in
+[docs/development.md](docs/development.md)):
+
+1. **Brainstorming**: the idea is discussed with the maintainer; open questions are asked, not
+   assumed.
+2. **Planning**: a plan in `docs/plans/` (design, decisions, scope), split into self-contained tasks
+   in `docs/tasks/`.
+3. **Refuting**: the plan and each task are challenged before any code: assumptions checked against
+   the code, alternatives weighed, risks named.
+4. **Build**: one task at a time, one commit per task, on one branch per feature (or per phase).
+5. **QA**: an independent QA agent re-runs every check from scratch and returns the task until it
+   passes; evidence is kept per task.
+6. **CI and release**: the pull request goes green in CI (`ci.yml`: backend, frontend, and end-to-end
+   with an accessibility gate; a dependency audit reports without blocking), the maintainer merges
+   (`site-deploy.yml` then publishes the landing), and releases are tagged with their upgrade notes in
+   [docs/upgrade.md](docs/upgrade.md).
+
+Bugs and improvements found along the way are tracked as
+[GitHub issues](https://github.com/cibrandocampo/nudge/issues).
+
 ## License
 
 [MIT](LICENSE) © 2026 Cibrán Docampo Piñeiro. Use it, change it, distribute it,

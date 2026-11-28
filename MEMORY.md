@@ -1,0 +1,314 @@
+# MEMORY — Nudge
+
+Project knowledge that the code does not say by itself: traps, decisions, environment quirks and
+recurring patterns. Conventions in the `memory-conventions` skill; read this file at the start of
+every plan, run, QA, fix and audit. Task ids (T124…) are provenance: the task files in `docs/tasks/`
+hold the detail. Paths under `docs/tasks/evidence/` are local proof (git-ignored).
+
+## Architecture decisions
+
+- **Consumption order** (T124): `Stock.consumable_lots()` never returns an expired lot
+  (`expiry_date <= today`), then orders by expiry ascending (nulls last), `lot_number`, `quantity`
+  (the opened box first), `created_at`. Selecting an expired lot raises `LotExpired` → 422
+  `lot_expired`. `requires_lot_selection` = `Stock.has_lot_choice()` (more than one consumable
+  `(lot_number, expiry_date)` group). The frontend mirror is `consumptionOrder(lots, expiryToday())`
+  in `utils/lotsForSelection.js`, used by the picker and the optimistic consume; the picker asks for
+  the lot, never the box (T125).
+- **Lot selection on routines**: confirming a routine that consumes lot-numbered stock opens
+  `LotConsumeModal` (one step, the lot). Backend: `consumed_lots` JSONField on `RoutineEntry`,
+  `requires_lot_selection` on `Routine`.
+- **Stock mutations always run inside `transaction.atomic()`**.
+- **Audience and accessibility** (UX audit, 2026-11-18): users are the account owner and family,
+  older people included, and the general public; **WCAG 2.2 AA is mandatory**, 44–48 px targets a
+  usability goal. Status colours are teal / amber / crimson: an equal-luminance red and amber
+  collapse under deuteranopia.
+- **Inventory** (T090–T098, reworked in T200–T206): one filtered list of compact `StockRow`s with
+  client-side search and filter chips (the chosen filter and the scroll offset persist in
+  `utils/inventoryPrefs.js`; the old per-group collapse is cleared by `clearLegacyInventoryPrefs`),
+  swipe to consume, per-user pinned products (`UserStockPin`, no limit; the seed pins
+  `SEED.pinnedForUser1`), several personal categories per product. Follow-up pending: remove
+  `Stock.group` and the single-category API in a later release.
+- **Dependency policy** (2026-11-04): latest within the current major; a major is a separate,
+  deliberate task. Django stays on **5.2 LTS**. Dependabot is limited to stable minor and patch.
+- **Image pins**: Postgres `17-alpine`, Redis `8-alpine` (floating tag: `docker pull` it, the cached
+  tag goes stale). Changing the Postgres major in dev needs
+  `docker volume rm nudge-dev_postgres_data`, then `up -d --build` + migrate + seed; production has
+  `scripts/upgrade-postgres.sh` and `docs/upgrade.md`.
+- **redis-py 8.2** (T217): RESP3 is negotiated; its 5 s socket-timeout default does not reach Celery,
+  because kombu passes `socket_timeout=None` explicitly. Check the live pool, not the docs, if kombu
+  changes.
+
+## Gotchas
+
+### Backend
+
+- **WARNING logs are disabled during tests** (`logging.disable(logging.WARNING)` in `settings.py` when
+  `test` is in argv): `assertLogs(level="WARNING")` never captures. Only ERROR is assertable; assert a
+  WARNING path by its outcome.
+- **The dev `celery` container does not autoreload** (the backend does): after editing `tasks.py` or
+  `services.py`, `restart celery` before any live check, or the worker runs stale code and a new task
+  is silently missing (T115).
+- **`regulatory/tests.py` has a module-level network guard** (`_network_guard` patches
+  `aemps._session.get` to raise "A test reached the network"). A test class with
+  `REGULATORY_FETCH_ENABLED=True` must patch every client call it triggers: the daily sync also
+  fetches leaflets (T115).
+- **Celery eager + `self.retry()`** runs the retries inline and re-raises `Retry` out of `apply()`.
+  Test retrying tasks by patching `task.retry` (assert the countdown) and
+  `task.apply(args, retries=MAX)` for the give-up branch (T110). `transaction.on_commit` needs
+  `self.captureOnCommitCallbacks(execute=True)`.
+- **Backend coverage = `coverage run manage.py test`**, as CI does (`fail_under = 95` in
+  `pyproject.toml`). pytest is not installed; older task files (T09x) wrote
+  `coverage run -m pytest`, which fails. The suite prints seed output after its summary: grep
+  `^Ran |^OK|^FAILED` from the full output, never `tail`.
+- **Never hardcode calendar dates for lot expiries in tests**: use `date.today() + timedelta(...)`.
+  T124 found `StockConsumeLotsMethodTests` passing only because its "2026-06-01" lot had silently
+  expired.
+- **`QueryBudgetTests` asserts an exact query count per list endpoint.** A legitimate
+  `prefetch_related` raises the constant by 1: update it *and* prove constancy with a
+  `CaptureQueriesContext` test that adds rows; the constant alone cannot tell "one more prefetch"
+  from an N+1.
+- **DRF stringifies every value in a `ValidationError` detail** (`{"max": 4}` arrives as `"4"`,
+  `code` wrapped in `ErrorDetail`). For a typed error body return a plain `Response(..., status=400)`.
+  A nested `many=True` serializer reports item errors keyed by index
+  (`{"lot_selections": {"0": {"quantity": [...]}}}`), not as a list.
+- **List endpoints are paginated** (`PageNumberPagination`, `PAGE_SIZE=50`): backend tests read
+  `res.data["results"]`; the frontend hides it with `data.results ?? data`.
+- **A token for a deleted user** (an E2E reseed deletes the user a manual tester is logged in as)
+  used to answer 500 from the idempotency middleware and from simplejwt's refresh serializer; both
+  answer 401 since 2026-11-05, so the client goes to login. Don't run E2E or reseed while someone is
+  testing by hand.
+
+### Frontend
+
+- **React Query `staleTime` is 30 s**: `setQueryData` alone leaves a hand-patched entry as all the
+  UI sees; invalidate as well (`['stock']` prefix-matches `['stock', id]`).
+- **A hard reload restores the persisted cache as fresh**: within the persister's 1 s throttle,
+  recent writes are lost. Fixed in the app (`refreshRestoredCache` in `query/queryClient.js`
+  invalidates every restored query); if "a reload loses a write" comes back, check that hook is still
+  wired before blaming the test. Never debug cache behaviour with `page.goto`: the app navigates
+  client-side. A 412 in an E2E backend log with no GET of that resource since the last write is a
+  helper reloading too early (T106).
+- **`queryClient.clear()` / `removeQueries` strand mounted observers**: a later `setQueryData` on the
+  same key creates a new query the observer never sees. Write the value the UI must see first, then
+  clear (`AuthContext.logout`, T104).
+- **The persister writes up to 1 s late** (`createAsyncStoragePersister` throttle, latest args): a
+  test waiting for a persisted snapshot needs a timeout of 2× the interval (T104). The IndexedDB
+  database is idb-keyval's `keyval-store`; `nudge-query-cache` is only the key inside it.
+- **Saving a scroll offset on unmount records 0**: navigating away fires a reset-to-0 `scroll` after
+  `location.pathname` changes but before teardown. Track the offset into a ref from a `scroll`
+  listener, ignore events whose `window.location.pathname` differs from the one captured at mount
+  (from `window.location`, not the router), and seed the ref from the restored value (T096).
+- **`ResizeObserver` `contentRect` excludes padding**: for a sticky offset use
+  `getBoundingClientRect().height`.
+- **react-i18next 18: `i18n` from `useTranslation` is a new Proxy after every language change**
+  (T219): never put it in hook deps; effects use `import i18n from 'i18next'`. To sweep a scene in
+  en/es/gl on the dev server, `await import('/src/i18n/index.js')` in `page.evaluate` returns the
+  app's own instance.
+- **An update outside `act()` fails the test** (guard in `src/test/setup.js`). The setup also makes
+  React Query notify synchronously. When it fires: await what the component does before the test
+  ends — `waitFor` the final UI, `act()` around raw `focus()`/`blur()`/`dispatchEvent`,
+  `flushQueueReads()` (`src/test/helpers.jsx`) for anything reading the offline queue — and never
+  clear the queue in a file-level `afterEach` while a consumer is mounted.
+- **Vitest 5.1** (T216): `clearMocks` is on by default. An overlay (`useOverlay`) released by an
+  unmount pops history from a passive effect that can land after a DOM `waitFor` returns, failing
+  the act guard on `MemoryRouter` only on a slow machine; wait for the router state (`OverlayDepth`
+  probe in `PendingBadge.test.jsx`). Reproduce such races by making `globalThis.setImmediate`
+  busy-wait 3 ms in a temp copy.
+- **Unit tests asserting post-mutation UI need a stateful MSW handler**: `onSuccess` invalidates and
+  the refetch replays a static handler's pre-mutation payload, silently undoing the optimistic state
+  (flip a flag in the POST handler, as `DashboardPage.test.jsx` does).
+- **`BarcodeScannerModal` tests share a module-level `cameraQueue`**: a test that leaves a
+  `getUserMedia` promise pending wedges every later test in the file. Always settle a `deferred()`
+  camera request before the test ends (T055).
+- **Lot fixtures that reach the picker or the optimistic consume are filtered by today** (T125): use
+  a fixed `TODAY` (`lotsForSelection(stock, TODAY)`), `vi.useFakeTimers({ toFake: ['Date'] })`, or
+  far-future years (2099).
+- **Coverage gates are not uniform**: statements/functions/lines 95, **branches 93**
+  (`vitest.config.js`, re-baselined at the Vitest 2→4 upgrade). Read the `ERROR: Coverage for X`
+  line, not the exit code. To find uncovered branches, run with `--coverage.reporter=json` and pair
+  `d.b[id]` with `d.branchMap[id].locations[i]` in `coverage-final.json`. Fix your own files; check a
+  branch is reachable before testing it (dead branches are deleted, not covered).
+- **Codecov gates on patch coverage** (95 %): measure it before pushing. JSON coverage, rewrite
+  `/app/src/...` keys to `frontend/src/...`, intersect with the changed lines of
+  `git diff -U0 origin/main -- frontend/src` (untracked files count as fully new), skip CSS/JSON and
+  test files. Backend equivalent: `coverage json`.
+- **CSS Modules fail silently in two ways**: a missing class renders unstyled (caught by
+  `src/test/cssModuleReferences.test.js`; a local binding shadowing the stylesheet import shows as a
+  violation — rename the binding, don't weaken the guard), and two single-class selectors from
+  different files are decided by bundle order (double the selector, `.iconDanger.iconDanger`, so
+  specificity decides; T045).
+- **Testing Library**: `renderWithProviders` always renders the toast region (`toBeEmptyDOMElement`
+  fails); CSS module classes are non-scoped in tests (`toHaveClass('depletionWarning')` works);
+  `vi.spyOn` returns an existing mock, so restore spies in `afterEach`; `setup.js` clears
+  `localStorage` and `sessionStorage` between tests.
+- **`eslint-plugin-react-hooks` ≥ 7.1 has `react-hooks/refs`**: never read or write `ref.current`
+  during render.
+- **npm `~X.Y` locks the minor** (`~5.62` = `>=5.62.0 <5.63.0`), the opposite of pip's `~=`: bumping
+  a minor means editing the pin. `uuid` is gone: use `crypto.randomUUID()`.
+- **Two coverage runs at once in the frontend container collide** (`ENOENT
+  /app/coverage/.tmp/coverage-0.json` with every test green): give one its own dir,
+  `--coverage.reportsDirectory=/tmp/coverage-<task>`.
+- **Production CSP** (T055, `frontend/nginx-security-headers.conf`): no inline `<script>`, `<style>`
+  or `style=""` markup (React style props are fine: they go through the CSSOM), images only `'self'`
+  and `data:`, no third-party origins, wasm only through `'wasm-unsafe-eval'`. `vite preview` mirrors
+  it; `e2e/tests/csp.spec.js` fails on any violation. After editing the include, restart
+  `frontend-preview`. To test the real nginx, run `nginx:alpine` with `nginx.conf` and the include
+  bind-mounted over `frontend/dist` on host port **5173** (it is in the dev `CSRF_TRUSTED_ORIGINS`;
+  other ports 403 the admin specs); a file bind mount keeps the old inode after `sed -i`, so recreate
+  the container.
+- **Dark theme**: dark tokens live in two identical blocks of `index.css`; a new light `--c-*` token
+  needs its dark value in both, or `src/test/darkTheme.test.js` fails (T147).
+- **i18n keys** are flat objects with dotted keys (`"lot.modal.title"`), the same set in `en`, `es`
+  and `gl` (633 each on 2026-11-28); parity is checked by comparing the key sets.
+- **Run the E2E suite after any change to a form's or list's shape**, not only the unit suite:
+  `e2e/tests/helpers/stocks.js` drives the stock form directly (T049).
+
+### E2E
+
+- **Build** `docker build -f e2e/Dockerfile -t nudge-e2e ./e2e`; run with `--network host`. Two
+  projects: `chromium-dev` → 15173, `chromium-preview` → 14173 (needs
+  `--profile preview up -d frontend-preview`). **`BASE_URL` overrides both projects**: for a full run
+  leave it unset, or the preview specs hit the dev server and `csp.spec` fails.
+- **`e2e/.dockerignore` must exclude `node_modules`**, or `COPY . .` overwrites the image's
+  Playwright. `@playwright/test` must match the `mcr.microsoft.com/playwright:v<X>-jammy` base tag
+  (1.64.1 on 2026-11-28). The image copies `tests/`: mount `-v "$PWD/e2e/tests":/e2e/tests` to run
+  current edits without rebuilding.
+- **A backend file edit during an E2E run fails it**: Django's dev server autoreloads and drops
+  requests for ~30 s. Before calling a spec flaky, compare `grep -c "changed, reloading"` in the
+  backend log before and after the run. Never overlap E2E runs: they share the seeded DB.
+- **`npm run build` in the dev frontend container overwrites the preview's bundle** (both bind-mount
+  `frontend/`), without `VITE_E2E_MODE=true`: restart `frontend-preview` before a full suite. Before
+  trusting a preview run, check the served bundle (grep `/assets/index-*.js` for a test id the change
+  introduced).
+- **Ad-hoc browser scripts**: a plain `import { chromium } from '@playwright/test'` script mounted as
+  a single file into `/e2e` (`-v script.mjs:/e2e/x.mjs`), never under `/work` (ESM resolves packages
+  from the script's folder). A throwaway spec mounted inside `tests/` leaves an empty root-owned file
+  on the host: delete it before committing. Files written to a mounted dir are root-owned; fix a
+  root-owned subdir with `docker run --rm -v dir:/s alpine chown -R "$(id -u):$(id -g)" /s`.
+- **Seed users and language**: login is email-based (`loginAs(page, email, password)`: Email → Continue →
+  Password → Sign in); the profile language applies from sign-in (T148), so María (`es`) and Laura
+  (`gl`) sessions are never in English. Navigate with `helpers/navigation.js` (`navLink`,
+  `row-open-detail`), never by an English label. `enterEditMode(page)` enters «Edit» mode (T153);
+  `chooseFromMoreMenu(page, testId)` opens the «More» menu (T152).
+- **Assert through names, not markup**: `filter({ hasText })`, test ids, ARIA roles. The stock row
+  has four invisible contracts — `data-testid="product-card"`, the «Open details» button,
+  the «Consume 1 unit» label, and the name preceding the quantity (`readNumericValue` takes the first
+  number). Locate rows by `product-card` and take `.first()` when several can match.
+- **Every "flaky" spec so far had a real cause**: unstable locators re-evaluated after a refetch,
+  assertions on an intermediate render (two queries landing at different times: wait for the final
+  state, not the first render), test logic, `count()`/`all()` not
+  auto-waiting, and the `unshare.spec` helper deleting a non-existent IndexedDB database. Fix with
+  deterministic waits, never bigger timeouts.
+- **`aria-disabled="true"` is not actionable for Playwright**: assert the state and `title`, then
+  `click({ force: true })` if the handler is what is under test.
+- **Routine completion waits for the card's exit animation** (~320 ms): the log POST fires after
+  the click, so a spec that clicks the check and then reloads must wait for the POST response.
+  `offline-mutations` asserts the card leaves Today within 500 ms. `e2e/screenshots.js` also locates
+  routine cards (touch contexts: reach the ✓ with `focus()` + Enter).
+- **Regulatory E2E must not touch the live CIMA**: CI sets `REGULATORY_FETCH_ENABLED=false`, the dev
+  `.env` may not; link to a CN the seed already fetched (`SEED.regulatory.*.cn`). The API wants
+  `If-Unmodified-Since` as `new Date(iso).toUTCString()`, not ISO (T114).
+- **Forcing a queue `error`** (T155): `setReachable(false)` alone still reaches the server; abort the
+  route first, wait for `pending-badge`, swap to a 400, `setReachable(true)` and dispatch `online`.
+- **Accessibility gate** (T138, `e2e/tests/a11y.spec.js`): axe over the audit scenes × Pixel 7,
+  1280 px and Pixel 7 dark; fails on serious/critical; reseeds in `afterAll`. A scene must assert it
+  reached its state before axe runs; each scene is analysed from `scrollTo(0,0)` (controls straddling
+  the sticky header or the fixed bar are reported otherwise).
+- **axe `target-size`** (T141): `pointer-events: none` does not exempt a focusable widget; a target
+  fully covered by another element passes.
+- **The fake camera** lives in `e2e/fakeCamera.js`, shared with `e2e/screenshots.js`; Playwright
+  accepts `launchOptions` only file-wide (`test.use`), not per `describe`.
+- **Time of day**: CI runs the full suite at any hour, so a spec that depends on "today" or "in 2 h"
+  fails at night unless it seeds relative to the user's time zone (the seed users are on
+  `Europe/Madrid`).
+- **Ad-hoc scripts in Spanish or Galician**: the seed gives the main user `language: "en"` and the
+  profile language applies from sign-in, so `PATCH /api/auth/me/ {language}` and set `i18nextLng`
+  (reseed afterwards).
+- **Push notifications from a script**: with full Chromium, drive the real Service Worker through
+  `context.serviceWorkers()[0].evaluate`: dispatch `new PushEvent('push', {data})`, read
+  `registration.getNotifications()`, dispatch `notificationclick` (T119).
+- **Contacts and sharing are keyed by email** (T197): add by email (`add-contact-email`); rows show
+  the full name, never the username.
+- **Full "×3" runs**: mount `test-results` and pass `--trace=retain-on-failure`, or a rare failure
+  leaves nothing to diagnose. Notifications in ad-hoc scripts need `chromium.launch({ channel:
+  'chromium' })` (the headless shell reports `denied`).
+- **Screenshots** (`make screenshots`): most PNGs differ byte-wise even without a UI change (relative
+  times in the seed); diff the md5s and review what really changed. A feature that only renders with
+  data is absent unless the seed creates it.
+
+### Docker and git
+
+- **Always `--env-file .env`** with the dev compose: without it `POSTGRES_PASSWORD` is blank.
+- **When the backend container is not running** (port conflict), use `docker compose run --rm
+  backend`, not `exec`.
+- **Throwaway Python** for analysis scripts: `docker run --rm --entrypoint python -v <dir>:/x
+  nudge-dev-backend /x/script.py`; without `--entrypoint` the image waits for the DB and hangs (T137).
+- **The dev frontend image is `dev/Dockerfile.frontend`**, not `frontend/Dockerfile` (the production
+  multi-stage build).
+- **Two `node_modules` volumes**: `nudge-dev_frontend_node_modules` (dev) and
+  `nudge-dev_frontend_preview_node_modules` (preview). A stale preview volume fails as a Rolldown
+  resolve error on `frontend-preview` only: `rm -sf frontend-preview`, remove the volume,
+  `up -d --build`. Regenerate the lockfile from scratch when bumping majors
+  (`docker run --rm -v "$PWD/frontend":/app -w /app node:24-alpine sh -c 'rm -f package-lock.json && npm install'`).
+- **`git stash -u` half-fails here**: Docker leaves root-owned untracked dirs, the stash is created
+  but the cleanup stops halfway. To carry uncommitted work onto a new branch, `git switch -c <branch>
+  origin/main` when the tree equals `origin/main` (true after a squash merge).
+- **Local production compose** (`docker-compose.yml` as a throwaway project): `postgres_data` is a
+  bind mount of `DATA_PATH` (default `./data`), so export `DATA_PATH` to a scratch dir or it leaves
+  a database in the repo. The login probe `/api/auth/token/` takes `username`; admin static is under
+  `/django-static/`. Celery concurrency is capped (`CELERY_CONCURRENCY`, default 2) and the frontend
+  healthcheck uses `127.0.0.1` since #152.
+
+## Environment
+
+- **Dev URLs** (host ports): app http://localhost:15173, preview :14173, API
+  http://localhost:**18000**/api/ (8000 is the internal port), admin :18000/admin/, Mailpit
+  http://localhost:18025 (SMTP 11025). Mailpit starts with a plain `up -d` (no profile; `celery`
+  depends on it) and catches every dev email, OTP codes included.
+- **Seed accounts** (`manage.py seed`): `admin@example.com` / `adminpass` (`ADMIN_PASSWORD`),
+  `cibran@nudge.test`, `maria@nudge.test`, `laura@nudge.test` / `change-me`
+  (`DEMO_USERS_PASSWORD`). Demo users have `auth_method="password"`. `manage.py test` exercises the
+  seed, so re-run the backend suite after touching it.
+- **Opening the dev stack from a LAN address** (a phone): it works because `settings.py` sets
+  `ALLOWED_HOSTS = ["*"]` whenever `DEBUG` is on; the fixed `DJANGO_ALLOWED_HOSTS` list in the dev
+  compose does not apply in that branch (Vite proxies `/api` without `changeOrigin`, so Django sees
+  the LAN host). Nothing listens on port 80. Plain HTTP on an IP is not a secure context:
+  no camera (the scanner button does not render) and no PWA install — test those on `localhost`
+  (e.g. through `adb reverse`) or over HTTPS.
+- **Real-phone QA**: `adb reverse tcp:15173 tcp:15173` (and 18000) + `adb forward tcp:9222
+  localabstract:chrome_devtools_remote`, then `chromium.connectOverCDP('http://localhost:9222')` from
+  the `nudge-e2e` container. Playwright locators hang on the remote Chrome: use `page.evaluate`, and
+  real Android input (`adb shell input tap/swipe/text`, `input motionevent`). Pick the tab whose
+  `requestAnimationFrame` fires. Offline: airplane mode does nothing (the server comes over USB); use
+  the app's `__NUDGE_REACHABILITY_SET__`. Unregister the dev Service Worker first: `dev-sw.js` can
+  serve a stale precached `index.html` (T149). For touch gestures in emulation, a CDP
+  `Input.dispatchTouchEvent` script with `devices['Pixel 7']`; JS-dispatched PointerEvents make
+  `setPointerCapture` throw.
+
+## Recurring patterns
+
+- **Modals go through `ModalFrame`**; follow the `ConfirmModal` pattern.
+- **Phone-only checks** are appended to `docs/tasks/PHONE_QA_PENDING.md` per task and run in one
+  session when the phone is connected; captures go to `docs/tasks/evidence/<task>/phone/`.
+- **Stacked PRs**: CI runs only on PRs to `main`; when a parent is squash-merged, retarget the child
+  and check `baseRefName` (see `git-conventions`).
+- **Evidence directories are never deleted** before a re-run: earlier verdicts cite their files
+  (T100 QA lost three). Overwrite file by file with `tee`.
+- **`frontend-patterns` and `docs/tasks/evidence/T150/`, `T158/`** hold the probes for tap zones
+  (`hit.js`, `hitprobe.spec.js`) and the 320 px Extra large sweep (`run.sh`, which reseeds); on touch
+  emulation compare widths against `documentElement.clientWidth`, not `innerWidth`.
+
+## Current context
+
+- **Master plan `docs/plans/template-alignment-and-release.md`** (2026-11-28): phase 1 Claude setup
+  (T222–T228) in progress; then the expanding-label bottom nav, a frontend analysis against the
+  template's rules (`docs/design/template-differences.md`), and the pre-release work (two security
+  fixes, the real-phone pass, release v2.10.0).
+- **UX roadmap** (`docs/plans/ux-audit-roadmap.md`): phases 1–3 done (T144–T158, T207–T214); phase 4
+  next. The audit report is `docs/plans/frontend-ux-audit-report.md`; its captures and tools
+  (`docs/plans/frontend-ux-audit/`, local only) include `tools/palette.mjs`, which re-checks a palette
+  against the role pairs and the real CSS colour pairs.
+- **Technical-review remediation**: waves A, B, C and I shipped; the rest (T059, T063, T066–T077,
+  T084, plus the two in the master plan) is pending in `docs/tasks/INDEX.md`.
+- **Dependency majors** (`docs/plans/major-dependency-upgrades.md`): T215–T219 done; T220
+  (vite-plugin-pwa 2) and T221 (TypeScript 7 on the site) pending.

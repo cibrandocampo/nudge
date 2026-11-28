@@ -1,251 +1,109 @@
-# Development — Claude Code workflow
+# Development — the Claude Code workflow
 
-Nudge is developed with [Claude Code](https://claude.ai/claude-code) as a copilot.
-Conventions, patterns, and workflows are codified in **skills** (passive knowledge)
-and **commands** (invocable actions).
+Nudge is built hand in hand with [Claude](https://claude.com/claude-code) through Claude Code (see the
+README's "Development" section for who does what). The way of working is written down in the
+repository, so every session starts from the same rules:
 
-Both live in `.claude/` and are version-controlled in git.
+| Where | What |
+|-------|------|
+| `CLAUDE.md` | The principles: language, autonomy and the hard stops, simplicity, surgical changes, the development paths, Docker-first, the skills table |
+| `.claude/skills/` | **Skills**: passive knowledge, loaded when relevant |
+| `.claude/commands/` | **Commands**: the workflow steps, invoked as `/name` |
+| `.claude/agents/qa.md` | The independent **QA subagent** |
+| `.claude/settings.json` | Shared permissions: what is never allowed (force push, push to `main`, merging, deleting remote things, reading `.env`) |
+| `MEMORY.md` | Project memory: traps, decisions, environment quirks, current context |
+
+Personal settings (`.claude/settings.local.json`) and the harness's own auto-memory stay outside the
+repository: the auto-memory keeps only the maintainer's preferences and pointers to local-only
+material.
 
 ---
 
-## Skills (passive knowledge)
-
-Skills are loaded automatically when Claude detects they are relevant.
-They are not invoked manually — they inform the model's decisions.
-
-| Skill | What it contains | Triggers when... |
-|-------|-----------------|------------------|
-| `dev-workflow` | Docker commands, services, ports, Vite proxy, E2E | Working with Docker, setup, or environment |
-| `backend-patterns` | URL structure, views, serializers, models, FEFO, Celery, Django testing | Touching backend code |
-| `frontend-patterns` | API client, CSS modules, i18n, Vitest/MSW testing, design system, modals, spinners | Touching frontend code |
-| `django-admin` | Branding, PWA access, i18n, model registration | Modifying Django Admin |
-| `git-conventions` | Commit format, pre-commit hook, branch naming, PR workflow | Making commits or creating branches |
-
-### Location
+## The process
 
 ```
-.claude/skills/
-├── backend-patterns/SKILL.md
-├── dev-workflow/SKILL.md
-├── django-admin/SKILL.md
-├── frontend-patterns/SKILL.md
-└── git-conventions/SKILL.md
+New feature (several layers, a design to decide):
+  /dev-1-plan ──→ /dev-2-tasks ──→ /dev-3-run ─────────────────────────→ /push
+  brainstorm,     tasks, each      per task: implement → verify →        docs, PR,
+  plan, REFUTE    REFUTED against  qa subagent → one commit;             CI green
+                  the code         the whole plan (or phase) in one run
+
+Bug fix / small change:     /fix  (own branch, failing test first, qa subagent, PR)
+Consistency review:         /audit (findings, agreed fixes in a PR, the rest as issues)
+Re-check one task:          /dev-4-qa <task>
 ```
 
-### When to update a skill
+1. **Brainstorming**: the idea is discussed with the maintainer; open questions are asked
+   (`AskUserQuestion`), not assumed.
+2. **Planning** (`/dev-1-plan`): a plan in `docs/plans/` with the decisions, the design, the scope,
+   the testing strategy and the risks. A large effort is a **master plan** split into phases, each
+   with its own tasks, branch and PR.
+3. **Refuting**: before the plan is approved, every claim about the code is checked (file and line),
+   the rejected alternatives are named with their reason, and the risks are listed; `/dev-2-tasks`
+   does the same for each task (its files exist, its commands run, its DoD is checkable).
+4. **Build** (`/dev-3-run`): one task at a time, one commit per task, on one branch per plan or phase.
+5. **QA**: the `qa` subagent re-runs every check from scratch, never trusting the implementer's
+   evidence, and appends `APPROVED` or `RETURNED` with numbered blockers to the task file. A task is
+   committed only once approved; after three returned rounds the maintainer decides.
+6. **CI and release** (`/push`): the PR goes green in CI, the maintainer reviews and merges, releases
+   are tagged and documented in `docs/upgrade.md`.
 
-- A new architectural pattern is introduced (e.g.: new middleware, new testing convention).
-- An existing convention changes (e.g.: migrating from ESLint 8 to 9).
-- A quirk or caveat affecting development is discovered (e.g.: jsdom doesn't support `scrollIntoView`).
+**Findings outside the current scope become GitHub issues** (`gh issue create`, label `bug` or
+`enhancement`): never fixed silently, never left only in the chat or in a task file.
 
-**Do not document**: implementation details specific to a task, temporary code,
-or information that only applies to a one-off context.
+### Commits and pull requests
+
+The `git-conventions` skill: `<type>(<scope>): <subject>`, one commit per task, one PR per plan or
+phase, the PR body as Summary / Issues / Notes / Test plan. Commits and PR bodies carry **no
+`Co-Authored-By` or Claude session lines**: PRs are squash-merged and those trailers would pile up
+into a long, useless message; the README states Claude's co-authorship once for the whole
+repository. Claude never merges.
 
 ---
 
-## Commands (invocable actions)
+## Skills
 
-Commands are invoked with `/name` in Claude Code.
-Each one is a structured prompt that guides the model step by step.
+| Skill | When |
+|-------|------|
+| `git-conventions` | Before any branch, commit or PR |
+| `test-discipline` | Before writing or debugging any test |
+| `dev-workflow` | Docker commands, services, ports, environment |
+| `architecture`, `api-design` | Designing or changing structure or endpoints |
+| `backend-patterns`, `frontend-patterns` | Any backend or frontend change (`frontend-patterns` holds the visual system) |
+| `django-admin` | The admin panel |
+| `security` | Auth, sessions, permissions, input handling, secrets |
+| `ci` | Workflows and pipelines |
+| `memory-conventions` | Updating `MEMORY.md` |
+| `modern-web-guidance` | Any HTML/CSS/client-side JS: search and read the matching guides first (its CLI runs in Docker) |
+| `frontend-design` | New screens or visual changes: the plan → review → build → critique process |
+| `security-audit` | Security questions and reviews (guidance mode); a full audit only on request |
 
-### Workflow paths
+`modern-web-guidance` (Google Chrome), `frontend-design` (Anthropic) and `security-audit` (Cloudflare)
+are vendored: each `UPSTREAM.md` records the source commit, the licence, the local adaptation and how
+to update. Their content becomes agent instructions, so an update starts by reviewing upstream's diff.
 
-Three paths depending on the type of work:
+**Update a skill** when a pattern is introduced, a convention changes or a quirk is discovered that
+the next change would trip on. Not for details of one task (those stay in the task file) or for traps
+(those go to `MEMORY.md`).
+
+---
+
+## Artifacts
 
 ```
-New feature (multi-layer):
-  /dev-1-plan  →  /dev-2-tasks  →  /dev-3-run  →  /dev-4-qa  →  /push
-       │                │               │               │             │
-       ▼                ▼               ▼               ▼             ▼
-  Design doc       Task files      Implements      Verifies       Commit, PR,
-  in docs/plans/   in docs/tasks/  a single task   with evidence  green CI
-
-Bug fix / small change:
-  /fix  →  /push
-
-Consistency audit:
-  /audit  →  /push
+docs/plans/                     plans (/dev-1-plan)                        versioned
+docs/tasks/INDEX.md             task index: status and QA per task         versioned
+docs/tasks/TXXX_<slug>.md       task: context, steps, DoD, evidence table,
+                                execution evidence, QA verdicts            versioned
+docs/tasks/PHONE_QA_PENDING.md  checks that need the real phone            versioned
+docs/tasks/evidence/TXXX/       command outputs (qa/ for the subagent)     git-ignored
 ```
 
----
-
-### `/dev-1-plan <feature description>`
-
-**Role**: Tech lead planning a feature.
-
-**What it does**:
-1. Reads project context (CLAUDE.md, MEMORY.md, docs/).
-2. Asks the user to clarify requirements and constraints.
-3. Explores affected code with agents.
-4. Generates a design document at `docs/plans/YYYY-MM-DD-name.md`.
-5. Iterates with the user until approval.
-
-**Produces**: plan document (no code, no tasks).
-
-**Key rules**:
-- Never implements anything.
-- Asks before assuming.
-- The document must be self-contained.
-
----
-
-### `/dev-2-tasks <path to plan or name>`
-
-**Role**: Tech lead dividing a plan into executable tasks.
-
-**What it does**:
-1. Locates and reads the approved plan in `docs/plans/`.
-2. Divides the feature into self-contained tasks (one per Claude session).
-3. Presents the division to the user (table + dependency graph) and waits for approval.
-4. Generates task files at `docs/tasks/TXXX_name.md`.
-5. Creates/updates `docs/tasks/INDEX.md` with the index and execution order.
-
-**Produces**: task files with standardized structure (context, steps, DoD,
-evidence table, files to modify).
-
-**Key rules**:
-- Each task must be executable with `/dev-3-run TXXX` without additional context.
-- Does not create files until the division is approved.
-- Dependencies between tasks must be explicit and correct.
-
----
-
-### `/dev-3-run <task-id>`
-
-**Role**: Senior developer executing a task.
-
-**What it does**:
-1. Locates the task in `docs/tasks/` and reads it in full.
-2. If it's a re-execution (has `## Code Review — RETURNED`), prioritizes blockers.
-3. Creates an execution plan with one item per DoD deliverable.
-4. Implements each deliverable: reads before writing, follows skill patterns, self-reviews.
-5. Verifies each DoD item by executing real commands and saving evidence to `docs/tasks/evidence/`.
-6. Documents evidence in the task file.
-7. Updates MEMORY.md and INDEX.md.
-
-**Produces**: implemented code + verification evidence.
-
-**Key rules**:
-- Total ownership principle: if it finds an error (even if not its own), it fixes it.
-- No TODOs, no fake mocks, no placeholders.
-- Never verifies "from memory" — always executes the real command.
-- **Does not commit or push** (that's `/push`'s responsibility).
-- All commands via Docker (`docker compose -f dev/docker-compose.yml exec`).
-
----
-
-### `/dev-4-qa <task-id>`
-
-**Role**: Forensic QA engineer verifying a completed task.
-
-**What it does** (progressive verification — if a phase fails, subsequent ones are skipped):
-1. Reads the task file and extracts DoD + evidence table.
-2. **Lint & format** (ruff, eslint, prettier) — fixes if they fail.
-3. **Targeted unit tests** — only apps/components affected by the task.
-4. **Coverage gate** — uncovered lines in modified files = FAIL blocker.
-5. **Integration tests** — full suites to detect regressions.
-6. **E2E tests** (Playwright) — only if the task modifies UI.
-7. **Functional DoD checks** — endpoints, models, files, builds.
-8. **Code review** — conventions, security, edge cases.
-9. Issues verdict: **APPROVED** or **RETURNED** (with numbered blockers B1, B2...).
-10. Updates the task file and INDEX.md.
-
-**Produces**: QA report with verification table + evidence in `docs/tasks/evidence/TXXX/qa/`.
-
-**Key rules**:
-- Does not trust `/dev-3-run` evidence — re-executes everything.
-- If it didn't execute the command, it has no evidence.
-- Never approves under time pressure.
-- If there is any FAIL, the verdict is RETURNED (no exceptions).
-- Unreachable defensive guards must be refactored, not exempted from coverage.
-
----
-
-### `/push <description or task-id>`
-
-**Role**: Senior developer closing a work cycle.
-
-**What it does**:
-1. Reviews `git status` and `git diff` to understand what changed.
-2. Updates documentation if applicable (CLAUDE.md, skills, dev/README.md, docs/development.md).
-3. Runs local tests (backend + frontend) — if they fail, fixes before continuing.
-4. Commits applying the `git-conventions` skill (format, pre-commit hook).
-5. Creates branch if needed, pushes, and creates PR with `gh pr create`.
-6. Monitors the CI pipeline until it passes. If it fails, fixes and pushes again.
-
-**Produces**: PR with green pipeline, ready for merge.
-
-**Key rules**:
-- Local tests BEFORE commit.
-- If pre-commit hook fails: fix + new commit (never `--amend`).
-- Does not consider it done until pipeline is green.
-- Skips tests if `Code Review — APPROVED` is present in the task file.
-
----
-
-### `/fix`
-
-**Role**: Senior developer applying a focused bug fix or small change.
-
-**What it does**:
-1. Reads the relevant code before modifying anything.
-2. Implements the minimal change needed.
-3. Runs targeted tests to verify the fix.
-4. Does not refactor surrounding code unless directly required.
-
-**Produces**: working fix ready to close with `/push`.
-
----
-
-### `/audit`
-
-**Role**: Tech lead auditing a code area for inconsistencies.
-
-**What it does**:
-1. Reads all files in the target area.
-2. Identifies inconsistencies, anti-patterns, or convention violations.
-3. Proposes fixes as a numbered list and waits for approval.
-4. Applies approved fixes.
-
-**Produces**: consistent code area ready to close with `/push`.
-
----
-
-### Command location
-
-```
-.claude/commands/
-├── dev-1-plan.md
-├── dev-2-tasks.md
-├── dev-3-run.md
-├── dev-4-qa.md
-├── push.md
-├── fix.md
-└── audit.md
-```
-
----
-
-## Artifact structure
-
-Commands generate artifacts in these locations:
-
-```
-docs/plans/                     ← Design documents (/dev-1-plan)
-docs/tasks/                     ← Task files (/dev-2-tasks)
-  ├── INDEX.md                  ← Task index
-  ├── TXXX_name.md              ← Task definition
-  └── evidence/                 ← Evidence (gitignored)
-      └── TXXX/
-          ├── backend_tests.txt ← /dev-3-run evidence
-          └── qa/               ← /dev-4-qa evidence
-```
-
-> **All three are in `.gitignore`** — `docs/plans/`, `docs/tasks/` and the
-> evidence directory inside it are local working material, not repository
-> content. Committing one takes an explicit `git add -f`, which is the intended
-> friction: a plan or a task file is scaffolding for building the change, and
-> the change itself is what the repository keeps.
+Plans and tasks are versioned (since T222), so the reasoning behind a change is reviewable next to
+the change. The repository is public, so `.gitignore` keeps out the security review
+(`docs/plans/technical-review*.md`), the task files of security fixes that have not shipped (each
+ignore line goes away in the PR of its fix), and the UX audit's captures. Evidence is local proof:
+never delete an evidence directory, earlier verdicts cite its files.
 
 ---
 
@@ -256,7 +114,9 @@ commands run locally:
 
 - **Backend** — `ruff check`, `ruff format --check`, and the full Django suite
   under coverage.
-- **Frontend** — ESLint, Prettier and the Vitest suite. Coverage thresholds are
+- **Frontend** — ESLint (`npm run lint -- --max-warnings 0`) and the Vitest suite under coverage
+  (`npm run test:coverage`). Prettier is not a CI gate: the pre-commit hook (`scripts/pre-commit`)
+  checks it, together with ESLint and ruff. Coverage thresholds are
   **not uniform**: statements, functions and lines must reach 95 %, branches
   93 %. CI fails on whichever gate breaks, so read the `ERROR: Coverage for X`
   line rather than guessing from the exit code.
@@ -268,7 +128,8 @@ commands run locally:
   read / mutations / sync suites). CI runs the whole suite on every pull
   request to `main`, with no retries; run it locally with `make test-e2e`.
 - **Accessibility** — `e2e/tests/a11y.spec.js` runs axe-core (WCAG 2.2 A/AA)
-  over 42 screen states at a phone (Pixel 7, touch) and a desktop width, and
+  over every screen state in `e2e/tests/a11y/scenes.js`, in three passes — a phone (Pixel 7, touch),
+  a 1280 px desktop and the phone in dark mode (m412, d1280, m412dark) — and
   **fails on any `serious` or `critical` violation**. The failure message names
   the rule, the impact and the first offending elements; the full axe result is
   attached to the test in the Playwright report. The states live in
@@ -290,8 +151,8 @@ To add or bump a dependency:
 
 1. Edit the `.in` file if the range changes.
 2. Run `make lock`. It moves every package to the newest version the ranges allow.
-3. Rebuild with `docker compose -f dev/docker-compose.yml --env-file .env build backend celery beat`, then run the backend tests.
-4. Commit the `.in` and `.lock` files together.
+3. Rebuild with `docker compose --env-file .env -f dev/docker-compose.yml build backend celery beat`, then run the backend tests.
+4. Commit the `.in` file and its `requirements.txt` lock together.
 
 ## Demo seed
 
@@ -299,7 +160,7 @@ One management command wipes the business tables and rebuilds a deterministic
 fixture, used by both the E2E suite and the public screenshots pipeline:
 
 ```bash
-docker compose -f dev/docker-compose.yml exec backend python manage.py seed
+docker compose --env-file .env -f dev/docker-compose.yml exec backend python manage.py seed
 ```
 
 It is destructive: every non-superuser account, routine, stock and history row
