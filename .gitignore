@@ -227,20 +227,15 @@ e2e/playwright-report/
 # ── Django generated ─────────────────────────────
 backend/staticfiles/
 
-# ── Internal task docs: versioned, except evidence and security material ──
-docs/tasks/evidence/
+# ── Internal docs: plans are versioned; tasks, evidence and security material stay local ──
+# Task files are scaffolding for one change (steps, evidence, QA verdicts): local working
+# material, kept out of the repository and of code searches.
+docs/tasks/
 # Captures and probes of the UX audit (evidence, ~53 MB)
 docs/plans/frontend-ux-audit/
 # Security review: findings and remediation design stay local
 docs/plans/technical-review.md
 docs/plans/technical-review-remediation.md
-# Tasks of security findings not shipped yet; each line goes away in the PR that ships its fix
-docs/tasks/T063_*.md
-docs/tasks/T064_*.md
-docs/tasks/T065_*.md
-docs/tasks/T081_*.md
-docs/tasks/T082_*.md
-docs/tasks/T083_*.md
 
 # ── Local deployment configs ─────────────────────
 deploy/
