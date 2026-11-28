@@ -114,3 +114,7 @@ commands run in a throwaway container. Details in the `dev-workflow` skill.
 | `dev-workflow` | Commands, services, environment |
 | `backend-patterns`, `frontend-patterns` | Any backend or frontend change |
 | `django-admin` | The admin panel, model registration, admin branding |
+| `architecture`, `api-design` | Designing or changing structure or endpoints |
+| `security` | Auth, sessions, permissions, input handling, secrets |
+| `ci` | Workflows and pipelines |
+| `memory-conventions` | Updating `MEMORY.md` |

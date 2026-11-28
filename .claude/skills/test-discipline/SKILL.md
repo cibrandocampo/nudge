@@ -81,8 +81,8 @@ Offline-hardening E2E (T069) exposed three layers of infra gaps in one
 session. This is the level of rigor expected:
 
 1. **Vite dev does not precache SW modules** — offline reload against
-   `:5173` can never work. Solution: add a `frontend-preview` service
-   that runs `vite build + vite preview` on `:4173`. Point offline
+   the dev server (`:15173`) can never work. Solution: add a `frontend-preview` service
+   that runs `vite build + vite preview` (host port `14173`). Point offline
    specs at the preview project.
 2. **`page.route` does not intercept Service Worker fetches** — mocks
    targeting `/api/*` were silently bypassed by the SW. Solution:
@@ -121,6 +121,17 @@ task evidence AND (if it's repeat-inducing) in `MEMORY.md` under
       time.
 - [ ] Evidence table in the task file references **real command output**,
       not prose.
+
+## In Nudge
+
+| Suite | Runs with | Notes |
+|---|---|---|
+| Backend | `docker compose --env-file .env -f dev/docker-compose.yml exec backend python manage.py test` (coverage: `coverage run manage.py test`; pytest is not installed) | WARNING logs are disabled during tests, so only ERROR is assertable; Celery runs eager (`self.retry()` runs inline); `transaction.on_commit` needs `captureOnCommitCallbacks(execute=True)`; `regulatory/tests.py` fails any test that reaches the network; lot expiries relative to `date.today()`, never calendar dates |
+| Frontend | `… exec frontend npx vitest run` (coverage: `npm run test:coverage`) | query by role and name; MSW handlers per test, stateful when the test asserts the UI after a mutation; an update outside `act()` fails the test (`src/test/setup.js`); fixed `TODAY` or fake `Date` for lot fixtures |
+| End-to-end | the `nudge-e2e` image against the dev stack and `frontend-preview` (command in `.claude/agents/qa.md`) | two projects (`chromium-dev` :15173, `chromium-preview` :14173); shared seeded DB, so never two runs at once; a backend edit during a run fails it (autoreload); mount `test-results` and pass `--trace=retain-on-failure` on "×3" runs |
+
+"Three consecutive green runs" means three runs of the suite you touched, back to back, without
+`--retries`. Evidence files go to `docs/tasks/evidence/<task>/` (git-ignored).
 
 ## Why this matters for Nudge
 
