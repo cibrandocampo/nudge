@@ -79,3 +79,88 @@ their references (they describe what happened); only living documents are fixed.
 |------|--------|
 | `README.md` | MODIFY |
 | `docs/development.md` | MODIFY (rewrite of the Claude Code part) |
+
+## Execution evidence
+
+**Date**: 2026-11-28
+**Modified files**:
+- `README.md` — new `## Development` section on nexus-home's model: Claude as co-author, the maintainer's role, no per-commit co-author lines (this section is the attribution), the six steps (refuting included), nudge's CI workflows, link to GitHub issues.
+- `docs/development.md` — the Claude Code part rewritten (where each piece lives, the process with Refuting and the QA subagent, commit/PR conventions and the no-trailer reason, the skills table incl. vendored ones, artifacts now versioned with their exclusions); the two stale references T224 listed (`/dev-3-run <task-id>` and `Code Review — APPROVED`) are gone; the remaining compose commands now carry `--env-file .env` first. Quality gates, Python dependencies and demo seed sections kept.
+
+### Verification table
+
+| # | Deliverable | Evidence file | Result |
+|---|------------|---------------|--------|
+| 1 | README section: co-authorship + six steps | `docs/tasks/evidence/T228/readme_section.txt` | PASS (6 numbered steps, attribution sentence) |
+| 2 | development.md: qa subagent, refuting, MEMORY.md, `gh issue create`; no `pr-create` | `docs/tasks/evidence/T228/development_md.txt` | PASS |
+| 3 | Every `/command` named exists | `docs/tasks/evidence/T228/commands_exist.txt` | PASS (7/7) |
+| 4 | Every skill folder is in development.md, every named skill exists | `docs/tasks/evidence/T228/skills_exist.txt` | PASS (14/14) |
+| 5 | Sweep of living documents | `docs/tasks/evidence/T228/sweep.txt` | PASS (the only match is the no-trailer rule itself, annotated) |
+| 6 | Relative links resolve | `docs/tasks/evidence/T228/links.txt` | PASS |
+
+### Design decisions
+
+- `docs/ARCHITECTURE.md` keeps its own "Authorship" paragraph: it is consistent with the README section and is history of how the design was made.
+
+## QA — RETURNED (round 1)
+
+**Date**: 2026-11-28
+
+Documentation only (`README.md`, `docs/development.md`): no source, test, dependency or workflow
+changed, so lint, unit suites, coverage, builds and E2E are N/A.
+
+| # | Check | Evidence | Result |
+|---|-------|----------|--------|
+| 1 | README section: co-authorship, no per-commit lines, six steps, CI workflows | `docs/tasks/evidence/T228/qa/readme_section.txt` | PASS |
+| 2 | development.md: QA subagent, Refuting, `MEMORY.md`, `gh issue create`; no `pr-create` | `docs/tasks/evidence/T228/qa/development_md.txt` | PASS |
+| 3 | Every `/command` named exists (7/7) | `docs/tasks/evidence/T228/qa/commands_exist.txt` | PASS |
+| 4 | Every skill named exists; every folder is in development.md (14/14) | `docs/tasks/evidence/T228/qa/skills_exist.txt` | PASS (no MISS/ABSENT lines) |
+| 5 | Sweep of living documents | `docs/tasks/evidence/T228/qa/sweep.txt` | PASS (only the no-trailer rule itself) |
+| 6 | Relative links in the README section | `docs/tasks/evidence/T228/qa/links.txt` | PASS |
+| 7 | Claims of development.md vs the repo (settings deny list, command behaviour, `make` targets, seed gate, CI jobs) | `docs/tasks/evidence/T228/qa/quality_gates_claims.txt` | FAIL (3) |
+
+### Blockers
+- **B1**: `docs/development.md:112-117` — "Every change goes through GitHub Actions … **Frontend** —
+  ESLint, Prettier and the Vitest suite": CI's `test-frontend` runs only `npm run lint` and
+  `npm run test:coverage` (`ci.yml`), and neither `ci.yml` nor `eslint.config.js` mentions Prettier.
+  Say Prettier is a local gate (`npm run format:check`) or add it to CI in its own task.
+- **B2**: `docs/development.md:128-129` — "over 42 screen states at a phone (Pixel 7, touch) and a
+  desktop width": `a11y/scenes.js` has 51 scenes and `a11y.spec.js:30-34` runs three passes (m412,
+  d1280, m412dark). Name the passes, and drop the count as the section itself says counts go stale.
+- **B3**: `docs/development.md:152` — "Commit the `.in` and `.lock` files together": there are no
+  `.lock` files; the lock is `requirements.txt` (line 145 says so; `ls backend/requirements*`).
+
+### Observations (non-blocking)
+- README step 6 lists `site-deploy.yml` among the checks a pull request goes green in; it runs only on
+  pushes to `main` (and the `audit` job is informative, `continue-on-error`).
+
+## Execution evidence — round 2
+
+**Date**: 2026-11-28
+
+- **B1** `docs/development.md` Quality gates: CI's frontend job runs `npm run lint -- --max-warnings 0` and `npm run test:coverage`; Prettier is checked by `scripts/pre-commit` (lines 41-45), not by CI. Now says so.
+- **B2** accessibility: no scene count (the doc avoids counts on purpose); "every screen state in `scenes.js`, in three passes (m412, d1280, m412dark)".
+- **B3** Python dependencies: the lock is `requirements.txt`; step 4 now says to commit the `.in` file with its `requirements.txt`.
+- Observation fixed: README step 6 no longer lists `site-deploy.yml` as a PR check (it runs on merge) and states the audit is informative.
+
+## QA — APPROVED (round 2)
+
+**Date**: 2026-11-28
+
+Documentation only (`README.md`, `docs/development.md`): lint, suites, coverage, builds and E2E are N/A.
+
+| # | Check | Evidence | Result |
+|---|-------|----------|--------|
+| 1 | B1: CI frontend = `npm run lint -- --max-warnings 0` + `npm run test:coverage` (`ci.yml:89-90`); Prettier in `scripts/pre-commit:41-45` together with ESLint and ruff | `docs/tasks/evidence/T228/qa/round2_blockers.txt` | PASS |
+| 2 | B2: no scene count; three passes m412 / d1280 / m412dark as in `a11y.spec.js:30-34` | `docs/tasks/evidence/T228/qa/round2_blockers.txt` | PASS |
+| 3 | B3: lock is `requirements.txt` with hashes; `make lock` exists | `docs/tasks/evidence/T228/qa/round2_blockers.txt` | PASS |
+| 4 | Observation fixed: `site-deploy.yml` runs on push to `main`; `audit` is `continue-on-error`; `test-e2e` job in `ci.yml` | `docs/tasks/evidence/T228/qa/round2_blockers.txt` | PASS |
+| 5 | README section: co-authorship, no per-commit lines, six steps | `docs/tasks/evidence/T228/qa/readme_section.txt` | PASS |
+| 6 | development.md: QA subagent, Refuting, `MEMORY.md`, `gh issue create`; no `pr-create` | `docs/tasks/evidence/T228/qa/development_md.txt` | PASS |
+| 7 | Every `/command` exists (7/7) | `docs/tasks/evidence/T228/qa/commands_exist.txt` | PASS |
+| 8 | Every skill folder in the table (14/14), every named skill exists | `docs/tasks/evidence/T228/qa/skills_exist.txt` | PASS |
+| 9 | Sweep of living documents | `docs/tasks/evidence/T228/qa/sweep.txt` | PASS (only the no-trailer rule itself) |
+| 10 | Relative links resolve | `docs/tasks/evidence/T228/qa/links.txt` | PASS |
+
+### Observations (non-blocking)
+- none
