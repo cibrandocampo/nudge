@@ -151,43 +151,95 @@ const res = await api.delete('/push/unsubscribe/', { endpoint })
 
 - Use CSS Modules: `import s from './MyComponent.module.css'`
 - Shared styles in `src/styles/{buttons,cards,forms,layout}.module.css`
-- Design tokens as CSS custom properties in `src/index.css`:
-  - `--c-primary: #454961` (navy — the standard action colour)
-  - `--c-text`, `--c-text-2`, `--c-text-3` (grays)
-  - `--c-muted` (secondary text)
-  - `--c-danger`, `--c-success`, `--c-warning`
-  - `--c-bg`, `--c-surface`, `--c-border`
+- Design tokens as CSS custom properties in `src/index.css` (values and roles: "Visual system" below).
 - Use `cx()` utility (`src/utils/cx.js`) for conditional classes
-- **Never use `--c-accent`** — use `--c-primary` instead
-
-### Typography scale (6 values only)
-
-| Value | Use |
-|-------|-----|
-| `0.7rem` | Section labels (`shared.sectionTitle`) |
-| `0.8rem` | Error/muted small text |
-| `0.875rem` | Body text, inputs, list items |
-| `0.9rem` | Secondary labels |
-| `1rem` | Modal/card titles |
-| `1.25rem` | Page titles (`shared.pageTitle`) |
+- **Never use `--c-accent`, `--c-muted`, `--c-delete` or `--c-radius-md`**: they are not defined.
 
 ### Layout
 
-- All page containers: `max-width: 540px` (enforced in `Layout.module.css`)
+- All page containers: `max-width: 600px` (enforced in `Layout.module.css`)
 - Page top bar: use `shared.topBar` (flex, space-between, `margin-bottom: 1.5rem`)
 
-### Buttons — 3 standard sizes
+## Visual system
 
-```css
-/* CTA / primary action */
-padding: 0.75rem 1.25rem; border-radius: 8px; font-size: 0.875rem;
+Nudge's own system, written in its tokens (`src/index.css`). It follows the same principles as the
+template the project shares its palette with (`fastapi-react-template`), and keeps a few
+exceptions of its own for now. Built up in T145 (colour roles), T146 (type scale), T147 (dark theme),
+T150 (buttons and hit areas) and T153 («Edit» mode).
 
-/* Inline / secondary */
-padding: 0.5rem 1rem; border-radius: 8px; font-size: 0.875rem;
+### Tokens
 
-/* Modal action (confirm/cancel pair) */
-padding: 0.6rem 1.25rem; border-radius: 8px; font-size: 0.875rem;
-```
+| Token | Light | Dark | Use |
+|-------|-------|------|-----|
+| `--c-primary` | `#454961` | `#b9bde0` | Fills and control edges only (buttons, checked controls, the global focus outline), never text |
+| `--c-on-primary` | `#ffffff` | `#1d2029` | Text and icons on a primary fill |
+| `--c-text-accent` | `#454961` | `#e6e7ef` | Accent text (links, selected labels) |
+| `--c-brand` / `--c-brand-text` | `#fcd34d` / `#78350f` | same | The brand: logo, pending dot, and the nav's current icon and label (exception, below) |
+| `--c-danger` / `--c-on-danger` | `#9f1239` / `#ffffff` | `#f87171` / `#14161d` | Errors, destructive actions |
+| `--c-success` / `--c-on-success` | `#0f766e` / `#ffffff` | `#2dd4bf` / `#14161d` | Confirmations, done states |
+| `--c-warning`, `--c-warning-text` | `#fcd34d`, `#a16207` | `#fcd34d` (text) | Expiry and low-stock warnings |
+| `--c-bg` | `#fafafa` | `#14161d` | Page |
+| `--c-surface` | `#ffffff` | `#1d2029` | Cards, inputs, sheets, the bottom bar |
+| `--c-text` / `--c-text-2` / `--c-text-3` | `#454961` / `#575c75` / `#63677a` | `#e6e7ef` / `#b8bccc` / `#9a9fb2` | Body, secondary, tertiary text |
+| `--c-border` | `#e4e4e7` | `#343849` | Card and divider borders |
+| `--c-outline` | `#8a8ea1` | `#6f7590` | Control borders (3:1 against the page) |
+| `--c-ring` | `#7d8197` | `#8e93a6` | Focus shadow on inputs (`--shadow-focus` in `forms.module.css` and the login page; the search bar) |
+| `--c-pressed` | primary mixed 82 % with black | primary mixed 78 % with white | Pressed state (never opacity) |
+| `--c-nav-active` | `#454961` | `#2a2e42` | The bottom nav's current-tab block (its own token: in dark it is not the lavender primary) |
+
+Dark values live in **two identical blocks** (the system-dark media query and
+`[data-theme='dark']`); a new light token needs its dark value in both, or
+`src/test/darkTheme.test.js` fails.
+
+**Type**: every `font-size` is a `--fs-*` token in rem: `--fs-xs` 0.75, `--fs-sm` 0.875, `--fs-md` 1,
+`--fs-lg` 1.125, `--fs-xl` 1.375. Never a literal size, never below 12 px; widths that hold text are in
+rem too, so «Text size» scales them.
+
+**Buttons** (T150): `cx(buttons.btn, buttons.primary | secondary | text | danger [+ filled])`; icon
+buttons `buttons.icon` (44 × 44) with `outlined | iconFilled | iconDanger | iconSuccess`; a control
+that is small on purpose takes `buttons.hit` (an invisible 44 × 44 `::after`). Disabled =
+`buttons.disabled` (own fill), or `buttons.disabledText` for non-buttons.
+
+### Rules nudge follows
+
+- **Contrast**: 4.5:1 for text and 3:1 for controls and focus indicators, in light and dark. A new
+  token pair is checked in both schemes.
+- **Focus**: always visible: the global `:focus-visible` is a 2 px `--c-primary` outline with a 2 px
+  offset (`index.css`); inputs add the `--shadow-focus` ring. Never removed without a replacement.
+- **Targets**: 44 × 44 px minimum (`buttons.icon`, `buttons.hit`); neighbours never overlap their
+  areas.
+- **Copy**: sentence case; a button says what happens and the toast echoes it; errors say what
+  happened and what to do; no all-caps labels in new UI.
+- **Progressive disclosure**: pages show content read-only; per-row destructive actions only exist
+  in «Edit» mode (`useEditMode` + `EditToggle`); rare actions live in the «More» menu
+  (`OverflowMenu`); forms open in `ModalFrame`.
+- **Motion**: only in answer to an action (opening, swiping, confirming); `prefers-reduced-motion`
+  respected everywhere.
+- **Reflow**: every screen fits 320 px with Extra large text, with nothing truncated (check a
+  contact sheet, not only `scrollWidth`).
+
+### Exceptions kept for now
+
+Decided with the user on 2026-11-28: these depart from the template's system and stay until a future
+redesign. Inventory, locations and impact land in `docs/design/template-differences.md` (phase 3 of
+`docs/plans/template-alignment-and-release.md`).
+
+- **Amber beyond the brand mark**: `--c-brand` on the pending dot (`cards.dotBrand`) and on the
+  bottom nav's current icon and label.
+- **Card shadows**: `--shadow-card` (and the `--shadow-*` scale) on surfaces; the template separates
+  surfaces with borders and keeps shadows for floating layers.
+- **Radius scale**: `--radius-sm` 4 px to `--radius-xxl` 12 px; the template uses 6 px for controls
+  and 8 px for surfaces.
+- **Spring motion**: the bottom nav's icons spring on press and when they fill (`--nav-spring`,
+  `cubic-bezier(0.34, 1.25, 0.64, 1)`, 240 ms; `Layout.module.css`); the current-tab block itself slides
+  in 240 ms on `cubic-bezier(0.2, 0.8, 0.2, 1)` without overshoot. The template uses a 200 ms ease.
+
+### New screens and visual changes
+
+Follow this section and the `frontend-design` skill's process (plan → review → build → critique), and
+read the matching `modern-web-guidance` guides first. Critique with screenshots of the dev stack in
+light, dark and at 320 px with Extra large text before calling the work done. The a11y gate
+(`e2e/tests/a11y.spec.js`, three passes: m412, d1280, m412dark) must stay green.
 
 ### Inputs
 

@@ -148,7 +148,7 @@ Colours and easing come from the template:
 - inactive icons in the secondary text colour;
 - the pill slides in 200 ms with `ease`, the same as the labels.
 
-The amber icon and the 240 ms spring go away. Amber remains only on the pending dot, recorded in the
+The amber icon and label, and the spring on the icons, go away. Amber remains only on the pending dot, recorded in the
 differences document. Every pair (pill on bar, label on pill, inactive icon on bar, focus ring) is
 contrast-checked in both schemes, with dark tokens in both dark blocks of `index.css`.
 
