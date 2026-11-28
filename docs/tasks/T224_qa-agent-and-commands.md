@@ -140,3 +140,31 @@ task files).
 ### Design decisions
 
 - The `qa` subagent type registers with the next Claude Code session; in this session QA for the series runs through a general-purpose agent told to follow `.claude/agents/qa.md` verbatim.
+
+## QA — APPROVED (round 1)
+
+**Date**: 2026-11-28
+
+Reviewed the committed change `576351f` (files read at that commit). Docs and configuration only: no
+backend or frontend code changed, so lint, suites, coverage, builds and E2E are N/A.
+
+| # | Check | Evidence | Result |
+|---|-------|----------|--------|
+| 1 | QA agent: `name: qa`, template tools, `manage.py test`, no pytest command | `docs/tasks/evidence/T224/qa/qa_agent.txt` | PASS (pytest only as "not installed") |
+| 2 | Exactly the 7 commands, `pr-create.md` gone | `docs/tasks/evidence/T224/qa/commands.txt` | PASS |
+| 3 | Refuting in dev-1-plan and dev-2-tasks | `docs/tasks/evidence/T224/qa/refuting.txt` | PASS (Phase 4 "Refute" + `## Refuting`; Phase 3 "Refute each task") |
+| 4 | dev-3-run launches `subagent_type: "qa"`, one commit per task | `docs/tasks/evidence/T224/qa/run_subagent.txt` | PASS (lines 63, 76) |
+| 5 | No `docs/docs` or `pr-create` in `.claude` | `docs/tasks/evidence/T224/qa/stale_refs.txt` | PASS (`NONE`) |
+| 6 | Every compose command with `--env-file .env` | `docs/tasks/evidence/T224/qa/docker_cmds.txt` | PASS (`NONE`; E2E through the `nudge-e2e` image) |
+| 7 | Commands referenced exist (`format:check`, `lint`, `test:coverage`, ruff/coverage in dev requirements, `frontend-preview` profile, `make screenshots`); push/fix/audit content; #153 noted; `!.claude/agents/` exception | `docs/tasks/evidence/T224/qa/review.txt` | PASS |
+| 8 | nudge-specific knowledge carried into the new commands (a11y, screenshots, env-file, baseRefName, PHONE_QA, reload check, own coverage dir, preview) | `docs/tasks/evidence/T224/qa/knowledge_carryover.txt` | PASS |
+
+Review: every step done, every listed file touched; the `.gitignore` exception was required for the
+agent to be tracked. The stale references in `docs/development.md` (`:113`, `:182`) are recorded for
+T228, as the task asks. `qa.md` was exercised in this very review and its commands match the repo.
+
+### Observations
+- `qa.md` and `dev-3-run.md` reference skills/files created later in the phase (`security`,
+  `modern-web-guidance`, `security-audit` in T225/T226; `MEMORY.md` in T227). Dangling until those
+  tasks land; the phase PR needs all of them.
+- `Closes #153` must reach the phase PR body (Step 4); check it when `/push` builds the body.

@@ -56,7 +56,7 @@ Read every match in context and classify it in `security_filter.txt`:
 - **fine**: a finding already shipped and described in a merged PR (e.g. CSP, logout revocation,
   seed lock, password lockout: #96, #123, #124), the documented dev seed (`admin/adminpass`,
   `DEMO_USERS_PASSWORD=change-me`), `example.com` addresses;
-- **redact**: anything that describes how to exploit a finding still open (C2: the idempotency race;
+- **redact**: anything that describes how to exploit a finding still open (C2: the idempotency finding;
   S1 phase 2: tokens in `localStorage`; T063's undecided asymmetries) or reveals private
   infrastructure. Rewrite it neutrally ("an open finding of the local security review, fixed in
   phase 4 of the template-alignment plan") — do not delete the surrounding history.
@@ -137,3 +137,82 @@ files are staged. Do not commit here: `/dev-3-run` commits after QA.
 
 - Token storage in `localStorage` is not redacted where it is mentioned: it is visible in the public source (`frontend/src/api/client.js`), and the texts describe the planned hardening, not an attack. The C2 mechanics are redacted because they describe how a weakness behaves.
 - INDEX titles of T063–T065 and T081–T083 name the fix, so they stay.
+
+## QA — RETURNED (round 1)
+
+**Date**: 2026-11-28
+
+Reviewed the committed change `8cbb7ab` (the task is already committed, so the "staged" checks of the
+DoD run over the commit and over `git ls-files docs/plans docs/tasks` at HEAD `576351f`). Docs and
+configuration only: no backend or frontend code changed, so lint, suites, coverage, builds and E2E are
+N/A.
+
+| # | Check | Evidence | Result |
+|---|-------|----------|--------|
+| 1 | 10 paths ignored, none in the index | `docs/tasks/evidence/T222/qa/ignored.txt` | PASS (10 × IGNORED; `git ls-files` of them empty) |
+| 2 | 4 paths tracked and in the index | `docs/tasks/evidence/T222/qa/tracked.txt` | PASS (4 × TRACKED) |
+| 3 | Independent security filter over the 211 tracked docs (security terms, private infra, credentials, key material, every URL host; history of the series checked for pre-redaction text) | `docs/tasks/evidence/T222/qa/security_filter.txt` (+ `grep_security.txt`, `grep_infra.txt`, `grep_creds.txt`, `grep_keys.txt`, `grep_hosts.txt`) | FAIL (one open-finding mechanic left unredacted, B1) |
+| 4 | No file > 1 MB | `docs/tasks/evidence/T222/qa/sizes.txt` | PASS (largest 56 KB) |
+| 5 | No captures added | `docs/tasks/evidence/T222/qa/captures.txt` | PASS (`NONE`; only `.gitignore` + `.md` files in the commit) |
+
+Credentials: only the documented dev seed (`adminpass`, `change-me`, `@nudge.test`). Infrastructure: no
+private IP, no LAN host; the only non-localhost project host is the public landing `nudge.cibran.es`.
+The plan's redactions (context, release-gate row, phase 4a, affected layers, order) and the T108 LAN
+IP removal are in place, and no pre-redaction text was ever committed.
+
+### Blockers
+- **B1**: `docs/tasks/INDEX.md:372-374` ("Revisión de vigencia — 2026-11-07", "Vigentes tal cual
+  (hallazgo comprobado en el código)") — expected: no description of how an unshipped finding behaves
+  (Step 2 names "C2: the idempotency race" as the first redact case; the task's own design decision says
+  "The C2 mechanics are redacted because they describe how a weakness behaves"). Found:
+  "T064 (409 no está en `RETRYABLE_STATUSES`), T065 (middleware get → vista → create; #91 solo tocó la
+  captura de excepciones de auth)" — the idempotency middleware's check-then-create window, stated as
+  confirmed in the current code, for T064/T065 which are Pending and whose task files are ignored for
+  exactly that reason. It is in the public commit `8cbb7ab`. Rewrite neutrally (e.g. "T064–T065 (open
+  finding of the local security review)"), re-run the grep, and since the branch is unpushed, amend the
+  T222 commit (or fold the fix into it) so the text never reaches the public history. Evidence:
+  `security_filter.txt`, "REDACT (missed)".
+
+### Observations
+- `docs/plans/frontend-ux-audit-report.md:5` and `docs/tasks/T137_ux-audit-report.md:146` carry a
+  private claude.ai artifact URL. Not reachable by others; harmless, noted only.
+- The task's DoD was written for a staged, uncommitted change; with `/dev-3-run` committing per task
+  before QA, "staged files" has to be read as "the task's commit". Worth fixing in the template of
+  future task files (not a blocker here).
+
+## Execution evidence — round 2 (B1)
+
+**Date**: 2026-11-28
+
+- **B1 fixed**: `docs/tasks/INDEX.md` (block "Revisión de vigencia — 2026-11-07") no longer describes the C2 mechanics; T064–T065 now read "hallazgo abierto de la revisión de seguridad local; detalle fuera del repositorio".
+- The branch was never pushed, so the fix was folded into the T222 commit: the three commits were rebuilt on `origin/main` (T222 `5494d5f`, T223 `aecd054`, T224 `ac0834a`); the only difference from the old tip is those three lines (`git diff 576351f ac0834a --stat`: INDEX.md, 3+/3−).
+- The redacted text appears nowhere in the branch history: `docs/tasks/evidence/T222/b1_history.txt` (`NONE in branch history`).
+- The grep for C2 mechanics (`get → vista`, `RETRYABLE_STATUSES`, `idempotency race`) over the tracked files under `docs/` excluded this task file, whose Step 2 named "the idempotency race"; QA round 2 flagged it and the phrase now reads "the idempotency finding". See `b1_history.txt` and QA round 2.
+
+## QA — APPROVED (round 2)
+
+**Date**: 2026-11-28
+
+Reviewed the rebuilt branch (`origin/main` `c757a0d` → T222 `5494d5f` → T223 `aecd054` → T224 `ac0834a`,
+not on any remote). The DoD's "staged" checks run over commit `5494d5f` and the `HEAD` tree. Docs and
+configuration only: lint, suites, coverage, builds and E2E are N/A.
+
+| # | Check | Evidence | Result |
+|---|-------|----------|--------|
+| B1 | C2 mechanics gone from `5494d5f` and from every commit of `origin/main..HEAD`; replacement neutral | `docs/tasks/evidence/T222/qa/round2-b1.txt` | PASS (INDEX.md:373-374 "hallazgo abierto de la revisión de seguridad local; detalle fuera del repositorio"; `RETRYABLE_STATUSES` / "get → vista → create" absent from the branch history) |
+| 1 | 10 paths ignored, none in the HEAD tree | `docs/tasks/evidence/T222/qa/round2-ignored.txt` | PASS (10 × IGNORED, tree `EMPTY`) |
+| 2 | 4 paths tracked, present in `5494d5f` and HEAD | `docs/tasks/evidence/T222/qa/round2-tracked.txt` | PASS (4 × TRACKED) |
+| 3 | Independent public-repo filter over every tracked file under `docs/` (C2, S1 phase 2, T063, shipped finding ids, private IPs/hosts, every URL host, emails, credentials, key material) plus added lines of the branch history | `docs/tasks/evidence/T222/qa/round2-security_filter.txt` (+ `round2-grep_c2.txt`, `round2-grep_security.txt`, `round2-grep_infra.txt`, `round2-grep_creds.txt`, `round2-history.txt`) | PASS (0 redact) |
+| 4 | No file > 1 MB | `docs/tasks/evidence/T222/qa/round2-sizes.txt` | PASS (largest blob in `5494d5f` 55 KB) |
+| 5 | No captures in the commit | `docs/tasks/evidence/T222/qa/round2-captures.txt` | PASS (`NONE`; 211 `.md` + `.gitignore`; the 14 `docs/screenshots/*.png` are already on `origin/main`) |
+| 6 | T223/T224 differ from the approved `576351f` tip only by the INDEX change | `docs/tasks/evidence/T222/qa/round2-commits.txt` | PASS (each of the three commit trees differs from its predecessor only in INDEX.md 3+/3−; T223 and T224 patches identical except blob ids; messages identical) |
+
+### Observations
+- `T222_version-plans-and-tasks.md:59` (Step 2) names the open finding's class, "C2: the idempotency
+  race". One phrase, no mechanism, unchanged since round 1; acceptable, but it could read "C2's
+  mechanics" when the file is next touched. The round-2 execution note says the grep for `idempotency
+  race` returns `NONE in branch history`; it in fact matches this line.
+- Round 1 said `nudge.cibran.es` was the only non-localhost project host. `nudge.naseira.es` also
+  appears (ARCHITECTURE.md:660, troubleshooting.md:97, already public on `origin/main`;
+  `plans/scan-lot-from-datamatrix.md:374` is the one new mention). It discloses nothing new.
+- The private claude.ai artifact URL (round-1 observation) is unchanged.

@@ -134,3 +134,29 @@ Replace `.claude/skills/git-conventions/SKILL.md` with the template's version, a
 ### Design decisions
 
 - `defaultMode: acceptEdits` comes with the template's file; the personal `settings.local.json` (`dontAsk`) still overrides it locally, and the deny list applies on top of both.
+
+## QA — APPROVED (round 1)
+
+**Date**: 2026-11-28
+
+Reviewed the committed change `eaa8ac0` (files read at that commit, so the uncommitted T225 edits to
+`CLAUDE.md` in the working tree are excluded). Docs and configuration only: no backend or frontend code
+changed, so lint, suites, coverage, builds and E2E are N/A.
+
+| # | Check | Evidence | Result |
+|---|-------|----------|--------|
+| 1 | Ten numbered sections | `docs/tasks/evidence/T223/qa/claude_sections.txt` | PASS (10) |
+| 2 | `gh issue create`, `--env-file .env`, seed rule | `docs/tasks/evidence/T223/qa/claude_rules.txt` | PASS (lines 16, 67, 101, 104) |
+| 3 | Structure paths exist (incl. the six apps, `make`) | `docs/tasks/evidence/T223/qa/claude_paths.txt` | PASS (every section-8 path exists; `MEMORY.md` absent, created by T227) |
+| 4 | Skills of the table exist | `docs/tasks/evidence/T223/qa/claude_skills.txt` | PASS (6/6) |
+| 5 | settings.json valid, deny list equal to the template's, tracked; local ignored | `docs/tasks/evidence/T223/qa/settings.txt` | PASS (`DENY EQUAL`, whole file equal, tracked; `settings.local.json` ignored by `.claude/*`, not in the index) |
+| 6 | git-conventions: no add-Co-Authored-By, reason stated, `## Summary` / `## Test plan`, PATCH instead of `gh pr edit`, stacked-PR retarget, no amend/force | `docs/tasks/evidence/T223/qa/git_conventions.txt` | PASS |
+| 7 | No `pr-create` in CLAUDE.md | `docs/tasks/evidence/T223/qa/no_pr_create.txt` | PASS (`NONE`) |
+
+Review: scope matches Steps 1–3; the `.gitignore` exception `!.claude/settings.json` was needed (the
+`.claude/*` rule ignored it). The three commits of the series carry no `Co-Authored-By` or session
+trailer, consistent with the new rule. Nothing committed is security-sensitive.
+
+### Observations
+- `CLAUDE.md` §7 points to the `memory-conventions` skill and `MEMORY.md`, which do not exist yet
+  (T225, T227 in the same phase). Dangling until those land; the phase PR must not merge without them.
