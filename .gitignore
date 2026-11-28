@@ -263,6 +263,7 @@ Thumbs.db
 !.claude/skills/
 !.claude/commands/
 !.claude/settings.json
+!.claude/agents/
 
 # Secrets and runtime artifacts — keys live in .env, never commit them.
 # celerybeat-schedule is already ignored in the Celery section above.

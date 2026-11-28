@@ -108,3 +108,35 @@ task files).
 | `.claude/commands/audit.md` | MODIFY (rewrite) |
 | `.claude/commands/push.md` | MODIFY (rewrite) |
 | `.claude/commands/pr-create.md` | DELETE |
+
+## Execution evidence
+
+**Date**: 2026-11-28
+**Modified files**:
+- `.claude/agents/qa.md` — created from the template's reviewer, with nudge's command table (manage.py test, coverage, vitest with its own reports dir, preview restart after a build, the E2E image and its traps) and the public-repository check.
+- `.claude/commands/dev-1-plan.md` — template phases plus Phase 4 "Refute" and a `## Refuting` section in the plan; open issues checked; public-repo rule for security plans.
+- `.claude/commands/dev-2-tasks.md` — template version, one phase per invocation for master plans, Phase 3 "Refute each task".
+- `.claude/commands/dev-3-run.md` — template version: plan or phase, QA subagent per task, one commit per task, issues for out-of-scope findings, phone checks to `PHONE_QA_PENDING.md`.
+- `.claude/commands/dev-4-qa.md` — thin wrapper (replaces the 300-line inline QA; closes #153).
+- `.claude/commands/{fix,audit,push}.md` — template versions with nudge's docs (site, upgrade notes, screenshots), stacked-PR retarget and issues.
+- `.claude/commands/pr-create.md` — deleted.
+- `.gitignore` — `!.claude/agents/` exception.
+
+### Verification table
+
+| # | Deliverable | Evidence file | Result |
+|---|------------|---------------|--------|
+| 1 | QA agent: `name: qa`, `manage.py test`, no pytest command | `docs/tasks/evidence/T224/qa_agent.txt` | PASS (pytest only appears as "not installed") |
+| 2 | Exactly 7 commands | `docs/tasks/evidence/T224/commands.txt` | PASS |
+| 3 | Refuting in dev-1-plan and dev-2-tasks | `docs/tasks/evidence/T224/refuting.txt` | PASS |
+| 4 | dev-3-run uses the subagent, one commit per task | `docs/tasks/evidence/T224/run_subagent.txt` | PASS |
+| 5 | No `docs/docs` or `pr-create` in `.claude` | `docs/tasks/evidence/T224/stale_refs.txt` | PASS (`NONE`) |
+| 6 | Every compose command with `--env-file .env` | `docs/tasks/evidence/T224/docker_cmds.txt` | PASS (`NONE`) |
+
+### Stale references left for T228
+
+`docs/tasks/evidence/T224/stale_refs_for_T228.txt`: `docs/development.md:113` (`/dev-3-run <task-id>`) and `:182` (`Code Review — APPROVED`).
+
+### Design decisions
+
+- The `qa` subagent type registers with the next Claude Code session; in this session QA for the series runs through a general-purpose agent told to follow `.claude/agents/qa.md` verbatim.
