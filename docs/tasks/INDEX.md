@@ -978,7 +978,7 @@ Fase 1 de 4 del plan maestro (las fases 2–4 tendrán su propia serie). Una ram
 | ID | Title | Dependencies | Status | QA |
 |----|-------|-------------|--------|----|
 | T222 | Version plans and tasks, with security exclusions | — | Completed | — |
-| T223 | CLAUDE.md principles, versioned settings and git conventions | T222 | Pending | — |
+| T223 | CLAUDE.md principles, versioned settings and git conventions | T222 | Completed | — |
 | T224 | QA subagent and commands, with the Refuting step | T223 | Pending | — |
 | T225 | Project skills: architecture, API design, security, CI, memory | T223 | Pending | — |
 | T226 | Vendored design and security skills, and nudge's visual system | T223 | Pending | — |

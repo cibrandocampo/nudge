@@ -109,3 +109,28 @@ Replace `.claude/skills/git-conventions/SKILL.md` with the template's version, a
 | `.claude/settings.json` | CREATE |
 | `.claude/skills/git-conventions/SKILL.md` | MODIFY (rewrite) |
 | `.gitignore` | MODIFY only if `settings.local.json` is not ignored |
+
+## Execution evidence
+
+**Date**: 2026-11-28
+**Modified files**:
+- `CLAUDE.md` — rewritten on the template's ten numbered sections, with nudge's rules (seed without asking, `--env-file .env`, public repo, GitHub issues for out-of-scope findings).
+- `.claude/settings.json` — created, identical to the template's (deny list included).
+- `.gitignore` — `!.claude/settings.json` exception (the `.claude/*` rule ignored it).
+- `.claude/skills/git-conventions/SKILL.md` — rewritten from the template: scopes, PR body, stacked-PR retarget, and the no-trailer rule with its reason.
+
+### Verification table
+
+| # | Deliverable | Evidence file | Result |
+|---|------------|---------------|--------|
+| 1 | Ten numbered sections | `docs/tasks/evidence/T223/claude_sections.txt` | PASS (10) |
+| 2 | Issue, env-file and seed rules | `docs/tasks/evidence/T223/claude_rules.txt` | PASS |
+| 3 | Structure paths exist | `docs/tasks/evidence/T223/claude_paths.txt` | PASS for every path of section 8; `.claude/agents/qa.md` and `MEMORY.md` (named in section 7) are created by T224 and T227 |
+| 4 | Skills of the table exist | `docs/tasks/evidence/T223/claude_skills.txt` | PASS (6/6) |
+| 5 | Settings deny list equal, local ignored, settings.json trackable | `docs/tasks/evidence/T223/settings.txt` | PASS |
+| 6 | Git conventions: reason, PR headings | `docs/tasks/evidence/T223/git_conventions.txt` | PASS |
+| 7 | No `pr-create` in CLAUDE.md | `docs/tasks/evidence/T223/no_pr_create.txt` | PASS (`NONE`) |
+
+### Design decisions
+
+- `defaultMode: acceptEdits` comes with the template's file; the personal `settings.local.json` (`dontAsk`) still overrides it locally, and the deny list applies on top of both.
