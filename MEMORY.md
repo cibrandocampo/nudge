@@ -3,7 +3,8 @@
 Project knowledge that the code does not say by itself: traps, decisions, environment quirks and
 recurring patterns. Conventions in the `memory-conventions` skill; read this file at the start of
 every plan, run, QA, fix and audit. Task ids (T124…) are provenance: the task files in `docs/tasks/`
-hold the detail. Paths under `docs/tasks/evidence/` are local proof (git-ignored).
+hold the detail, and like their evidence they are local (git-ignored), so a fresh clone does not have
+them.
 
 ## Architecture decisions
 
@@ -299,11 +300,10 @@ hold the detail. Paths under `docs/tasks/evidence/` are local proof (git-ignored
   emulation compare widths against `documentElement.clientWidth`, not `innerWidth`.
 
 ## Current context
-
-- **Master plan `docs/plans/template-alignment-and-release.md`** (2026-11-28): phase 1 Claude setup
-  (T222–T228) in progress; then the expanding-label bottom nav, a frontend analysis against the
-  template's rules (`docs/design/template-differences.md`), and the pre-release work (two security
-  fixes, the real-phone pass, release v2.10.0).
+- **Master plan `docs/plans/template-alignment-and-release.md`** (2026-11-28): phase 1 (Claude setup,
+  T222–T228) merged in #155; next is phase 2, the expanding-label bottom nav (tasks from T229), then a
+  frontend analysis against the template's rules (`docs/design/template-differences.md`) and the
+  pre-release work (two security fixes, the real-phone pass, release v2.10.0).
 - **UX roadmap** (`docs/plans/ux-audit-roadmap.md`): phases 1–3 done (T144–T158, T207–T214); phase 4
   next. The audit report is `docs/plans/frontend-ux-audit-report.md`; its captures and tools
   (`docs/plans/frontend-ux-audit/`, local only) include `tools/palette.mjs`, which re-checks a palette
