@@ -32,7 +32,7 @@ built with the new workflow.
 | Refuting | Add nexus-home's "Refuting" step: the plan and every task are challenged against the code before building |
 | Release gate | Before publishing: **C2** (idempotency hardening, T064–T065) **and S1 phase 2** (refresh token in an httpOnly cookie, T081–T083), plus a full real-phone pass |
 | Phone QA | One real-phone pass before the release, after the new nav and the auth migration land, so both are covered. Failures become GitHub issues |
-| Plans and tasks in git | Versioned, as in the template. Still ignored: `docs/tasks/evidence/`, the security plans (`technical-review*.md`) and, until their finding ships, the tasks of still-open security findings |
+| Plans and tasks in git | Plans versioned (security plans and the UX audit captures excluded). Tasks were versioned in T222 and **taken out again on 2026-11-28** by the user's decision: they are local scaffolding, and tracked they added noise to every code search for little value |
 | Nav pill | The template's colours and easing: primary-colour pill (navy light / lavender dark) with on-filled text, 200 ms ease. Amber stays only on the pending dot, recorded as an exception |
 | Release version | **v2.10.0** |
 
@@ -113,13 +113,14 @@ security review's location, private hosts, credentials beyond the documented dev
 
 The section points to `docs/development.md` for the details.
 
-**Tracking of plans and tasks**: `docs/plans/` and `docs/tasks/` stop being git-ignored, as in the
-template.
+**Tracking of plans and tasks**: `docs/plans/` stops being git-ignored, as in the template. T222
+versioned `docs/tasks/` as well; on 2026-11-28 the user took it out again (the task files are local
+scaffolding of one change; tracked, they put 40,000 lines of mostly stale text in every search).
 
 `.gitignore` keeps ignoring:
 - `docs/tasks/evidence/`;
 - `docs/plans/technical-review*.md` (findings and remediation design);
-- the task files of security findings not yet shipped. Today that is T063–T065 and T081–T083; each is un-ignored in the PR that ships its fix.
+- `docs/tasks/` (since 2026-11-28; the per-task ignores of T063–T065 and T081–T083 are no longer needed).
 
 Before the first commit, every existing plan and task goes through the same filter as `MEMORY.md`:
 grep for security findings, hosts and credentials, then a read of what matches.
@@ -182,8 +183,8 @@ against today's code** in its `/dev-2-tasks` pass before building. The offline q
 (#120), the dependency majors and the inventory rework have changed the ground.
 
 **4a — C2, idempotency hardening** (T064 → T065): as designed in the local remediation plan; the
-details stay in the local security review and in the task files, which are versioned once the fix
-ships. The client side goes first (T064), then the server side (T065), and the daily cleanup handles
+details stay in the local security review and in the local task files. The fix
+is staged: the client side goes first (T064), then the server side (T065), and the daily cleanup handles
 what the change leaves behind.
 
 **4b — S1 phase 2, refresh token in an httpOnly cookie** (T081 → T082 → T083): wave J's design. The
@@ -269,7 +270,7 @@ failure becomes a GitHub issue; the user decides which ones block the release.
 
 ## Risks and considerations
 
-- **Publishing unfixed vulnerabilities**: versioning the tasks of C2 and S1 before their fixes ship would document open weaknesses in a public repository. Hence the per-task ignore, which is lifted in the PR that ships each fix.
+- **Publishing unfixed vulnerabilities**: versioning the tasks of C2 and S1 before their fixes ship would document open weaknesses in a public repository. Handled first by a per-task ignore; since 2026-11-28 all of `docs/tasks/` is local, which removes the risk.
 - **Public repository**: the move to `MEMORY.md`, and versioning plans and tasks, can publish what was meant to stay local, such as the security review and its findings. A grep pass for `technical-review`, security terms and hosts runs before the commit, and QA checks it.
 - **Moving the memory without losing it**: the auto-memory is loaded into every session today; `MEMORY.md` is read by the commands. Until phase 1 lands both exist. Afterwards the auto-memory keeps only user entries and a pointer, or it duplicates what the repo now holds.
 - **Settings precedence**: the versioned `settings.json` and the personal `settings.local.json` merge. `dontAsk` in local still applies, but the deny list wins, which is the intent.
@@ -282,5 +283,5 @@ failure becomes a GitHub issue; the user decides which ones block the release.
 
 ## Open design decisions
 
-None. Closed with the user on 2026-11-28: plans and tasks versioned with security exclusions,
+None. Closed with the user on 2026-11-28: plans versioned with security exclusions (tasks local),
 template colours and easing for the nav pill, release v2.10.0.

@@ -101,5 +101,5 @@ Plan: [docs/plans/<slug>.md](../plans/<slug>.md) · Branch: `feat/<slug>`
 
 Status: `Pending` → `In progress` → `Completed`. QA: `—` → `Approved` / `Returned (B1…)`.
 
-Commit the tasks on the feature branch (`docs(<scope>): tasks for <feature>`), then continue with
+The task files and INDEX.md are local (git-ignored): nothing to commit here. Continue with
 `/dev-3-run` on the plan unless the user wants to review first.
