@@ -9,7 +9,47 @@ on:
     types: [published]
 
 jobs:
+  # Which parts a pull request touches, so each job runs only for its own
+  # area: a docs-only PR does not spend 20 minutes on E2E. Pushes to main and
+  # releases run everything (the images are built from them). Skipped jobs
+  # count as passed for the required checks, so branch protection still holds.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      backend: ${{ steps.areas.outputs.backend }}
+      frontend: ${{ steps.areas.outputs.frontend }}
+      e2e: ${{ steps.areas.outputs.e2e }}
+      deps: ${{ steps.areas.outputs.deps }}
+    steps:
+      - uses: actions/checkout@v7
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 0
+      - id: areas
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "$EVENT" != "pull_request" ]; then
+            for area in backend frontend e2e deps; do echo "$area=true" >> "$GITHUB_OUTPUT"; done
+            exit 0
+          fi
+          git diff --name-only "$BASE...$HEAD" > changed.txt
+          echo "Changed files:"; cat changed.txt
+          touches() { grep -qE "$1" changed.txt && echo true || echo false; }
+          # This workflow itself counts for every area: a change to it must prove itself.
+          ci='^\.github/workflows/ci\.yml$'
+          {
+            echo "backend=$(touches "^backend/|^dev/requirements|$ci")"
+            echo "frontend=$(touches "^frontend/|$ci")"
+            echo "e2e=$(touches "^backend/|^frontend/|^e2e/|^dev/|$ci")"
+            echo "deps=$(touches "^backend/requirements|^dev/requirements|^frontend/package(-lock)?\.json$|$ci")"
+          } | tee -a "$GITHUB_OUTPUT"
+
   test-backend:
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -73,6 +113,8 @@ jobs:
           verbose: true
 
   test-frontend:
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -101,6 +143,8 @@ jobs:
   # find, not a retry to hide behind. Gates PRs only; the image builds below
   # keep depending on the unit jobs.
   test-e2e:
+    needs: changes
+    if: needs.changes.outputs.e2e == 'true'
     runs-on: ubuntu-latest
     # One worker over both projects takes about 21 min on a hosted runner.
     timeout-minutes: 35
@@ -173,6 +217,8 @@ jobs:
           retention-days: 14
 
   audit:
+    needs: changes
+    if: needs.changes.outputs.deps == 'true'
     runs-on: ubuntu-latest
     # Informative for now: findings show on the run without blocking the PR.
     # Review on 2026-12-07: if it has stayed clean, remove continue-on-error so

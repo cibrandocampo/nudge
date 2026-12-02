@@ -111,7 +111,8 @@ its files.
 
 ## Quality gates
 
-Every change goes through GitHub Actions, and the gates are the same ones the
+Every change goes through GitHub Actions (on a pull request, only the jobs of the areas it touches:
+see the `ci` skill), and the gates are the same ones the
 commands run locally:
 
 - **Backend** — `ruff check`, `ruff format --check`, and the full Django suite
