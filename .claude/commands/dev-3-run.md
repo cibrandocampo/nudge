@@ -72,9 +72,9 @@ of what changed. Do not pass it your conclusions.
 
 ### 5 — Commit
 
-Set the task to `Completed` in INDEX.md and commit the task's changes (code, tests, docs, task
-file, INDEX) as **one commit per task** following `git-conventions` (no co-author or session
-trailers). Push the branch (`git push -u origin <branch>`).
+Set the task to `Completed` in INDEX.md and commit the task's changes (code, tests, docs; the
+task file and INDEX.md are local, git-ignored) as **one commit per task** following
+`git-conventions` (no co-author or session trailers). Push the branch (`git push -u origin <branch>`).
 
 ## When the plan (or phase) is complete
 

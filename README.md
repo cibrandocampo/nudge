@@ -133,7 +133,7 @@ Every feature goes through the same process (the workflow is in [CLAUDE.md](CLAU
 1. **Brainstorming**: the idea is discussed with the maintainer; open questions are asked, not
    assumed.
 2. **Planning**: a plan in `docs/plans/` (design, decisions, scope), split into self-contained tasks
-   in `docs/tasks/`.
+   (local working files, not versioned).
 3. **Refuting**: the plan and each task are challenged before any code: assumptions checked against
    the code, alternatives weighed, risks named.
 4. **Build**: one task at a time, one commit per task, on one branch per feature (or per phase).
