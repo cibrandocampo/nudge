@@ -8,12 +8,27 @@ description: GitHub Actions of Nudge — what ci.yml, site-deploy.yml, weekly-re
 ## `ci.yml` — pull requests to `main`, pushes to `main`, published releases
 
 ```
-test-backend ──┐
-               ├──► build-backend, build-frontend   (push to main / release only)
-test-frontend ─┘
-test-e2e        (gates the PR; the image builds do not depend on it)
-audit           (informative: continue-on-error)
+changes ──► test-backend ──┐
+        │                  ├──► build-backend, build-frontend   (push to main / release only)
+        ├─► test-frontend ─┘
+        ├─► test-e2e        (gates the PR; the image builds do not depend on it)
+        └─► audit           (informative: continue-on-error)
 ```
+
+**On a pull request, each job runs only for the areas it touches.** The `changes` job diffs the PR
+against its base and sets one output per area; a job whose area is untouched is *skipped*, which
+counts as passed for the required checks (`test-backend`, `test-frontend` in the branch protection):
+
+| Job | Runs when the PR touches |
+|---|---|
+| `test-backend` | `backend/`, `dev/requirements*` |
+| `test-frontend` | `frontend/` |
+| `test-e2e` | `backend/`, `frontend/`, `e2e/`, `dev/` |
+| `audit` | `backend/requirements*`, `dev/requirements*`, `frontend/package.json`, `frontend/package-lock.json` |
+
+A change to `ci.yml` itself runs everything. Pushes to `main` and releases always run every job. A PR
+that only touches docs, `.claude/`, `site/` or ignore rules finishes in about a minute. When a new
+area appears (a new top-level folder that tests depend on), add it to the patterns in `changes`.
 
 | Job | Does | Local equivalent (through Docker) |
 |---|---|---|

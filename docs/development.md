@@ -92,24 +92,27 @@ the next change would trip on. Not for details of one task (those stay in the ta
 
 ```
 docs/plans/                     plans (/dev-1-plan)                        versioned
-docs/tasks/INDEX.md             task index: status and QA per task         versioned
+docs/tasks/INDEX.md             task index: status and QA per task         local
 docs/tasks/TXXX_<slug>.md       task: context, steps, DoD, evidence table,
-                                execution evidence, QA verdicts            versioned
-docs/tasks/PHONE_QA_PENDING.md  checks that need the real phone            versioned
-docs/tasks/evidence/TXXX/       command outputs (qa/ for the subagent)     git-ignored
+                                execution evidence, QA verdicts            local
+docs/tasks/PHONE_QA_PENDING.md  checks that need the real phone            local
+docs/tasks/evidence/TXXX/       command outputs (qa/ for the subagent)     local
 ```
 
-Plans and tasks are versioned (since T222), so the reasoning behind a change is reviewable next to
-the change. The repository is public, so `.gitignore` keeps out the security review
-(`docs/plans/technical-review*.md`), the task files of security fixes that have not shipped (each
-ignore line goes away in the PR of its fix), and the UX audit's captures. Evidence is local proof:
-never delete an evidence directory, earlier verdicts cite its files.
+Plans are versioned: they record the decisions and the design, so the reasoning behind a change is
+reviewable next to it. The repository is public, so `.gitignore` keeps out the security review
+(`docs/plans/technical-review*.md`) and the UX audit's captures. Tasks are local working material:
+the scaffolding of one change (steps, evidence, QA verdicts), useful while it is built and noise in
+the repository and in code searches afterwards. What outlives a task goes into its commit, the plan
+or `MEMORY.md`. Evidence is local proof: never delete an evidence directory, earlier verdicts cite
+its files.
 
 ---
 
 ## Quality gates
 
-Every change goes through GitHub Actions, and the gates are the same ones the
+Every change goes through GitHub Actions (on a pull request, only the jobs of the areas it touches:
+see the `ci` skill), and the gates are the same ones the
 commands run locally:
 
 - **Backend** — `ruff check`, `ruff format --check`, and the full Django suite
