@@ -67,9 +67,10 @@ Turn work into verifiable goals ("write a failing test, then make it pass") and 
 - **Bugs and improvements found outside the current scope → a GitHub issue** (`gh issue create`,
   label `bug` or `enhancement`), linked in the final message. Never fixed silently, never left only in
   the chat or in a task file.
-- Plans: `docs/plans/`. Tasks: `docs/tasks/` (index in `docs/tasks/INDEX.md`). Both are versioned,
-  except the security material listed in `.gitignore`. Evidence: `docs/tasks/evidence/` (git-ignored,
-  local proof only; never `rm` an evidence dir, earlier verdicts cite its files).
+- Plans: `docs/plans/` (versioned, except the security material listed in `.gitignore`). Tasks:
+  `docs/tasks/` (index in `docs/tasks/INDEX.md`) and their evidence (`docs/tasks/evidence/`) are
+  **local**: git-ignored working material, kept out of the repository and of code searches. Never `rm`
+  an evidence dir: earlier verdicts cite its files.
 - Project memory: `MEMORY.md` (see the `memory-conventions` skill).
 
 ## 8. Monorepo structure
