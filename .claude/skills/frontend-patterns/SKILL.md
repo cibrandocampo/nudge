@@ -225,11 +225,19 @@ that is small on purpose takes `buttons.hit` (an invisible 44 × 44 `::after`). 
 ### Exceptions kept for now
 
 Decided with the user on 2026-11-28: these depart from the template's system and stay until a future
-redesign. Inventory, locations and impact land in `docs/design/template-differences.md` (phase 3 of
-`docs/plans/template-alignment-and-release.md`).
+redesign. The full inventory is `docs/design/template-differences.md` (phase 3, 2026-12-05). It
+lists every departure with its location and count, marked "keep for now" or "problem", plus the
+impact verdict. The problems are issues #163–#173: read the document before touching any of these
+areas.
 
 - **Amber beyond the brand mark**: `--c-brand` on the pending dot (`cards.dotBrand`), including the
-  bottom nav's Routines icon when another tab is current.
+  bottom nav's Routines icon when another tab is current. Also kept, after the screen pass:
+  - the «View» CTA and its icons on the dark navy notices (`Notice`, `PendingActions`), where a
+    primary button would vanish;
+  - amber as "consume one unit" (the consume arrow, the armed swipe, History's consumption border);
+  - the install sheet's step numbers.
+
+  Warning surfaces take `--c-warning`, not `--c-brand` (#173).
 - **Card shadows**: `--shadow-card` (and the `--shadow-*` scale) on surfaces; the template separates
   surfaces with borders and keeps shadows for floating layers.
 - **Radius scale**: `--radius-sm` 4 px to `--radius-xxl` 12 px; the template uses 6 px for controls
