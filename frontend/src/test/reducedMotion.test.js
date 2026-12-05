@@ -50,8 +50,9 @@ function splitReducedMotion(css) {
 /** `selector { body }` pairs at the innermost level (keyframe steps included). */
 const rules = (css) => [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, sel, body]) => ({ sel, body }))
 
-const animated = (body) => /(^|;|\s)animation\s*:\s*(?!none\b)[^;]+/.test(body)
-const stopped = (body) => /(^|;|\s)animation\s*:\s*none\b/.test(body)
+// The shorthand or its long form: `animation-name` starts an animation too.
+const animated = (body) => /(^|;|\s)animation(-name)?\s*:\s*(?!none\b)[^;]+/.test(body)
+const stopped = (body) => /(^|;|\s)animation(-name)?\s*:\s*none\b/.test(body)
 
 const FILES = globSync('**/*.css', { cwd: SRC }).sort()
 
