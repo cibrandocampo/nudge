@@ -96,6 +96,23 @@ describe('offline/reachability', () => {
     expect(forceSyncMock).toHaveBeenCalledTimes(1)
   })
 
+  it.each(['offline', '1'])(
+    'keeps polling when the 200 comes from the service worker cache (X-From-Cache: %s)',
+    async (marker) => {
+      // NetworkFirst answers /api/health/ from its cache when the server is
+      // down: that 200 says nothing about the server.
+      fetchSpy.mockResolvedValue(new Response('{"ok":true}', { status: 200, headers: { 'X-From-Cache': marker } }))
+      setReachable(false)
+
+      await vi.advanceTimersByTimeAsync(HEALTH_POLL_INTERVAL_MS)
+      await vi.advanceTimersByTimeAsync(HEALTH_POLL_INTERVAL_MS)
+
+      expect(fetchSpy).toHaveBeenCalledTimes(2)
+      expect(getReachable()).toBe(false)
+      expect(forceSyncMock).not.toHaveBeenCalled()
+    },
+  )
+
   it('keeps polling while health check returns errors', async () => {
     fetchSpy.mockResolvedValue(new Response(null, { status: 503 }))
     setReachable(false)

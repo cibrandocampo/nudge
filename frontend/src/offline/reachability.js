@@ -21,6 +21,7 @@
  */
 
 import { forceSync } from './sync'
+import { FROM_CACHE_HEADER } from '../swCacheFallback'
 
 export const HEALTH_POLL_INTERVAL_MS = 20_000
 export const SERVER_ERROR_THRESHOLD = 2
@@ -90,7 +91,9 @@ export function subscribe(listener) {
 async function probeHealth() {
   try {
     const res = await fetch(HEALTH_URL, { method: 'GET', cache: 'no-store' })
-    if (res.ok) {
+    // The service worker answers /api/health/ from its cache when the server
+    // is down (marked X-From-Cache, see swCacheFallback.js): not a live server.
+    if (res.ok && !res.headers.get(FROM_CACHE_HEADER)) {
       // The poll is our authoritative reconnection signal: drain the
       // queue in addition to flipping the state. Passive observations
       // from `api/client` only flip state — they can't trigger a drain
