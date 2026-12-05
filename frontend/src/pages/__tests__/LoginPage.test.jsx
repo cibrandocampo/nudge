@@ -128,7 +128,7 @@ describe('LoginPage — wizard (T196)', () => {
     await user.type(screen.getByPlaceholderText('Email'), 'ghost@example.com')
     await user.click(screen.getByText('Continue'))
 
-    await waitFor(() => expect(screen.getByText("We can't find an account with that email.")).toBeInTheDocument())
+    expect(await screen.findByRole('alert')).toHaveTextContent("We can't find an account with that email.")
     // Still on the email step.
     expect(screen.getByPlaceholderText('Email')).toBeInTheDocument()
     expect(screen.queryByPlaceholderText('6-digit code')).not.toBeInTheDocument()
@@ -143,7 +143,7 @@ describe('LoginPage — wizard (T196)', () => {
     await user.type(screen.getByPlaceholderText('Email'), 'u@x.com')
     await user.click(screen.getByText('Continue'))
 
-    await waitFor(() => expect(screen.getByText('Too many attempts. Try again later.')).toBeInTheDocument())
+    expect(await screen.findByRole('alert')).toHaveTextContent('Too many attempts. Try again later.')
   })
 
   it('shows codeInvalid on a bad OTP and does NOT navigate', async () => {
@@ -161,7 +161,7 @@ describe('LoginPage — wizard (T196)', () => {
     // no need to click Verify explicitly.
     await user.type(screen.getByPlaceholderText('6-digit code'), '000000')
 
-    await waitFor(() => expect(screen.getByText('Invalid or expired code.')).toBeInTheDocument())
+    expect(await screen.findByRole('alert')).toHaveTextContent('Invalid or expired code.')
     expect(mockNavigate).not.toHaveBeenCalled()
   })
 
@@ -294,7 +294,7 @@ describe('LoginPage — wizard (T196)', () => {
     renderWithProviders(<LoginPage />, { auth: { completeProfile, isNewUser: true } })
     const firstName = screen.getByPlaceholderText('First name')
     fireEvent.submit(firstName.closest('form'))
-    expect(screen.getByText('First and last name are required.')).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('First and last name are required.')
     expect(completeProfile).not.toHaveBeenCalled()
   })
 
@@ -373,7 +373,7 @@ describe('LoginPage — wizard (T196)', () => {
     await user.type(screen.getByPlaceholderText('Password'), 'pw')
     await user.click(screen.getByText('Sign in'))
 
-    await waitFor(() => expect(screen.getByText('Too many attempts. Try again later.')).toBeInTheDocument())
+    expect(await screen.findByRole('alert')).toHaveTextContent('Too many attempts. Try again later.')
   })
 
   // Note: handleResend (lines 134–145 in LoginPage.jsx) stays uncovered
