@@ -1,4 +1,5 @@
 import logging
+from datetime import timedelta
 from email.mime.image import MIMEImage
 from pathlib import Path
 
@@ -7,8 +8,9 @@ from django.conf import settings
 from django.core.mail import EmailMultiAlternatives
 from django.template.loader import render_to_string
 from django.utils.timezone import now
+from rest_framework_simplejwt.settings import api_settings
 
-from .models import FailedLoginAttempt, LoginCode, User
+from .models import FailedLoginAttempt, LoginCode, RefreshTokenReuse, RevokedRefreshSession, User
 
 logger = logging.getLogger(__name__)
 
@@ -91,13 +93,18 @@ def _attach_logo(msg: EmailMultiAlternatives) -> None:
 
 @shared_task(name="apps.users.tasks.cleanup_login_codes")
 def cleanup_login_codes() -> int:
-    """Delete LoginCode rows whose expires_at is in the past, and failed
-    logins outside the lockout window. Runs daily via Celery beat
-    (`cleanup-login-codes` schedule). Returns the count deleted, mirroring
-    the pattern of `cleanup_idempotency_records`.
+    """Delete LoginCode rows whose expires_at is in the past, failed logins
+    outside the lockout window, signed-out sessions no token of which can
+    still be alive, and reuse records long past their window. Runs daily via
+    Celery beat (`cleanup-login-codes` schedule). Returns the count deleted,
+    mirroring the pattern of `cleanup_idempotency_records`.
     """
     from .services import LOGIN_LOCKOUT_WINDOW  # services imports this module
 
     codes, _ = LoginCode.objects.filter(expires_at__lt=now()).delete()
     attempts, _ = FailedLoginAttempt.objects.filter(created_at__lt=now() - LOGIN_LOCKOUT_WINDOW).delete()
-    return codes + attempts
+    sessions, _ = RevokedRefreshSession.objects.filter(
+        revoked_at__lt=now() - api_settings.REFRESH_TOKEN_LIFETIME
+    ).delete()
+    reuses, _ = RefreshTokenReuse.objects.filter(created_at__lt=now() - timedelta(days=1)).delete()
+    return codes + attempts + sessions + reuses

@@ -18,7 +18,16 @@ from apps.core.mixins import parse_http_date
 from apps.notifications.push import notify_contact_added
 from apps.routines.models import Routine, Stock
 
-from .auth_cookies import clear_refresh_cookie, origin_allowed, refresh_from, rotated_moments_ago, set_refresh_cookie
+from .auth_cookies import (
+    clear_refresh_cookie,
+    new_session_token,
+    origin_allowed,
+    refresh_from,
+    reusable_session,
+    revoke_session,
+    session_revoked,
+    set_refresh_cookie,
+)
 from .email_validation import is_disposable_email
 from .models import User
 from .serializers import (
@@ -155,7 +164,7 @@ def login_verify(request):
             return Response({"error": "invalid"}, status=status.HTTP_400_BAD_REQUEST)
         clear_failed_logins(user)
 
-    refresh = RefreshToken.for_user(user)
+    refresh = new_session_token(user)
     is_new = not (user.first_name or user.last_name)
     response = Response(
         {
@@ -190,6 +199,11 @@ def refresh_session(request):
         response = Response({"code": "no_refresh"}, status=status.HTTP_401_UNAUTHORIZED)
         clear_refresh_cookie(response)
         return response
+    if session_revoked(token):
+        # Signed out: no token of that session refreshes, whatever its state.
+        response = Response({"code": "token_not_valid"}, status=status.HTTP_401_UNAUTHORIZED)
+        clear_refresh_cookie(response)
+        return response
 
     serializer = SafeTokenRefreshSerializer(data={"refresh": token})
     try:
@@ -199,10 +213,13 @@ def refresh_session(request):
         with transaction.atomic():
             serializer.is_valid(raise_exception=True)
     except (TokenError, AuthenticationFailed) as exc:
-        if rotated_moments_ago(token):
-            # Another tab or request of this user rotated it a moment
-            # ago: its new cookie is on the way. Retry, do not sign out.
-            return Response({"code": "refresh_in_progress"}, status=status.HTTP_409_CONFLICT)
+        reuse = reusable_session(token)
+        user = User.objects.filter(pk=reuse[0], is_active=True).first() if reuse else None
+        if user is not None:
+            # Rotated a moment ago and its successor never reached this
+            # browser (or another tab sent it too): the reuse window issues a
+            # new token in the same session instead of ending it.
+            return _session_response(new_session_token(user, sid=reuse[1]), via_cookie)
         # The codes of the former SimpleJWT view: `token_not_valid`, or the
         # serializer's own (`no_active_account` for a deleted account).
         detail = exc.detail if isinstance(exc, AuthenticationFailed) else None
@@ -212,11 +229,17 @@ def refresh_session(request):
         return response
 
     rotated = serializer.validated_data
-    body = {"access": rotated["access"]}
+    return _session_response(RefreshToken(rotated["refresh"]), via_cookie)
+
+
+def _session_response(refresh, via_cookie):
+    """`{access}` and the refresh token in the cookie (and, for a client still
+    on localStorage, in the body too: TODO(v2.11) drop the body refresh)."""
+    body = {"access": str(refresh.access_token)}
     if not via_cookie:
-        body["refresh"] = rotated["refresh"]  # TODO(v2.11): drop the body refresh.
+        body["refresh"] = str(refresh)
     response = Response(body)
-    set_refresh_cookie(response, rotated["refresh"])
+    set_refresh_cookie(response, refresh)
     return response
 
 
@@ -238,6 +261,7 @@ def logout(request):
         # Another site pushing this browser to sign out: ignore it.
         return Response(status=status.HTTP_204_NO_CONTENT)
     if refresh is not None:
+        revoke_session(refresh)  # the whole session, forks of the reuse window included
         try:
             RefreshToken(refresh).blacklist()
         except TokenError:

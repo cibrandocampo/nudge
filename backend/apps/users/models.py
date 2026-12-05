@@ -133,3 +133,27 @@ class FailedLoginAttempt(models.Model):
 
     class Meta:
         indexes = [models.Index(fields=["user", "created_at"])]
+
+
+class RevokedRefreshSession(models.Model):
+    """A signed-out session. Every refresh token carries the `sid` of the login
+    that started its session (SimpleJWT copies it through every rotation); once
+    that session is signed out, no token of it may refresh, a rotated copy
+    inside the reuse window included. Kept as long as such a token can live."""
+
+    sid = models.CharField(max_length=32, primary_key=True)
+    revoked_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["revoked_at"])]
+
+
+class RefreshTokenReuse(models.Model):
+    """A rotated refresh token used once more inside the reuse window. One row
+    per token: a second reuse is refused."""
+
+    jti = models.CharField(max_length=255, primary_key=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["created_at"])]

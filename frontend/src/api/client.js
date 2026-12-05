@@ -15,7 +15,6 @@ const MUTATION_METHODS = new Set(['POST', 'PATCH', 'PUT', 'DELETE'])
 // answer sets the cookie and both keys are removed. TODO(v2.11): drop it.
 const LEGACY_ACCESS = 'access_token'
 const LEGACY_REFRESH = 'refresh_token'
-export const REFRESH_RETRY_DELAY_MS = 300
 const REFRESH_TIMEOUT_MS = 15_000
 // Set when the user signs out, kept until the server has revoked the refresh
 // cookie (JavaScript cannot delete an httpOnly cookie). While it is set no tab
@@ -65,7 +64,7 @@ export class SessionEndedError extends Error {
   }
 }
 
-/** A temporary refresh failure (429, 500, a second 409): the session stays. */
+/** A temporary refresh failure (429, 500): the session stays. */
 export class RefreshFailedError extends Error {
   constructor(status) {
     super(`Refresh failed (${status})`)
@@ -74,8 +73,6 @@ export class RefreshFailedError extends Error {
   }
 }
 
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
-
 export function dropLegacySession() {
   localStorage.removeItem(LEGACY_ACCESS)
   localStorage.removeItem(LEGACY_REFRESH)
@@ -83,49 +80,41 @@ export function dropLegacySession() {
 
 async function refreshOnce() {
   const startEpoch = epoch
-  for (let attempt = 1; ; attempt += 1) {
-    if (localStorage.getItem(SIGNED_OUT_KEY)) throw new SessionEndedError()
-    const legacy = localStorage.getItem(LEGACY_REFRESH)
-    let res
-    try {
-      res = await fetch(`${BASE_URL}/auth/refresh/`, {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(legacy ? { refresh: legacy } : {}),
-        // A hung refresh would hold the cross-tab lock: give up, as if offline.
-        signal: AbortSignal.timeout(REFRESH_TIMEOUT_MS),
-      })
-    } catch (err) {
-      setReachable(false)
-      throw new OfflineError(err)
-    }
-    if (res.status === 502 || res.status === 503 || res.status === 504) {
-      noteServerError()
-      throw new OfflineError(new Error(`Gateway ${res.status}`))
-    }
-    if (res.ok) {
-      const { access } = await res.json()
-      // Signed out while it was on its way: do not bring the session back.
-      if (epoch !== startEpoch) throw new SessionEndedError()
-      accessToken = access
-      dropLegacySession()
-      return access
-    }
-    // Another tab or request rotated the cookie a moment ago: its new cookie
-    // is on the way, try once more.
-    if (res.status === 409 && attempt === 1) {
-      await sleep(REFRESH_RETRY_DELAY_MS)
-      continue
-    }
-    if (res.status === 401) {
-      accessToken = null
-      dropLegacySession()
-      throw new SessionEndedError()
-    }
-    // A 429, a 500, a second 409: a temporary failure, the session stays.
-    throw new RefreshFailedError(res.status)
+  if (localStorage.getItem(SIGNED_OUT_KEY)) throw new SessionEndedError()
+  const legacy = localStorage.getItem(LEGACY_REFRESH)
+  let res
+  try {
+    res = await fetch(`${BASE_URL}/auth/refresh/`, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(legacy ? { refresh: legacy } : {}),
+      // A hung refresh would hold the cross-tab lock: give up, as if offline.
+      signal: AbortSignal.timeout(REFRESH_TIMEOUT_MS),
+    })
+  } catch (err) {
+    setReachable(false)
+    throw new OfflineError(err)
   }
+  if (res.status === 502 || res.status === 503 || res.status === 504) {
+    noteServerError()
+    throw new OfflineError(new Error(`Gateway ${res.status}`))
+  }
+  if (res.ok) {
+    const { access } = await res.json()
+    // Signed out while it was on its way: do not bring the session back.
+    if (epoch !== startEpoch) throw new SessionEndedError()
+    accessToken = access
+    dropLegacySession()
+    return access
+  }
+  if (res.status === 401) {
+    accessToken = null
+    dropLegacySession()
+    throw new SessionEndedError()
+  }
+  // A 429 or a 500: a temporary failure, the session stays.
+  throw new RefreshFailedError(res.status)
 }
 
 // One refresh at a time: shared by the requests of this tab and, where the

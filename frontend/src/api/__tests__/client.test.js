@@ -25,7 +25,6 @@ import {
   RefreshFailedError,
   refreshSession,
   refreshSettled,
-  REFRESH_RETRY_DELAY_MS,
   SessionEndedError,
   setAccessToken,
   SIGNED_OUT_KEY,
@@ -165,19 +164,6 @@ describe('api client', () => {
         expect(request).toHaveBeenCalledWith('nudge-auth-refresh', expect.any(Function))
       } finally {
         delete navigator.locks
-      }
-    })
-
-    it('retries once when another tab rotated the cookie a moment ago', async () => {
-      vi.useFakeTimers({ shouldAdvanceTime: true })
-      try {
-        server.use(refreshWith(status(409, { code: 'refresh_in_progress' }), ok))
-        const done = refreshSession()
-        await vi.advanceTimersByTimeAsync(REFRESH_RETRY_DELAY_MS)
-        await expect(done).resolves.toBe('new-access')
-        expect(refreshes).toHaveLength(2)
-      } finally {
-        vi.useRealTimers()
       }
     })
 

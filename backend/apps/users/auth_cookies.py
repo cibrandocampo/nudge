@@ -6,23 +6,30 @@ its own. The access token stays short-lived and travels in the
 `Authorization` header, held only in the page's memory.
 """
 
+import uuid
 from datetime import timedelta
 from urllib.parse import urlsplit
 
 from django.conf import settings
+from django.db import IntegrityError, transaction
 from django.utils import timezone
 from rest_framework_simplejwt.exceptions import TokenBackendError
 from rest_framework_simplejwt.settings import api_settings
 from rest_framework_simplejwt.state import token_backend
-from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
+from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken
+from rest_framework_simplejwt.tokens import RefreshToken
+
+from .models import RefreshTokenReuse, RevokedRefreshSession
 
 REFRESH_COOKIE = "nudge_refresh"
 REFRESH_COOKIE_PATH = "/api/auth/"
-# A refresh token rotated this recently was most likely rotated by another tab
-# or request of the same user, whose new cookie is on its way: the client is
-# told to retry, not logged out.
+# A refresh token rotated this recently is accepted once more (a reuse window,
+# as identity providers offer): the response that carried its successor may
+# have been lost (a page load cut off mid-refresh, a dropped connection), or
+# another tab sent the same cookie at the same moment. Never once its session
+# is signed out.
 REFRESH_REUSE_GRACE = timedelta(seconds=10)
-ROTATION_SLACK = timedelta(seconds=2)
+SID_CLAIM = "sid"
 
 
 def set_refresh_cookie(response, token):
@@ -70,40 +77,57 @@ def origin_allowed(request):
     return host == request.get_host() or host in trusted
 
 
-def rotated_moments_ago(token):
-    """Whether a refresh token that failed was rotated within the grace window,
-    by another tab or request of the same user.
+def new_session_token(user, sid=None):
+    """A refresh token for `user` in session `sid` (a new session when None).
+    The `sid` claim rides along every rotation, so a sign-out can revoke the
+    whole session and the reuse window can tell this session from any other."""
+    token = RefreshToken.for_user(user)
+    token[SID_CLAIM] = sid or uuid.uuid4().hex
+    return token
 
-    A rotation blacklists the token and issues the next one for the same user
-    at once (SimpleJWT's `outstand()`); a logout only blacklists. The new
-    token's `created_at` is the time its request started, a moment before the
-    blacklisting, hence the slack. The rotation runs in one transaction
-    (`refresh_session`), so nobody sees a token blacklisted with its successor
-    not saved yet: that state is a logout. Matching the user,
-    not the session, can turn a logged-out token into a retry when another
-    device of the same user refreshes at that moment; no token is issued
-    either way, and the logged-out device has dropped its cookie.
-    """
+
+def _payload(token):
     try:
-        payload = token_backend.decode(token, verify=True)
+        return token_backend.decode(token, verify=True)
     except TokenBackendError:
-        return False  # Not a genuine, unexpired token of ours.
-    blacklisted = (
-        BlacklistedToken.objects.select_related("token")
-        .filter(
-            token__jti=payload.get(api_settings.JTI_CLAIM),
-            blacklisted_at__gte=timezone.now() - REFRESH_REUSE_GRACE,
-        )
-        .first()
-    )
-    if blacklisted is None:
-        return False
-    return (
-        OutstandingToken.objects.filter(
-            user_id=blacklisted.token.user_id,
-            created_at__gte=blacklisted.blacklisted_at - ROTATION_SLACK,
-            created_at__lte=blacklisted.blacklisted_at + REFRESH_REUSE_GRACE,
-        )
-        .exclude(pk=blacklisted.token_id)
-        .exists()
-    )
+        return None  # Not a genuine, unexpired token of ours.
+
+
+def session_revoked(token):
+    """Whether the token belongs to a signed-out session."""
+    sid = (_payload(token) or {}).get(SID_CLAIM)
+    return bool(sid) and RevokedRefreshSession.objects.filter(sid=sid).exists()
+
+
+def revoke_session(token):
+    """Sign out the token's whole session: every token of it, the ones a reuse
+    may have forked included, stops refreshing."""
+    sid = (_payload(token) or {}).get(SID_CLAIM)
+    if sid:
+        RevokedRefreshSession.objects.get_or_create(sid=sid)
+
+
+def reusable_session(token):
+    """`(user_id, sid)` when a refresh token that failed may be used once more:
+    a genuine token of a session, rotated (blacklisted) within the reuse window,
+    and not reused before. Else None. The caller has already refused a
+    signed-out session (`session_revoked`), for every refresh.
+
+    The response that carried its successor may have been lost (a page load cut
+    off mid-refresh, a dropped connection), so the browser still sends it."""
+    payload = _payload(token)
+    sid = (payload or {}).get(SID_CLAIM)
+    if not sid:
+        return None
+    jti = payload.get(api_settings.JTI_CLAIM)
+    rotated = BlacklistedToken.objects.filter(
+        token__jti=jti, blacklisted_at__gte=timezone.now() - REFRESH_REUSE_GRACE
+    ).exists()
+    if not rotated:
+        return None
+    try:
+        with transaction.atomic():
+            RefreshTokenReuse.objects.create(jti=jti)  # once per token
+    except IntegrityError:
+        return None
+    return payload.get(api_settings.USER_ID_CLAIM), sid

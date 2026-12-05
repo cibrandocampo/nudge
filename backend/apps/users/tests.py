@@ -1915,14 +1915,26 @@ class RefreshCookieTest(APITestCase):
         self.assertEqual(response.status_code, 401)
         self.assertEqual(response.json()["code"], "no_refresh")
 
-    def test_a_token_rotated_moments_ago_asks_to_retry_instead_of_ending_the_session(self):
+    def test_a_token_rotated_moments_ago_still_opens_a_session(self):
+        # The reuse window: the response carrying its successor was lost (a
+        # page load cut off mid-refresh), so the browser still sends it.
         old = self._cookie(self._login()).value
-        self.assertEqual(self._refresh().status_code, 200)  # this rotates it
+        rotated = self._refresh()  # rotates it; pretend this response never arrived
+        self.assertEqual(rotated.status_code, 200)
 
-        response = self._refresh({"refresh": old}, HTTP_COOKIE=f"nudge_refresh={old}")
-        self.assertEqual(response.status_code, 409)
-        self.assertEqual(response.json()["code"], "refresh_in_progress")
-        self.assertNotIn("nudge_refresh", response.cookies)  # the session's cookie is kept
+        response = self._refresh(HTTP_COOKIE=f"nudge_refresh={old}")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("access", response.json())
+        fresh = self._cookie(response).value
+        self.assertNotIn(fresh, (old, self._cookie(rotated).value))
+        # The fresh session works on its own.
+        self.assertEqual(self._refresh(HTTP_COOKIE=f"nudge_refresh={fresh}").status_code, 200)
+
+    def test_the_reuse_window_is_not_open_for_a_deactivated_account(self):
+        old = self._cookie(self._login()).value
+        self._refresh()
+        User.objects.filter(pk=self.user.pk).update(is_active=False)
+        self.assertEqual(self._refresh(HTTP_COOKIE=f"nudge_refresh={old}").status_code, 401)
 
     def test_a_token_rotated_long_ago_ends_the_session(self):
         from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken
@@ -1983,3 +1995,90 @@ class RefreshCookieTest(APITestCase):
         self.assertEqual(response.status_code, 204)
         self.assertNotIn("nudge_refresh", response.cookies)
         self.assertEqual(self._refresh(HTTP_COOKIE=f"nudge_refresh={token}").status_code, 200)
+
+
+class RefreshReuseWindowTest(APITestCase):
+    """The reuse window belongs to a session (its `sid`), once per token, and
+    never outlives a sign-out (QA of T083)."""
+
+    def setUp(self):
+        cache.clear()
+        self.user = User.objects.create_user(
+            username="reuse", password="pw-reuse-1", email="reuse@example.com", auth_method="password"
+        )
+
+    def _login(self):
+        response = self.client.post(
+            "/api/auth/login/verify/", {"email": "reuse@example.com", "password": "pw-reuse-1"}, format="json"
+        )
+        return response.cookies["nudge_refresh"].value
+
+    def _refresh(self, token):
+        return self.client.post("/api/auth/refresh/", {}, format="json", HTTP_COOKIE=f"nudge_refresh={token}")
+
+    def _logout(self, token):
+        return self.client.post("/api/auth/logout/", HTTP_COOKIE=f"nudge_refresh={token}")
+
+    def _rotate(self, token):
+        response = self._refresh(token)
+        self.assertEqual(response.status_code, 200)
+        return response.cookies["nudge_refresh"].value
+
+    def test_a_rotated_token_is_reused_once_in_its_session(self):
+        a = self._login()
+        self._rotate(a)  # its successor is "lost"
+        reused = self._refresh(a)
+        self.assertEqual(reused.status_code, 200)
+        self.assertEqual(self._refresh(a).status_code, 401)  # not twice
+
+    def test_signing_out_the_successor_closes_the_window_for_the_rotated_token(self):
+        a = self._login()
+        b = self._rotate(a)
+        self._logout(b)
+        self.assertEqual(self._refresh(a).status_code, 401)
+        self.assertEqual(self._refresh(b).status_code, 401)
+
+    def test_a_login_on_another_device_does_not_reopen_a_signed_out_session(self):
+        a = self._login()
+        self._logout(a)
+        self._login()  # same user, another device, a new session
+        self.assertEqual(self._refresh(a).status_code, 401)
+
+    def test_signing_out_kills_a_fork_left_by_the_reuse_window(self):
+        a = self._login()
+        lost = self._rotate(a)  # never reached the browser, still valid
+        c = self._refresh(a).cookies["nudge_refresh"].value  # the reuse
+        self._logout(c)
+        self.assertEqual(self._refresh(lost).status_code, 401)
+
+    def test_a_token_without_a_session_id_has_no_reuse_window(self):
+        # /auth/token/ (password login for API clients) issues plain tokens.
+        token = self.client.post("/api/auth/token/", {"username": "reuse", "password": "pw-reuse-1"}).json()["refresh"]
+        self.client.post("/api/auth/refresh/", {"refresh": token}, format="json")
+        self.client.cookies.clear()  # only the plain token, as an API client holds it
+        self.assertEqual(self.client.post("/api/auth/refresh/", {"refresh": token}, format="json").status_code, 401)
+
+    def test_rotation_keeps_the_session_id(self):
+        from .auth_cookies import SID_CLAIM
+
+        a = self._login()
+        b = self._rotate(a)
+        self.assertEqual(RefreshToken(b, verify=False)[SID_CLAIM], RefreshToken(a, verify=False)[SID_CLAIM])
+
+    def test_cleanup_keeps_a_revoked_session_while_its_tokens_can_live(self):
+        from rest_framework_simplejwt.settings import api_settings
+
+        from .models import RefreshTokenReuse, RevokedRefreshSession
+
+        RevokedRefreshSession.objects.create(sid="recent")
+        RevokedRefreshSession.objects.create(sid="old")
+        RevokedRefreshSession.objects.filter(sid="old").update(
+            revoked_at=now() - api_settings.REFRESH_TOKEN_LIFETIME - timedelta(minutes=1)
+        )
+        RefreshTokenReuse.objects.create(jti="fresh")
+        RefreshTokenReuse.objects.create(jti="stale")
+        RefreshTokenReuse.objects.filter(jti="stale").update(created_at=now() - timedelta(days=2))
+
+        self.assertEqual(cleanup_login_codes(), 2)
+        self.assertEqual(list(RevokedRefreshSession.objects.values_list("sid", flat=True)), ["recent"])
+        self.assertEqual(list(RefreshTokenReuse.objects.values_list("jti", flat=True)), ["fresh"])
