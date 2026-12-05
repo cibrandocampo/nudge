@@ -33,6 +33,7 @@ description: REST conventions of Nudge's API — routes under /api, DRF viewsets
 | 401 | missing or expired access token: the client refreshes once and retries |
 | 403 | authenticated but not allowed (not the owner, not shared) |
 | 404 | not found **or not visible to this user** (querysets are filtered by owner/shared) |
+| 409 | a request with the same `Idempotency-Key` is still running: `{"error": "in_progress"}` + `Retry-After: 1` (the offline queue resends the same key); a domain conflict with a `code` and no `Retry-After` (`official_name_unavailable`) is final |
 | 412 | precondition failed: the resource changed since the client read it (`If-Unmodified-Since`) |
 | 422 | well-formed but refused by the domain: `insufficient_stock`, `lot_unavailable`, `lot_expired`; a reused `Idempotency-Key` with a different body |
 | 429 | throttled (`DEFAULT_THROTTLE_RATES` in `settings.py`) |
@@ -77,12 +78,15 @@ rows to prove there is no N+1.
 ## Offline writes: idempotency and preconditions
 
 - Every mutation the PWA queues offline carries an `Idempotency-Key` header (≤ 64 chars). The
-  middleware (`apps/idempotency/middleware.py`) replays the stored response for a repeated
+  middleware (`apps/idempotency/middleware.py`) reserves `(user, key)` before the view runs, so two
+  concurrent requests with one key run the view once: the other gets 409 `{"error": "in_progress"}`
+  with `Retry-After: 1` while the first runs (the queue retries a 409 only when it carries
+  `Retry-After`), then the stored response. It replays the stored response for a repeated
   `(user, key, body)`; a reused key with another body is 422 `{"error": "Idempotency-Key reused with a different body"}`. Errors are not stored.
 - Updates and deletes of shared resources send `If-Unmodified-Since` (an HTTP date:
   `new Date(iso).toUTCString()`, not ISO); `OptimisticLockingMixin` answers 412
   `{"error": "conflict", "current": <resource>}` when it changed (the client opens its conflict flow),
-  and 400 `{"error": "Invalid If-Unmodified-Since header"}` for a malformed date. These three
+  and 400 `{"error": "Invalid If-Unmodified-Since header"}` for a malformed date. These four
   middleware/mixin bodies use `error`, not the `detail` + `code` shape of the domain errors.
 
 ## Auth
