@@ -93,11 +93,14 @@ export function AuthProvider({ children }) {
     const activate = () => {
       if (sessionEpoch() === startEpoch) setSession('active')
     }
+    // Offline too: the service worker answers /auth/me/ from its cache, which
+    // is how the PWA reopened with no network before the token left storage.
+    const loadMe = () => queryClient.fetchQuery({ queryKey: ['me'], queryFn: fetchMe }).catch(() => {})
     refreshSession()
-      .then(() => queryClient.fetchQuery({ queryKey: ['me'], queryFn: fetchMe }).catch(() => {}))
+      .then(loadMe)
       .then(activate)
       .catch((err) => {
-        if (!(err instanceof SessionEndedError)) activate()
+        if (!(err instanceof SessionEndedError)) loadMe().then(activate)
       })
   }, [queryClient])
 

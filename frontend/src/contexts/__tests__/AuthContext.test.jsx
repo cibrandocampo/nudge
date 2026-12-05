@@ -138,6 +138,24 @@ describe('AuthContext', () => {
     expect(qc.getQueryData(['me'])).toBeUndefined()
   })
 
+  it('offline with a stale null user, it loads the user from the cache before deciding', async () => {
+    // The refresh cannot go out; /auth/me/ is answered (by the service worker's
+    // cache in the PWA). The stale null must not read as "nobody signed in".
+    qc.setQueryData(['me'], null)
+    server.use(http.post(`${BASE}/auth/refresh/`, () => HttpResponse.error()))
+    const states = []
+    const { result } = renderHook(
+      () => {
+        const auth = useAuth()
+        states.push({ loading: auth.loading, user: auth.user })
+        return auth
+      },
+      { wrapper },
+    )
+    await waitFor(() => expect(result.current.user).toEqual(expect.objectContaining({ username: 'testuser' })))
+    expect(states.filter((s) => !s.loading && !s.user)).toEqual([])
+  })
+
   it('keeps the persisted user when it starts offline', async () => {
     qc.setQueryData(['me'], { id: 1, username: 'cached-user', email: 'c@x.com' })
     server.use(
