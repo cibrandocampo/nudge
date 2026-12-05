@@ -211,6 +211,7 @@ export const handlers = [
   ),
 
   http.post(`${BASE}/auth/refresh/`, () => HttpResponse.json({ access: 'new-access', refresh: 'new-refresh' })),
+  http.post(`${BASE}/auth/logout/`, () => new HttpResponse(null, { status: 204 })),
 
   http.patch(`${BASE}/auth/me/`, () => HttpResponse.json(mockUser)),
 

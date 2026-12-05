@@ -1,4 +1,4 @@
-import { api } from '../api/client'
+import { api, RefreshFailedError } from '../api/client'
 import { ConflictError, OfflineError } from '../api/errors'
 import {
   clearAbortController,
@@ -210,6 +210,16 @@ async function runEntry(entry) {
     if (err instanceof OfflineError) {
       await markPending(entry.id)
       return 'offline'
+    }
+    // The access token could not be renewed for now (a rate limit, a server
+    // error): the session stands, so retry later like a transient status.
+    if (err instanceof RefreshFailedError) {
+      const delays = getRetryDelays()
+      const currentRetries = entry.retryCount ?? 0
+      if (currentRetries < delays.length) {
+        await markRetryPending(entry.id, delays[currentRetries])
+        return 'retry'
+      }
     }
     await markError(entry.id, err?.message ?? String(err))
     return 'error'

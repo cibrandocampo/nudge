@@ -17,7 +17,19 @@ import { publishRemoteVersion } from '../../contexts/appVersionBridge'
 import { __resetForTests, getReachable } from '../../offline/reachability'
 import { mockConflict, mockNetworkError } from '../../test/mocks/handlers'
 import { server } from '../../test/mocks/server'
-import { api } from '../client'
+import {
+  api,
+  endLocalSession,
+  getAccessToken,
+  onSessionEnd,
+  RefreshFailedError,
+  refreshSession,
+  refreshSettled,
+  REFRESH_RETRY_DELAY_MS,
+  SessionEndedError,
+  setAccessToken,
+  SIGNED_OUT_KEY,
+} from '../client'
 import { ConflictError, OfflineError } from '../errors'
 
 const BASE = 'http://localhost/api'
@@ -26,15 +38,13 @@ const UUIDV4_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a
 
 describe('api client', () => {
   beforeEach(() => {
-    localStorage.setItem('access_token', 'test-access')
-    localStorage.setItem('refresh_token', 'test-refresh')
-    // Prevent actual location redirects
-    delete window.location
-    window.location = { href: '' }
+    setAccessToken('test-access')
   })
 
   afterEach(() => {
-    window.location = globalThis.location
+    setAccessToken(null)
+    onSessionEnd(() => {})
+    localStorage.clear()
     // Reset reachability so a prior test that flipped it to `false` does
     // not leak its health-check timer into the next one.
     __resetForTests()
@@ -48,7 +58,7 @@ describe('api client', () => {
   })
 
   it('GET without token sends no auth header', async () => {
-    localStorage.clear()
+    setAccessToken(null)
     server.use(
       http.get(`${BASE}/auth/me/`, ({ request }) => {
         const auth = request.headers.get('Authorization')
@@ -101,57 +111,168 @@ describe('api client', () => {
     expect(data.endpoint).toBe('https://x')
   })
 
-  it('refreshes token on 401 and retries', async () => {
-    let attempt = 0
-    server.use(
-      http.get(`${BASE}/dashboard/`, () => {
-        attempt++
-        if (attempt === 1) return new HttpResponse(null, { status: 401 })
-        return HttpResponse.json({ due: [], upcoming: [] })
-      }),
-    )
-    const res = await api.get('/dashboard/')
-    expect(res.ok).toBe(true)
-    expect(attempt).toBe(2)
-    expect(localStorage.getItem('access_token')).toBe('new-access')
-    expect(localStorage.getItem('refresh_token')).toBe('new-refresh')
-  })
+  // ── Session: access token in memory, refresh through the cookie (T082) ────
+  describe('session', () => {
+    const refreshes = []
+    const refreshWith = (...responses) =>
+      http.post(`${BASE}/auth/refresh/`, async ({ request }) => {
+        refreshes.push(await request.text())
+        return responses[Math.min(refreshes.length - 1, responses.length - 1)]()
+      })
+    const ok = () => HttpResponse.json({ access: 'new-access' })
+    const status = (code, body) => () => HttpResponse.json(body ?? {}, { status: code })
+    const unauthorizedOnce = () => {
+      let calls = 0
+      return http.get(`${BASE}/dashboard/`, ({ request }) => {
+        calls += 1
+        if (calls === 1) return new HttpResponse(null, { status: 401 })
+        return HttpResponse.json({ auth: request.headers.get('Authorization') })
+      })
+    }
 
-  it('clears storage and redirects on failed refresh', async () => {
-    server.use(
-      http.get(`${BASE}/dashboard/`, () => new HttpResponse(null, { status: 401 })),
-      http.post(`${BASE}/auth/refresh/`, () => new HttpResponse(null, { status: 401 })),
-    )
-    await api.get('/dashboard/')
-    expect(localStorage.getItem('access_token')).toBeNull()
-    expect(window.location.href).toBe('/login')
-  })
+    beforeEach(() => {
+      refreshes.length = 0
+    })
 
-  it('deduplicates concurrent refresh token requests', async () => {
-    let refreshCount = 0
-    let attempt = 0
-    server.use(
-      http.get(`${BASE}/dashboard/`, () => {
-        attempt++
-        if (attempt <= 2) return new HttpResponse(null, { status: 401 })
-        return HttpResponse.json({ due: [], upcoming: [] })
-      }),
-      http.post(`${BASE}/auth/refresh/`, () => {
-        refreshCount++
-        return HttpResponse.json({ access: 'new-access', refresh: 'new-refresh' })
-      }),
-    )
-    // Fire two requests concurrently that both get 401
-    const [res1, res2] = await Promise.all([api.get('/dashboard/'), api.get('/dashboard/')])
-    // Only one refresh call should have been made (mutex deduplicated)
-    expect(refreshCount).toBe(1)
-  })
+    it('refreshes through the cookie on a 401 and resends with the new access token', async () => {
+      server.use(unauthorizedOnce(), refreshWith(ok))
+      const res = await api.get('/dashboard/')
+      expect(await res.json()).toEqual({ auth: 'Bearer new-access' })
+      expect(refreshes).toEqual(['{}'])
+      expect(getAccessToken()).toBe('new-access')
+      expect(localStorage.length).toBe(0)
+    })
 
-  it('clears storage when no refresh token available', async () => {
-    localStorage.removeItem('refresh_token')
-    server.use(http.get(`${BASE}/dashboard/`, () => new HttpResponse(null, { status: 401 })))
-    await api.get('/dashboard/')
-    expect(localStorage.getItem('access_token')).toBeNull()
+    it('shares one refresh between concurrent 401s', async () => {
+      let calls = 0
+      server.use(
+        http.get(`${BASE}/dashboard/`, () => {
+          calls += 1
+          return calls <= 2 ? new HttpResponse(null, { status: 401 }) : HttpResponse.json({})
+        }),
+        refreshWith(ok),
+      )
+      await Promise.all([api.get('/dashboard/'), api.get('/dashboard/')])
+      expect(refreshes).toHaveLength(1)
+    })
+
+    it('serialises the refresh across tabs with a Web Lock', async () => {
+      const request = vi.fn((name, run) => run())
+      Object.defineProperty(navigator, 'locks', { value: { request }, configurable: true })
+      try {
+        server.use(refreshWith(ok))
+        await refreshSession()
+        expect(request).toHaveBeenCalledWith('nudge-auth-refresh', expect.any(Function))
+      } finally {
+        delete navigator.locks
+      }
+    })
+
+    it('retries once when another tab rotated the cookie a moment ago', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true })
+      try {
+        server.use(refreshWith(status(409, { code: 'refresh_in_progress' }), ok))
+        const done = refreshSession()
+        await vi.advanceTimersByTimeAsync(REFRESH_RETRY_DELAY_MS)
+        await expect(done).resolves.toBe('new-access')
+        expect(refreshes).toHaveLength(2)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('ends the session on a 401 from the refresh: the handler runs once, the caller gets the 401', async () => {
+      const ended = vi.fn()
+      onSessionEnd(ended)
+      server.use(
+        http.get(`${BASE}/dashboard/`, () => new HttpResponse(null, { status: 401 })),
+        refreshWith(status(401)),
+      )
+      const [a, b] = await Promise.all([api.get('/dashboard/'), api.get('/dashboard/')])
+      expect([a.status, b.status]).toEqual([401, 401])
+      expect(ended).toHaveBeenCalledTimes(1)
+      expect(getAccessToken()).toBeNull()
+    })
+
+    it.each([
+      ['a rate limit', 429],
+      ['a server error', 500],
+    ])('keeps the session on %s: the error propagates, the handler does not run', async (_, code) => {
+      const ended = vi.fn()
+      onSessionEnd(ended)
+      server.use(
+        http.get(`${BASE}/dashboard/`, () => new HttpResponse(null, { status: 401 })),
+        refreshWith(status(code)),
+      )
+      await expect(api.get('/dashboard/')).rejects.toMatchObject({ status: code })
+      expect(ended).not.toHaveBeenCalled()
+      expect(getAccessToken()).toBe('test-access')
+    })
+
+    it('treats a gateway error on the refresh as offline, not as the end of the session', async () => {
+      const ended = vi.fn()
+      onSessionEnd(ended)
+      server.use(refreshWith(status(503)))
+      await expect(refreshSession()).rejects.toBeInstanceOf(OfflineError)
+      expect(ended).not.toHaveBeenCalled()
+    })
+
+    it('keeps the session when the refresh cannot reach the server', async () => {
+      const ended = vi.fn()
+      onSessionEnd(ended)
+      server.use(http.post(`${BASE}/auth/refresh/`, () => HttpResponse.error()))
+      await expect(refreshSession()).rejects.toBeInstanceOf(OfflineError)
+      expect(ended).not.toHaveBeenCalled()
+    })
+
+    it('hands a pre-cookie session over once, in the body, and forgets it', async () => {
+      localStorage.setItem('access_token', 'old-access')
+      localStorage.setItem('refresh_token', 'old-refresh')
+      server.use(refreshWith(ok))
+      await refreshSession()
+      expect(refreshes).toEqual(['{"refresh":"old-refresh"}'])
+      expect(localStorage.getItem('access_token')).toBeNull()
+      expect(localStorage.getItem('refresh_token')).toBeNull()
+    })
+
+    it('does not refresh while the sign-out mark is set (another tab signed out)', async () => {
+      localStorage.setItem(SIGNED_OUT_KEY, '1')
+      server.use(refreshWith(ok))
+      await expect(refreshSession()).rejects.toBeInstanceOf(SessionEndedError)
+      expect(refreshes).toEqual([])
+    })
+
+    it('discards a refresh that lands after the session ended in this tab', async () => {
+      let release
+      server.use(
+        http.post(`${BASE}/auth/refresh/`, async () => {
+          await new Promise((resolve) => {
+            release = resolve
+          })
+          return HttpResponse.json({ access: 'late-access' })
+        }),
+      )
+      const pending = refreshSession()
+      await vi.waitFor(() => expect(release).toBeTypeOf('function'))
+      endLocalSession()
+      release()
+      await expect(pending).rejects.toBeInstanceOf(SessionEndedError)
+      expect(getAccessToken()).toBeNull()
+      await refreshSettled() // nothing left running
+    })
+
+    it('tells a temporary failure apart (RefreshFailedError) for the offline queue', async () => {
+      server.use(refreshWith(status(429)))
+      await expect(refreshSession()).rejects.toBeInstanceOf(RefreshFailedError)
+    })
+
+    it('never writes a token to storage', async () => {
+      const setItem = vi.spyOn(Storage.prototype, 'setItem')
+      server.use(unauthorizedOnce(), refreshWith(ok))
+      await api.get('/dashboard/')
+      expect(setItem).not.toHaveBeenCalled()
+      setItem.mockRestore()
+    })
   })
 
   // ── Idempotency-Key ───────────────────────────────────────────────────────

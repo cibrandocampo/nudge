@@ -1,11 +1,44 @@
-import { createContext, useContext } from 'react'
+import { createContext, useContext, useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { api, BASE_URL } from '../api/client'
+import {
+  api,
+  BASE_URL,
+  dropLegacySession,
+  endLocalSession,
+  onSessionEnd,
+  refreshSession,
+  refreshSettled,
+  sessionEpoch,
+  SessionEndedError,
+  setAccessToken,
+  SIGNED_OUT_KEY,
+  withRefreshLock,
+} from '../api/client'
 import { clear as clearQueue, list as listQueue } from '../offline/queue'
 import { persister } from '../query/queryClient'
 import { unsubscribeFromPush } from '../utils/push'
 
 export const AuthContext = createContext(null)
+
+async function fetchMe() {
+  const res = await api.get('/auth/me/')
+  if (!res.ok) {
+    const err = new Error(`GET /auth/me/ failed (${res.status})`)
+    err.status = res.status
+    throw err
+  }
+  return res.json()
+}
+
+// Under the refresh lock: a refresh another tab has on its way lands first, so
+// the revocation carries the newest cookie and no rotated one outlives it.
+function revokeOnServer() {
+  return withRefreshLock(() =>
+    fetch(`${BASE_URL}/auth/logout/`, { method: 'POST', credentials: 'same-origin', keepalive: true }).then((res) => {
+      if (res.ok) localStorage.removeItem(SIGNED_OUT_KEY)
+    }),
+  ).catch(() => {})
+}
 
 // Source of truth for the authenticated user. Reads from the TanStack
 // Query cache key ['me']; any mutation that writes or invalidates that
@@ -13,21 +46,62 @@ export const AuthContext = createContext(null)
 // `useMe` hook.
 export function AuthProvider({ children }) {
   const queryClient = useQueryClient()
-  const hasToken = Boolean(localStorage.getItem('access_token'))
+  // checking: the boot refresh is on its way; active: there is a session (or,
+  // offline, the persisted user stands in for it); none: signed out.
+  const [session, setSession] = useState('checking')
 
-  const query = useQuery({
-    queryKey: ['me'],
-    queryFn: async () => {
-      const res = await api.get('/auth/me/')
-      if (!res.ok) {
-        const err = new Error(`GET /auth/me/ failed (${res.status})`)
-        err.status = res.status
-        throw err
-      }
-      return res.json()
-    },
-    enabled: hasToken,
-  })
+  // The server ended the session (refresh refused with 401): drop the user;
+  // ProtectedRoute sends them to the login screen.
+  useEffect(() => {
+    onSessionEnd(() => {
+      queryClient.setQueryData(['me'], null)
+      setSession('none')
+    })
+  }, [queryClient])
+
+  // Signed out in another tab: end the session here too, and drop what this
+  // tab holds in memory (the other tab already emptied the queue and the
+  // persisted snapshot; this one must not write the user's data back).
+  useEffect(() => {
+    const onStorage = (event) => {
+      if (event.key !== SIGNED_OUT_KEY || !event.newValue) return
+      endLocalSession()
+      queryClient.setQueryData(['me'], null)
+      setSession('none')
+      queryClient.clear()
+    }
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
+  }, [queryClient])
+
+  // The access token is not stored anywhere: every start asks for one with the
+  // refresh cookie (or hands over a pre-cookie session once). Offline or on a
+  // temporary server error the persisted user stays, as before, and the first
+  // request that reaches the server refreshes through its 401.
+  useEffect(() => {
+    if (localStorage.getItem(SIGNED_OUT_KEY)) {
+      revokeOnServer()
+      setSession('none')
+      return
+    }
+    // The user is loaded before the session counts as active: a persisted
+    // `me` may be the null a previous session end left, and it must not pass
+    // for "nobody is signed in" (ProtectedRoute would send them to /login).
+    // A sign-out while this runs bumps the epoch: then nothing here may
+    // reactivate the session.
+    const startEpoch = sessionEpoch()
+    const activate = () => {
+      if (sessionEpoch() === startEpoch) setSession('active')
+    }
+    refreshSession()
+      .then(() => queryClient.fetchQuery({ queryKey: ['me'], queryFn: fetchMe }).catch(() => {}))
+      .then(activate)
+      .catch((err) => {
+        if (!(err instanceof SessionEndedError)) activate()
+      })
+  }, [queryClient])
+
+  const query = useQuery({ queryKey: ['me'], queryFn: fetchMe, enabled: session === 'active' })
 
   // Public, unauthenticated server-side feature flags. Currently just
   // `allow_self_signup`, used by /login to switch between "Sign in" and
@@ -57,7 +131,9 @@ export function AuthProvider({ children }) {
   // from IndexedDB, so reopening the PWA offline still exposes the last
   // known user without a /login redirect.
   const user = query.data ?? null
-  const loading = hasToken && query.isPending
+  // While the boot refresh runs, a persisted user is shown at once (offline
+  // first); only a device with nothing persisted waits.
+  const loading = session === 'checking' ? !query.data : session === 'active' && query.isPending
   // Derived from the canonical `me` payload. Frontend gates the
   // onboarding step on this; backend never persists a separate
   // `is_new` flag (the verify endpoint returns it as a convenience).
@@ -104,9 +180,13 @@ export function AuthProvider({ children }) {
       err.status = res.status
       throw err
     }
-    const { access, refresh, is_new } = await res.json()
-    localStorage.setItem('access_token', access)
-    localStorage.setItem('refresh_token', refresh)
+    // The refresh token arrives as an httpOnly cookie; the body's copy (kept
+    // for installed PWAs a version behind) is ignored.
+    const { access, is_new } = await res.json()
+    setAccessToken(access)
+    localStorage.removeItem(SIGNED_OUT_KEY)
+    dropLegacySession() // a pre-cookie session left behind must not linger
+    setSession('active')
     const me = await api.get('/auth/me/').then((r) => r.json())
     queryClient.setQueryData(['me'], me)
     return { is_new }
@@ -132,20 +212,20 @@ export function AuthProvider({ children }) {
   const logout = async () => {
     // Still authenticated: the backend call needs the token.
     await unsubscribeFromPush().catch(() => {})
-    // Revoke the refresh token on the server. A plain `fetch`: `api` would
-    // retry a 401 and redirect. Not awaited, and `keepalive` so it survives the
-    // navigation: offline the device is cleaned anyway and the token expires.
-    const refresh = localStorage.getItem('refresh_token')
-    if (refresh) {
-      fetch(`${BASE_URL}/auth/logout/`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ refresh }),
-        keepalive: true,
-      }).catch(() => {})
-    }
-    localStorage.removeItem('access_token')
-    localStorage.removeItem('refresh_token')
+    // The mark first (other tabs end their session on seeing it, and no tab
+    // refreshes while it is set), then this tab's session: a refresh still on
+    // its way is discarded when it lands.
+    localStorage.setItem(SIGNED_OUT_KEY, '1')
+    endLocalSession()
+    setSession('none')
+    // A refresh in flight rotates the cookie: wait for it, so the revocation
+    // carries the newest cookie and the rotated one does not outlive the
+    // sign-out. Then revoke on the server, which also clears the cookie. A plain
+    // `fetch`: `api` would retry a 401. Not awaited, and `keepalive` so it
+    // survives the navigation; offline, the mark keeps the user signed out until
+    // a later start gets the revocation through.
+    await refreshSettled()
+    revokeOnServer()
     // Null before any cache removal, so the active observer sees user=null
     // this render while its query still exists. Removing the query first
     // (clear / removeQueries) would leave the observer on a destroyed Query

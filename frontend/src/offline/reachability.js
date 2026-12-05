@@ -25,10 +25,8 @@ import { forceSync } from './sync'
 export const HEALTH_POLL_INTERVAL_MS = 20_000
 export const SERVER_ERROR_THRESHOLD = 2
 
-const HEALTH_PATH = '/api/health/'
-// Matches the fallback used in api/client.js.
-const BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api'
-const HEALTH_URL = `${BASE_URL.replace(/\/api\/?$/, '')}${HEALTH_PATH}`
+// Same origin, as the API client (VITE_API_BASE_URL is deprecated and ignored).
+const HEALTH_URL = '/api/health/'
 
 /**
  * Read the poll interval, letting tests override it via

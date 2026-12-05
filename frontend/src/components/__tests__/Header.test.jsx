@@ -1,4 +1,7 @@
-import { screen } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
+import { http, HttpResponse } from 'msw'
+import { server } from '../../test/mocks/server'
+import { setAccessToken } from '../../api/client'
 import { renderWithProviders } from '../../test/helpers'
 import Header from '../Header'
 
@@ -25,27 +28,53 @@ describe('Header', () => {
     expect(screen.queryByText('Admin')).not.toBeInTheDocument()
   })
 
-  it('Admin button calls goToAdmin which submits a form', async () => {
-    const origAppend = document.body.appendChild.bind(document.body)
-    const formRef = { current: null }
-    const appendSpy = vi.spyOn(document.body, 'appendChild').mockImplementation((el) => {
-      if (el.tagName === 'FORM') {
-        el.submit = vi.fn()
-        formRef.current = el
-      }
-      return origAppend(el)
+  // The admin panel takes the access token as a one-off form post; it is held
+  // in memory now (T082), and a fresh page may need a refresh to get it.
+  describe('Admin', () => {
+    let submitted
+    let appendSpy
+    beforeEach(() => {
+      submitted = null
+      const origAppend = document.body.appendChild.bind(document.body)
+      appendSpy = vi.spyOn(document.body, 'appendChild').mockImplementation((el) => {
+        if (el.tagName === 'FORM') {
+          el.submit = vi.fn(() => {
+            submitted = { action: el.action, method: el.method, token: el.querySelector('input[name=token]').value }
+          })
+        }
+        return origAppend(el)
+      })
+    })
+    afterEach(() => {
+      appendSpy.mockRestore()
+      setAccessToken(null)
     })
 
-    localStorage.setItem('access_token', 'admin-token')
-    const { user } = renderWithProviders(<Header />, {
-      auth: { user: { id: 1, username: 'admin', is_staff: true } },
+    const clickAdmin = async () => {
+      const { user } = renderWithProviders(<Header />, { auth: { user: { id: 1, username: 'admin', is_staff: true } } })
+      await user.click(screen.getByText('Admin'))
+      await waitFor(() => expect(submitted).not.toBeNull())
+    }
+
+    it('posts the access token held in memory to the admin handoff', async () => {
+      setAccessToken('admin-token')
+      await clickAdmin()
+      expect(submitted.action).toContain('/api/auth/admin-access/')
+      expect(submitted.method.toUpperCase()).toBe('POST')
+      expect(submitted.token).toBe('admin-token')
     })
-    await user.click(screen.getByText('Admin'))
 
-    expect(formRef.current).not.toBeNull()
-    expect(formRef.current.action).toContain('/api/auth/admin-access/')
-    expect(formRef.current.method.toUpperCase()).toBe('POST')
+    it('does nothing when there is no session to hand over', async () => {
+      server.use(http.post('http://localhost/api/auth/refresh/', () => new HttpResponse(null, { status: 401 })))
+      const { user } = renderWithProviders(<Header />, { auth: { user: { id: 1, username: 'admin', is_staff: true } } })
+      await user.click(screen.getByText('Admin'))
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      expect(submitted).toBeNull()
+    })
 
-    appendSpy.mockRestore()
+    it('refreshes first when the page has no access token yet', async () => {
+      await clickAdmin()
+      expect(submitted.token).toBe('new-access')
+    })
   })
 })

@@ -65,7 +65,6 @@ break URL parsing.
 ```env
 DJANGO_ALLOWED_HOSTS=nudge.example.com,localhost
 CORS_ALLOWED_ORIGINS=https://nudge.example.com
-VITE_API_BASE_URL=https://nudge.example.com/api
 ```
 
 > `localhost` must stay in `DJANGO_ALLOWED_HOSTS`: the Docker healthcheck talks

@@ -1,3 +1,4 @@
+import { setAccessToken } from '../../api/client'
 import { subscribeToPush, unsubscribeFromPush } from '../push'
 import { server } from '../../test/mocks/server'
 
@@ -25,7 +26,7 @@ afterEach(() => {
 
 describe('subscribeToPush', () => {
   it('subscribes and POSTs to backend', async () => {
-    localStorage.setItem('access_token', 'tok')
+    setAccessToken('tok')
     await subscribeToPush('BFake-VAPID-Key')
     const call = mockFetch.mock.calls.find(([url]) => url.includes('/api/push/subscribe/'))
     expect(call).toBeTruthy()
@@ -33,7 +34,7 @@ describe('subscribeToPush', () => {
   })
 
   it('sends auth header with token', async () => {
-    localStorage.setItem('access_token', 'my-token')
+    setAccessToken('my-token')
     await subscribeToPush('BFake-VAPID-Key')
     const call = mockFetch.mock.calls.find(([url]) => url.includes('/api/push/subscribe/'))
     expect(call).toBeTruthy()
@@ -41,7 +42,7 @@ describe('subscribeToPush', () => {
   })
 
   it('sends subscription keys in body', async () => {
-    localStorage.setItem('access_token', 'tok')
+    setAccessToken('tok')
     await subscribeToPush('BFake-VAPID-Key')
     const call = mockFetch.mock.calls.find(([url]) => url.includes('/api/push/subscribe/'))
     const body = JSON.parse(call[1].body)
@@ -52,14 +53,14 @@ describe('subscribeToPush', () => {
   })
 
   it('calls pushManager.subscribe with VAPID key', async () => {
-    localStorage.setItem('access_token', 'tok')
+    setAccessToken('tok')
     const reg = await navigator.serviceWorker.ready
     await subscribeToPush('BFake-VAPID-Key')
     expect(reg.pushManager.subscribe).toHaveBeenCalledWith(expect.objectContaining({ userVisibleOnly: true }))
   })
 
   it('throws when backend returns non-ok response', async () => {
-    localStorage.setItem('access_token', 'tok')
+    setAccessToken('tok')
     // subscribeToPush calls api.post which calls fetch once for /push/subscribe/
     mockFetch.mockImplementation(() => Promise.resolve(new Response('error', { status: 500 })))
     await expect(subscribeToPush('BFake-VAPID-Key')).rejects.toThrow('Failed to register push subscription')
@@ -82,7 +83,7 @@ describe('unsubscribeFromPush', () => {
     const reg = await navigator.serviceWorker.ready
     reg.pushManager.getSubscription.mockResolvedValueOnce(mockSub)
 
-    localStorage.setItem('access_token', 'tok')
+    setAccessToken('tok')
     await unsubscribeFromPush()
 
     const call = mockFetch.mock.calls.find(([url]) => url.includes('/api/push/unsubscribe/'))
@@ -99,7 +100,7 @@ describe('unsubscribeFromPush', () => {
     const reg = await navigator.serviceWorker.ready
     reg.pushManager.getSubscription.mockResolvedValueOnce(mockSub)
 
-    localStorage.setItem('access_token', 'tok')
+    setAccessToken('tok')
     mockFetch.mockImplementation(() => Promise.resolve(new Response('error', { status: 500 })))
     await expect(unsubscribeFromPush()).rejects.toThrow('Failed to unregister push subscription')
   })
@@ -112,7 +113,7 @@ describe('unsubscribeFromPush', () => {
     const reg = await navigator.serviceWorker.ready
     reg.pushManager.getSubscription.mockResolvedValueOnce(mockSub)
 
-    localStorage.setItem('access_token', 'tok')
+    setAccessToken('tok')
     await unsubscribeFromPush()
 
     const call = mockFetch.mock.calls.find(([url]) => url.includes('/api/push/unsubscribe/'))
