@@ -89,7 +89,8 @@ describe('SettingsPage', () => {
     // to the email. The email appears both as the heading (fullName
     // fallback) and as the secondary helpText below.
     renderWithProviders(<SettingsPage />)
-    const heading = await screen.findByRole('heading', { name: 'testuser@example.com' })
+    // Under the «Profile» h2, so an h3 (#169).
+    const heading = await screen.findByRole('heading', { level: 3, name: 'testuser@example.com' })
     expect(heading).toBeInTheDocument()
   })
 

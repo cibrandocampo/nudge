@@ -135,6 +135,12 @@
   letter-spacing: -0.02em;
 }
 
+/* A page whose only content is a message (an error, not found): the message
+ * is its h1 (#169), with the look of plain muted text. */
+.pageMessage {
+  font-weight: inherit;
+}
+
 .muted {
   color: var(--c-text-3);
   font-size: var(--fs-sm);

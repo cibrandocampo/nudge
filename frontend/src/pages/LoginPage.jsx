@@ -5,6 +5,7 @@ import { useAuth } from '../contexts/AuthContext'
 import PasswordInput from '../components/PasswordInput'
 import { shouldAutoFocus, showInvalid } from '../utils/forms'
 import forms from '../styles/forms.module.css'
+import layout from '../styles/layout.module.css'
 import s from './LoginPage.module.css'
 
 const RESEND_COOLDOWN_SECONDS = 30
@@ -182,6 +183,9 @@ export default function LoginPage() {
           <form ref={formRef} onSubmit={handleEmailSubmit} className={s.form}>
             {allowSelfSignup === true && <h1 className={s.stepTitle}>{t('login.signInOrRegister')}</h1>}
             {allowSelfSignup === false && <h1 className={s.stepTitle}>{t('login.signIn')}</h1>}
+            {/* Until the auth config arrives (or if it never does), the screen
+                still has its h1 (#169), unseen so the title does not flicker. */}
+            {allowSelfSignup == null && <h1 className={layout.srOnly}>{t('login.signIn')}</h1>}
             <input
               className={forms.input}
               type="email"

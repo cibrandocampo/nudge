@@ -27,7 +27,8 @@ test.describe('Settings', () => {
   })
 
   test('shows the signed-in user email in the profile block', async ({ page }) => {
-    // Post-T197 the profile renders the display name as an h2 with the
+    // Post-T197 the profile renders the display name as a heading (h3 under
+    // the «Profile» h2 since #169) with the
     // email below it; `username` is internal-only and never surfaces.
     // The email is the stable, deterministic identifier to assert on.
     await expect(page.getByText(SEED.admin.email)).toBeVisible()

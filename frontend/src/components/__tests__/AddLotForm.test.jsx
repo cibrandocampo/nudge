@@ -105,6 +105,7 @@ describe('AddLotForm', () => {
     const { user } = renderForm()
     await openForm(user)
 
+    expect(screen.getByRole('heading', { level: 2, name: 'Add batch' })).toBeInTheDocument()
     expect(screen.getByTestId('qty-input')).toHaveValue(null)
     expect(screen.getByTestId('expiry-input')).toHaveValue('')
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument()

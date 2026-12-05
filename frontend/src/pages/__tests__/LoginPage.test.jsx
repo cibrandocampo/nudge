@@ -66,7 +66,7 @@ describe('LoginPage — wizard (T196)', () => {
     await user.type(screen.getByPlaceholderText('Email'), 'user@example.com')
     await user.click(screen.getByText('Continue'))
 
-    await waitFor(() => expect(screen.getByText('Check your email')).toBeInTheDocument())
+    expect(await screen.findByRole('heading', { level: 1, name: 'Check your email' })).toBeInTheDocument()
     expect(loginStart).toHaveBeenCalledWith('user@example.com')
 
     // Typing the 6th digit auto-submits — no explicit Verify click needed.
@@ -92,7 +92,7 @@ describe('LoginPage — wizard (T196)', () => {
     await user.type(screen.getByPlaceholderText('6-digit code'), '654321')
 
     // Lands on the name step (is_new=true)
-    await waitFor(() => expect(screen.getByText('Welcome to Nudge!')).toBeInTheDocument())
+    expect(await screen.findByRole('heading', { level: 1, name: 'Welcome to Nudge!' })).toBeInTheDocument()
     expect(mockNavigate).not.toHaveBeenCalled()
 
     await user.type(screen.getByPlaceholderText('First name'), 'Ada')
@@ -111,7 +111,7 @@ describe('LoginPage — wizard (T196)', () => {
     await user.type(screen.getByPlaceholderText('Email'), 'admin@example.com')
     await user.click(screen.getByText('Continue'))
 
-    await waitFor(() => expect(screen.getByText('Welcome back')).toBeInTheDocument())
+    expect(await screen.findByRole('heading', { level: 1, name: 'Welcome back' })).toBeInTheDocument()
     await user.type(screen.getByPlaceholderText('Password'), 'pw')
     await user.click(screen.getByText('Sign in'))
 
@@ -254,7 +254,7 @@ describe('LoginPage — wizard (T196)', () => {
 
   it('Shows "Sign in or create an account" when self-signup is enabled', () => {
     renderWithProviders(<LoginPage />, { auth: { allowSelfSignup: true } })
-    expect(screen.getByText('Sign in or create an account')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: 'Sign in or create an account' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Sign in' })).not.toBeInTheDocument()
   })
 
@@ -265,9 +265,12 @@ describe('LoginPage — wizard (T196)', () => {
     expect(screen.queryByText('Sign in or create an account')).not.toBeInTheDocument()
   })
 
-  it('Renders neither heading until the auth config has loaded', () => {
+  it('shows no title until the auth config has loaded, yet keeps a hidden h1', () => {
     renderWithProviders(<LoginPage />, { auth: { allowSelfSignup: null } })
-    expect(screen.queryByRole('heading', { name: 'Sign in' })).not.toBeInTheDocument()
+    // Neither visible title yet: they would flicker. The screen still has its
+    // h1 for assistive tech (#169), hidden from sight.
+    const heading = screen.getByRole('heading', { level: 1, name: 'Sign in' })
+    expect(heading.className).toMatch(/srOnly/)
     expect(screen.queryByText('Sign in or create an account')).not.toBeInTheDocument()
     // The form is still usable while loading — the email input is mounted.
     expect(screen.getByPlaceholderText('Email')).toBeInTheDocument()

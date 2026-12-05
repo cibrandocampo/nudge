@@ -74,6 +74,7 @@ describe('RegulatoryInfoSection — fetch states', () => {
 
   it('not found says so and shows no data', () => {
     renderSection({ regulatory: summary({ fetch_status: 'not_found', official_name: null, status: null }) })
+    expect(screen.getByRole('heading', { level: 2, name: 'Medicine information' })).toBeInTheDocument()
     expect(screen.getByTestId('regulatory-not-found')).toHaveTextContent('AEMPS (CIMA) has no medicine')
     expect(screen.queryByTestId('regulatory-chips')).not.toBeInTheDocument()
     expect(screen.queryByTestId('regulatory-source')).not.toBeInTheDocument()

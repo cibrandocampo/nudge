@@ -21,7 +21,8 @@ describe('OfflineLockedPlaceholder', () => {
     const wrapper = screen.getByTestId('offline-locked-placeholder')
     expect(wrapper).toBeInTheDocument()
     // Title is rendered as a heading so screen readers can land on it.
-    expect(screen.getByRole('heading', { level: 2 })).toBeInTheDocument()
+    // It replaces the page, so its title is the page's h1 (#169).
+    expect(screen.getByRole('heading', { level: 1 })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /back home/i })).toBeInTheDocument()
   })
 

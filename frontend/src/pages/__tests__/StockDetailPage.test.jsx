@@ -497,7 +497,7 @@ describe('StockDetailPage', () => {
       ),
     )
     renderDetail()
-    await waitFor(() => expect(screen.getByText(/Recent consumption/)).toBeInTheDocument())
+    expect(await screen.findByRole('heading', { level: 2, name: /Recent consumption/ })).toBeInTheDocument()
     // The chip renders an icon + the bare display name; the localised
     // "by …" string lives on the aria-label / title for accessibility.
     expect(screen.getByLabelText(/by Alice/)).toBeInTheDocument()
