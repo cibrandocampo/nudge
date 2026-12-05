@@ -37,7 +37,7 @@ describe('DashboardPage', () => {
   it('shows error state on API failure', async () => {
     server.use(http.get(`${BASE}/dashboard/`, () => new HttpResponse(null, { status: 500 })))
     renderWithProviders(<DashboardPage />)
-    await waitFor(() => expect(screen.getByText(/Could not load data/)).toBeInTheDocument())
+    expect(await screen.findByRole('heading', { level: 1, name: /Could not load data/ })).toBeInTheDocument()
   })
 
   it('renders Today and Upcoming sections', async () => {

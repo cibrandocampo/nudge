@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next'
 import layout from '../styles/layout.module.css'
+import cx from '../utils/cx'
 import Spinner from './Spinner'
 
 /**
@@ -31,14 +32,14 @@ export default function QueryHandler({
   const { t } = useTranslation()
   if (isLoading) return <Spinner />
   if (isError && error?.status === 404 && notFoundKey) {
-    return <p className={layout.muted}>{t(notFoundKey)}</p>
+    return <h1 className={cx(layout.muted, layout.pageMessage)}>{t(notFoundKey)}</h1>
   }
   if (isError && data !== undefined && data !== null) {
     return children
   }
-  if (isError) return <p className={layout.muted}>{t(errorKey)}</p>
+  if (isError) return <h1 className={cx(layout.muted, layout.pageMessage)}>{t(errorKey)}</h1>
   if (notFound && notFoundKey) {
-    return <p className={layout.muted}>{t(notFoundKey)}</p>
+    return <h1 className={cx(layout.muted, layout.pageMessage)}>{t(notFoundKey)}</h1>
   }
   return children
 }

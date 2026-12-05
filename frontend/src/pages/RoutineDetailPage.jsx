@@ -485,7 +485,7 @@ export default function RoutineDetailPage() {
 
           {entries.length > 0 && (
             <section className={s.section}>
-              <h3 className={layout.sectionTitle}>{t('routine.detail.recentHistory')}</h3>
+              <h2 className={layout.sectionTitle}>{t('routine.detail.recentHistory')}</h2>
               <div className={s.entryList}>
                 {groupEntriesByDate(entries.map((e) => ({ ...e, _type: 'routine' }))).map(({ dateLabel, items }) => (
                   <section key={dateLabel} className={s.dayGroup}>

@@ -144,7 +144,7 @@ export default function DashboardPage() {
   // staleness, and an empty error / loading state is worse UX than
   // last-known-good data the user can still act on.
   if (isLoading && !data) return <Spinner />
-  if (isError && !data) return <p className={layout.muted}>{t('common.error')}</p>
+  if (isError && !data) return <h1 className={cx(layout.muted, layout.pageMessage)}>{t('common.error')}</h1>
 
   return (
     <div>

@@ -19,7 +19,8 @@ describe('QueryHandler', () => {
         <div>content</div>
       </QueryHandler>,
     )
-    expect(screen.getByText('Stock not found.')).toBeInTheDocument()
+    // The page's only content: its h1 (#169).
+    expect(screen.getByRole('heading', { level: 1, name: 'Stock not found.' })).toBeInTheDocument()
     expect(screen.queryByText('content')).not.toBeInTheDocument()
   })
 
@@ -29,7 +30,9 @@ describe('QueryHandler', () => {
         <div>content</div>
       </QueryHandler>,
     )
-    expect(screen.getByText('Could not load data. Try refreshing the page.')).toBeInTheDocument()
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Could not load data. Try refreshing the page.' }),
+    ).toBeInTheDocument()
     expect(screen.queryByText('content')).not.toBeInTheDocument()
   })
 
@@ -39,7 +42,7 @@ describe('QueryHandler', () => {
         <div>content</div>
       </QueryHandler>,
     )
-    expect(screen.getByText('Stock not found.')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: 'Stock not found.' })).toBeInTheDocument()
     expect(screen.queryByText('content')).not.toBeInTheDocument()
   })
 

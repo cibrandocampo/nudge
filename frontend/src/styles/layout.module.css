@@ -78,6 +78,13 @@
   animation: sheetSlide 0.25s ease-out;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .overlaySheet,
+  .modalSheet {
+    animation: none;
+  }
+}
+
 @keyframes sheetSlide {
   from {
     transform: translateY(100%);
@@ -126,6 +133,12 @@
   font-weight: 700;
   color: var(--c-text);
   letter-spacing: -0.02em;
+}
+
+/* A page whose only content is a message (an error, not found): the message
+ * is its h1 (#169), with the look of plain muted text. */
+.pageMessage {
+  font-weight: inherit;
 }
 
 .muted {

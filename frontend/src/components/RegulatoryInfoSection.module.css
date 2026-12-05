@@ -23,6 +23,12 @@
   scroll-margin-top: calc(var(--header-h) + 0.5rem);
 }
 
+/* Only a wrapper: the heading level for the toggle, no look of its own. */
+.toggleHeading {
+  margin: 0;
+  font: inherit;
+}
+
 .toggle > span {
   margin: 0;
 }

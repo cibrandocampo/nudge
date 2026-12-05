@@ -5,6 +5,7 @@ import { useAuth } from '../contexts/AuthContext'
 import PasswordInput from '../components/PasswordInput'
 import { shouldAutoFocus, showInvalid } from '../utils/forms'
 import forms from '../styles/forms.module.css'
+import layout from '../styles/layout.module.css'
 import s from './LoginPage.module.css'
 
 const RESEND_COOLDOWN_SECONDS = 30
@@ -180,8 +181,11 @@ export default function LoginPage() {
 
         {step === 'email' && (
           <form ref={formRef} onSubmit={handleEmailSubmit} className={s.form}>
-            {allowSelfSignup === true && <h2 className={s.stepTitle}>{t('login.signInOrRegister')}</h2>}
-            {allowSelfSignup === false && <h2 className={s.stepTitle}>{t('login.signIn')}</h2>}
+            {allowSelfSignup === true && <h1 className={s.stepTitle}>{t('login.signInOrRegister')}</h1>}
+            {allowSelfSignup === false && <h1 className={s.stepTitle}>{t('login.signIn')}</h1>}
+            {/* Until the auth config arrives (or if it never does), the screen
+                still has its h1 (#169), unseen so the title does not flicker. */}
+            {allowSelfSignup == null && <h1 className={layout.srOnly}>{t('login.signIn')}</h1>}
             <input
               className={forms.input}
               type="email"
@@ -192,7 +196,11 @@ export default function LoginPage() {
               autoFocus={shouldAutoFocus()}
               {...invalidProps}
             />
-            {error && <p className={forms.error}>{error}</p>}
+            {error && (
+              <p className={forms.error} role="alert">
+                {error}
+              </p>
+            )}
             <button className={s.btn} type="submit" disabled={loading}>
               {loading ? t('login.submitting') : t('login.continue')}
             </button>
@@ -201,7 +209,7 @@ export default function LoginPage() {
 
         {step === 'otp' && (
           <form ref={formRef} onSubmit={handleOtpSubmit} className={s.form}>
-            <h2 className={s.stepTitle}>{t('login.checkEmail')}</h2>
+            <h1 className={s.stepTitle}>{t('login.checkEmail')}</h1>
             <p className={forms.helpText}>{t('login.checkEmailHint', { email })}</p>
             <div className={s.otpWrap}>
               <input
@@ -233,7 +241,11 @@ export default function LoginPage() {
                 })}
               </div>
             </div>
-            {error && <p className={forms.error}>{error}</p>}
+            {error && (
+              <p className={forms.error} role="alert">
+                {error}
+              </p>
+            )}
             {info && <p className={forms.helpText}>{info}</p>}
             <button className={s.btn} type="submit" disabled={loading || code.length !== 6}>
               {loading ? t('login.submitting') : t('login.verify')}
@@ -249,7 +261,7 @@ export default function LoginPage() {
 
         {step === 'password' && (
           <form ref={formRef} onSubmit={handlePasswordSubmit} className={s.form}>
-            <h2 className={s.stepTitle}>{t('login.welcomeBack')}</h2>
+            <h1 className={s.stepTitle}>{t('login.welcomeBack')}</h1>
             <PasswordInput
               placeholder={t('login.password')}
               value={password}
@@ -258,7 +270,11 @@ export default function LoginPage() {
               autoFocus={shouldAutoFocus()}
               {...invalidProps}
             />
-            {error && <p className={forms.error}>{error}</p>}
+            {error && (
+              <p className={forms.error} role="alert">
+                {error}
+              </p>
+            )}
             <button className={s.btn} type="submit" disabled={loading || password.length === 0}>
               {loading ? t('login.submitting') : t('login.submit')}
             </button>
@@ -270,7 +286,7 @@ export default function LoginPage() {
 
         {step === 'name' && (
           <form ref={formRef} onSubmit={handleNameSubmit} className={s.form}>
-            <h2 className={s.stepTitle}>{t('login.completeProfile')}</h2>
+            <h1 className={s.stepTitle}>{t('login.completeProfile')}</h1>
             <p className={forms.helpText}>{t('login.completeProfileHint')}</p>
             <input
               className={forms.input}
@@ -291,7 +307,11 @@ export default function LoginPage() {
               required
               data-invalid={fieldInvalid && !lastName.trim() ? 'true' : undefined}
             />
-            {error && <p className={forms.error}>{error}</p>}
+            {error && (
+              <p className={forms.error} role="alert">
+                {error}
+              </p>
+            )}
             <button className={s.btn} type="submit" disabled={loading || !firstName.trim() || !lastName.trim()}>
               {loading ? t('login.submitting') : t('login.continue')}
             </button>

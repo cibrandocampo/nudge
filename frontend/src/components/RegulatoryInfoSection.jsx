@@ -102,20 +102,23 @@ export default function RegulatoryInfoSection({ stock, isOwner, reachable, open 
   return (
     <section className={s.section} data-testid="regulatory-section">
       {onToggle ? (
-        <button
-          ref={toggleRef}
-          type="button"
-          className={s.toggle}
-          aria-expanded={open}
-          aria-controls={bodyId}
-          onClick={onToggle}
-          data-testid="medicine-toggle"
-        >
-          <span className={layout.sectionTitle}>{t('regulatory.title')}</span>
-          <Icon name={open ? 'chevron-up' : 'chevron-down'} size="sm" />
-        </button>
+        // The heading wraps the button: a heading cannot sit inside one (#169).
+        <h2 className={s.toggleHeading}>
+          <button
+            ref={toggleRef}
+            type="button"
+            className={s.toggle}
+            aria-expanded={open}
+            aria-controls={bodyId}
+            onClick={onToggle}
+            data-testid="medicine-toggle"
+          >
+            <span className={layout.sectionTitle}>{t('regulatory.title')}</span>
+            <Icon name={open ? 'chevron-up' : 'chevron-down'} size="sm" />
+          </button>
+        </h2>
       ) : (
-        <p className={layout.sectionTitle}>{t('regulatory.title')}</p>
+        <h2 className={layout.sectionTitle}>{t('regulatory.title')}</h2>
       )}
       <div id={bodyId} className={s.card} hidden={!open}>
         {hasData && (
