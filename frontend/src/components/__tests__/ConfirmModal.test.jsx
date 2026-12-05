@@ -48,6 +48,17 @@ describe('ConfirmModal', () => {
     expect(props.onCancel).toHaveBeenCalled()
   })
 
+  // #164: without a title, the dialog used to be named "Close".
+  it('is named by its question', () => {
+    renderWithProviders(<ConfirmModal {...props} />)
+    expect(screen.getByRole('dialog', { name: 'Are you sure?' })).toBeInTheDocument()
+  })
+
+  it('puts the focus on Cancel, the safe action', () => {
+    renderWithProviders(<ConfirmModal {...props} />)
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus()
+  })
+
   it('renders custom confirmLabel', () => {
     renderWithProviders(<ConfirmModal {...props} confirmLabel="Delete" />)
     expect(screen.getByText('Delete')).toBeInTheDocument()
