@@ -8,7 +8,8 @@ nudge's own rules and recorded exceptions: `.claude/skills/frontend-patterns/SKI
 Each departure is marked:
 - **keep for now**: a recorded decision, or a difference with no cost to users. It stays until a redesign.
 - **problem**: worth fixing. It gets a GitHub issue (see "Issues").
-- **open**: decided in the screen pass, by how it looks and behaves on screen.
+- **open**: to be decided in the screen pass. None is left: each one now says "(screen pass)" next to
+  its final mark.
 
 Every count comes from the command quoted with it. The commands run from the repository root.
 
@@ -24,11 +25,11 @@ nudge's palette is the template's source, so most values match. Where they diffe
 
 | Token | Template (light / dark) | nudge (light / dark) | Mark |
 |-------|-------------------------|----------------------|------|
-| Body text | `#2a2e42` / `#e6e7ef` | `--c-text` `#454961` / `#e6e7ef` | **open**: the template darkened body text away from the primary navy; nudge's body text is the primary colour. Both pass (≥ 8:1). Decide on screen whether text and controls read as the same thing |
+| Body text | `#2a2e42` / `#e6e7ef` | `--c-text` `#454961` / `#e6e7ef` | **keep for now** (screen pass): body text in the primary navy reads as text, not as a control, because controls carry fills, borders or chevrons. Both pass ≥ 8:1 |
 | Dimmed text | `#575c75` / `#9a9fb2` | `--c-text-2` `#575c75` / `#b8bccc`, plus `--c-text-3` `#63677a` / `#9a9fb2` | **keep for now**: nudge has three text levels where the template has two; the template's dark dimmed is nudge's tertiary. All pass AA |
 | On-filled (dark) | `#14161d` | `--c-on-primary` `#1d2029` | **keep for now**: 8.85:1 vs 9.5:1, no visible difference |
 | Warning hue | slate, red, teal, gray only; "Mantine's other colours (yellow, blue…) are not used" | `--c-warning*` (amber) | **keep for now**: status palette U (teal / amber / crimson, chosen 2026-11-18 for deuteranopia, `MEMORY.md`) |
-| Shared hue | same rule | `--c-shared` (indigo `#4a56a1` / `#a5b4fc`) | **open**: a fourth hue for "shared with others" |
+| Shared hue | same rule | `--c-shared` (indigo `#4a56a1` / `#a5b4fc`) | **keep for now** (screen pass): it marks "shared" only (people icon, the routine border in History), next to an icon. Never alone, and it passes AA |
 | Extra roles | — | `--c-nav-active`, `--c-text-accent`, the `*-container` pairs, `--c-border-inner` | **keep for now**: roles the template does not need (status containers, dark navy fills); all checked in the a11y gate |
 
 Full side-by-side table: `docs/tasks/evidence/T231/tokens.md` (local).
@@ -44,12 +45,12 @@ Full side-by-side table: `docs/tasks/evidence/T231/tokens.md` (local).
 | Use | Files | Mark |
 |-----|-------|------|
 | Pending dot (routines due, nav, pending badge) | `cards.module.css`, `PendingBadge.module.css` | **keep for now** (recorded exception) |
-| **Action buttons**: the «View» button of notices and pending actions (amber fill, navy text) | `Notice.module.css:115`, `PendingActions.module.css:88` | **open**: a call to action in the brand colour, which the template forbids. Judge on screen against the navy notice |
-| Icons and emphasis inside notices | `Notice.module.css:98`, `PendingActions.module.css:25,79` | **open**, together with the action buttons |
-| Warning banner fill | `AlertBanner.module.css:14` (Settings, Groups) | **open**: amber as the warning surface, where the status palette has `--c-warning-container` |
-| Consumption marker | `HistoryEntryCard.module.css:22` (left border), `buttons.module.css:249` (the consume arrow), `StockRow.module.css:41,48` (armed swipe) | **open**: amber as the "consume" colour, a meaning the palette does not give it |
-| Install sheet step numbers | `InstallSheet.module.css:27` | **open** |
-| Attention flash on Settings | `SettingsPage.module.css:40` | **open** (see Motion) |
+| **Action buttons**: the «View» button of notices and pending actions (amber fill, navy text) | `Notice.module.css:115`, `PendingActions.module.css:88` | **keep for now** (screen pass): the notice is the dark navy fill (`--c-nav-active`), so a primary button would vanish into it, and the amber «View» is the only CTA on it. Record it in the exception (T233) |
+| Icons and emphasis inside notices | `Notice.module.css:98`, `PendingActions.module.css:25,79` | **keep for now**, with the action buttons |
+| Warning banner fill | `AlertBanner.module.css:14` (Settings, Groups) | **problem**: the meaning is "warning", and `--c-warning` has the same value (`#fcd34d`). Use the warning token, so the brand colour stays the brand. No visual change |
+| Consumption marker | `HistoryEntryCard.module.css:22` (left border), `buttons.module.css:249` (the consume arrow), `StockRow.module.css:41,48` (armed swipe) | **keep for now** (screen pass): amber has meant "consume one unit" since the swipe-to-consume work, consistent across the three. Record it in the exception (T233) |
+| Install sheet step numbers | `InstallSheet.module.css:27` | **keep for now** (screen pass): decorative step numbers in the install sheet, with brand text on them. Record it in the exception (T233) |
+| Attention flash on Settings | `SettingsPage.module.css:40` | **problem** (see Motion) |
 
 The recorded exception is narrower than the code: whatever the screen pass keeps has to be written
 into it.
@@ -60,7 +61,7 @@ into it.
 
 | Item | nudge | Mark |
 |------|-------|------|
-| Page title | `layout.pageTitle` at `--fs-xl` (1.375 rem): the template's h2 size | **open** |
+| Page title | `layout.pageTitle` at `--fs-xl` (1.375 rem): the template's h2 size | **keep for now** (screen pass): at 320 px with Extra large text, a 1.75 rem title would wrap «Inventory» next to its two buttons |
 | Weights | `grep -rn 'font-weight: *[0-9]*' frontend/src --include=*.css \| sed 's/.*font-weight: *//' \| sort \| uniq -c` → 400 ×3, 500 ×28, 600 ×47, 700 ×12. No 650 | **keep for now**: a scale of its own, with no cost to users |
 | **All-caps labels** | `grep -rn 'text-transform: *uppercase' frontend/src` → 4 rules. One is the shared `layout.sectionTitle` (`styles/layout.module.css:118`), used at 10 call sites (`grep -rn "layout.sectionTitle" frontend/src --include=*.jsx`; `LeafletAccordion` has a class of its own with the same name): Today's section headers, History's day headers, routine detail, product detail (lots, recent consumption, add batch), Settings' section titles, the regulatory section. The others: `ConflictModal.module.css:63` (`.diffField`) and `:78` (`.diffLabel`), the field and version labels of the conflict comparison, and `RegulatoryAlerts.module.css:37`. None is a badge: the template's "badges are sentence case" has no counterpart to break here | **problem**: the template's rule and nudge's own ("no all-caps labels in new UI") |
 
@@ -94,8 +95,8 @@ have. The desktop pass of T232 checks that the narrow column does not look broke
 `index.css:234` sets `a { color: inherit; }` and no underline. `grep -rn 'text-decoration' frontend/src --include=*.css`
 → underline in 4 places only (`LoginPage.module.css:76`, `StockFormPage.module.css:97`,
 `LeafletAccordion.module.css:137`, `AddLotForm.module.css:53`). Most links in nudge are rows, cards or
-buttons (`BackLink` is a text button). **Open**: decide which ones read as a standalone text link (the
-«Manage» link of the category chips, back links) and so need the underline.
+buttons (`BackLink` is a text button). **Keep for now** (screen pass): no standalone text link reads as plain text. Back links are text
+buttons with an arrow, and «Manage» sits in the chip row as a control.
 
 ### Shape
 
@@ -131,7 +132,7 @@ shadows"): 12 surfaces would move to borders.
 |------|-----------|------|
 | `pages/SettingsPage.module.css` | `sectionFlash`, 1.2 s amber flash on the card reached from the push banner | **problem**: decorative and not guarded |
 | `styles/layout.module.css` | `sheetSlide`, `sheetFade` (modal and sheet opening), `spin` (spinner) | **problem**: what the user opened may animate, but it must honour reduced motion. The spinner is the accepted exception (it shows progress) |
-| `components/PendingBadge.module.css`, `components/SyncStatusBadge.module.css` | `pulse` / `syncPulse`, infinite, while a change is syncing | **open**: an endless pulse is motion that does not stop by itself (WCAG 2.2.2 once it lasts more than 5 s). Check how long "syncing" lasts on a slow network |
+| `components/PendingBadge.module.css`, `components/SyncStatusBadge.module.css` | `pulse` / `syncPulse`, infinite, while a change is syncing | **problem** (screen pass): no reduced-motion guard, and "syncing" lasts as long as the request, more than 5 s on a slow network. Stop the pulse under `prefers-reduced-motion` |
 | `components/Toast.module.css` | `slideUp` on each toast | **problem**: not guarded |
 
 There is no global reduced-motion rule (`grep -rn 'prefers-reduced-motion' frontend/src/index.css` is
@@ -171,8 +172,8 @@ the camera viewfinder is black with a white frame in either scheme, on purpose.
 
 | Item | Where | Mark |
 |------|-------|------|
-| ` · ` meta strings | `grep -n ' · ' frontend/src/i18n/en.json` → `card.stockDepletedLine` (127), `notice.syncErrors_one/_other` (631–632) | **open**: «1 change could not be saved · Review» puts an action word after a separator. Judge on screen |
-| Generic errors | `grep -niE 'went wrong' frontend/src/i18n/en.json` → `common.actionError` (307) «Something went wrong. Please try again.», `toast.error.generic` (496) «Something went wrong» | **open**: they say what to do (or not even that) but not what happened. The screen pass checks where they show and whether a specific message is possible |
+| ` · ` meta strings | `grep -n ' · ' frontend/src/i18n/en.json` → `card.stockDepletedLine` (127), `notice.syncErrors_one/_other` (631–632) | **problem** (screen pass): «Out of stock · Insulin pump cannulas» is metadata and reads fine. «1 change could not be saved · Review» puts a lone action word in a banner that is already a button with a chevron. Drop « · Review» from `notice.syncErrors_*` |
+| Generic errors | `grep -niE 'went wrong' frontend/src/i18n/en.json` → `common.actionError` (307) «Something went wrong. Please try again.», `toast.error.generic` (496) «Something went wrong» | **problem** (screen pass): besides the generic fallback, `utils/errors.js` shows the backend `detail` verbatim (English for es/gl users), and `queueErrorMessage` shows raw text such as "HTTP 400" in the pending-actions panel |
 
 ### Progressive disclosure and forms
 
@@ -184,14 +185,14 @@ the camera viewfinder is black with a white frame in either scheme, on purpose.
 |------|-------|------|
 | Row actions | Per-row destructive actions only in «Edit» mode (`useEditMode` + `EditToggle`), and rare actions in «More» (`OverflowMenu`) | **keep for now**: the same principle by another pattern, recorded in nudge's rules |
 | Forms | Routine and product forms are full pages (`RoutineFormPage`, `StockFormPage`); the smaller ones open in `ModalFrame` | **keep for now**: long forms with phases, lots and a scanner do not fit a dialog on a phone |
-| Filters | Inventory: visible filter chips (`CategoryChips`), not a "Filters (n)" popover | **open**: check at 320 px with Extra large text and many categories |
+| Filters | Inventory: visible filter chips (`CategoryChips`), not a "Filters (n)" popover | **keep for now** (screen pass): at 320 px with Extra large text the chip row scrolls sideways, a recognised pattern; the «Manage» link stays reachable |
 
 ### Dialogs
 
 > Named close button; focus goes back to the trigger; a failed action moves focus to its error.
 
 `ModalFrame.jsx:131,155`: the dialog and its close button are named. Focus return and the error focus
-are behaviour: **open**, checked in the screen pass.
+are behaviour: **problem** (screen pass). `ModalFrame` re-implements a dialog (`role="dialog"`, a manual focus trap, `Escape`, focus restore) instead of the native `<dialog>` with `showModal()`. Measured: with a modal open, scrolling over the backdrop scrolls the page behind it (0 → 600 px), and the page is not inert (`docs/tasks/evidence/T232/modal_scroll.txt`, local). See the screen pass for the confirmation dialog.
 
 ### Accessibility tooling and error announcements
 
@@ -200,7 +201,7 @@ are behaviour: **open**, checked in the screen pass.
 | Item | nudge | Mark |
 |------|-------|------|
 | **jsx-a11y** | Not in the lint: `frontend/eslint.config.js` loads `@eslint/js`, `react-hooks` and `react-refresh` only (`grep -n 'jsx-a11y' frontend/eslint.config.js frontend/package.json` is empty). The template has `eslint-plugin-jsx-a11y` | **problem**: missing names, invalid ARIA and click handlers on non-interactive elements are caught only at runtime, by axe on the scenes it visits |
-| Form errors | `FormField.jsx:53`: `aria-invalid` + `aria-describedby` on the field, focus to the field or its message (nudge's rules); no `role="alert"` (`grep -rn 'role="alert"' frontend/src --include=*.jsx` is empty) | **open**: check that a failed submit is announced with a screen reader's focus model |
+| Form errors | `FormField.jsx:53`: `aria-invalid` + `aria-describedby` on the field, focus to the field or its message (nudge's rules); no `role="alert"` (`grep -rn 'role="alert"' frontend/src --include=*.jsx` is empty) | **problem** (screen pass): field errors follow the rule (`showInvalid` focuses the field, which carries `aria-describedby`). Submit-level errors do not: `frontend/src/pages/LoginPage.jsx:195,236,261,294` and `errors.submit` in `frontend/src/pages/StockFormPage.jsx:481` and `frontend/src/pages/RoutineFormPage.jsx:595` are a plain `<p>`, neither focused nor announced (WCAG 4.1.3) |
 | **Toast region name** | `Toast.jsx:62`: `aria-label="Notifications"`, a literal in English, outside i18n. A Spanish or Galician user hears "Notifications" | **problem** |
 
 ### Icons
@@ -234,7 +235,70 @@ offline-locked tabs, 26 px icons, `--nav-h` in rem. **Keep for now**.
 
 ## Screen pass
 
-Filled by T232.
+Every scene of the a11y suite (`e2e/tests/a11y/scenes.js`, 51 at phone widths and 48 at desktop) was
+captured at 320 px with Extra large text (light and dark), at 412 px at Normal (light and dark) and at
+1280 px (light). The captures are local, in `docs/tasks/evidence/T232/` (`shots_<scheme>_<width>/`,
+`sheet_*.png`). The sweep's own probe found no clipped text, overlaps or page overflow. It skips form
+fields and the nav, so those were judged on the captures and measured separately. The guides read
+(modern-web-guidance 1.0.2): `dialog`, `prevent-page-scroll-under-modal-dialog`, `forms`,
+`accessible-error-announcement`, `navbar`, `content-first-noise-reduction`, `responsive-table`,
+`persistent-toast-notifications`, `state-aware-sticky-headers`, `accessibility`, `swipe-to-remove`.
+
+Severity: **a11y** (fails a WCAG criterion or locks someone out), **interaction** (a pattern the
+guides call fragile), **copy**, **visual**. Only findings marked problem are listed with the file to
+change; what looks right is not listed screen by screen.
+
+### Settings
+
+| Finding | Capture | Rule or guide | Severity | Mark | File |
+|---------|---------|---------------|----------|------|------|
+| The quiet-hours time fields cut their value at 320 px with Extra large text: 22:00, which shows as «10:00 PM», reads «10:0» | `settings__main` (320, both schemes); `time_320.png` | WCAG 1.4.10 Reflow, 1.4.4 | a11y | **problem** | `frontend/src/pages/SettingsPage.module.css` (the two-column time row) |
+| The profile email overflows its box at 320 px with Extra large text (`scrollWidth` 147 > `clientWidth` 118) and runs under the edit button | `settings__main` (320); `settings_probe.txt` | WCAG 1.4.10 | a11y | **problem** | `frontend/src/pages/SettingsPage.jsx` (profile card), `SettingsPage.module.css` |
+
+### Dialogs (`ModalFrame` and every modal)
+
+| Finding | Capture | Rule or guide | Severity | Mark | File |
+|---------|---------|---------------|----------|------|------|
+| The confirmation dialog has no title, so `ModalFrame` names it `t('common.close')`: a screen reader announces "Close, dialog" for «Delete "Hidroferol drops"?». It is used by every delete confirmation (9 call sites). The initial focus goes to the box, not to the safe action | `global__confirm-modal`, `product__delete-lot-confirm` | `dialog`: name every dialog after its heading; `autofocus` on the safe action of a destructive confirmation | a11y | **problem** | `frontend/src/components/ConfirmModal.jsx`, `frontend/src/components/ModalFrame.jsx:131` |
+| A hand-made dialog (`role="dialog"`, `aria-modal`, a manual focus trap, `Escape`, focus restore). The page behind scrolls under the backdrop and is not inert | `modal_scroll.txt` | `dialog` rule 1 (native `<dialog>` + `showModal()`), `prevent-page-scroll-under-modal-dialog` (mandatory `overscroll-behavior: contain`) | interaction | **problem** | `frontend/src/components/ModalFrame.jsx`, `frontend/src/styles/layout.module.css` (`.overlay`) |
+| The sheet and modal entry animations ignore reduced motion | `global__install-sheet` | template's motion rule | a11y | **problem** (Motion entry) | `frontend/src/styles/layout.module.css:63,78` |
+
+### Toasts
+
+| Finding | Capture | Rule or guide | Severity | Mark | File |
+|---------|---------|---------------|----------|------|------|
+| «Undo» toasts (after confirming a routine or consuming a unit) close after 5 s with no pause on focus or hover. A keyboard, switch or screen-reader user may not reach «Undo» in time | `global__toast-success` | WCAG 2.2.1 Timing adjustable; `persistent-toast-notifications` (pause dismissal while focus is inside) | a11y | **problem** | `frontend/src/components/Toast.jsx` (`showToast` timers), `pages/DashboardPage.jsx:87`, `hooks/useConsumeOne.js:51` |
+| The region and close button are named in English literals («Notifications», «Dismiss notification») for every language | `global__toast-error` | template: every control named, i18n | a11y | **problem** | `frontend/src/components/Toast.jsx:62,90` |
+| `slideUp` ignores reduced motion | `global__toast-success` | `persistent-toast-notifications`: a non-animated version under `prefers-reduced-motion` | a11y | **problem** (Motion entry) | `frontend/src/components/Toast.module.css:29` |
+
+### Login and forms
+
+| Finding | Capture | Rule or guide | Severity | Mark | File |
+|---------|---------|---------------|----------|------|------|
+| «Invalid email or password.» and the other login errors are a plain `<p>`, neither announced nor focused. Submit-level form errors behave the same | `login__error` (submit-level form errors: read in the code, no scene shows one) | WCAG 4.1.3 Status messages; `accessible-error-announcement` | a11y | **problem** (Form errors entry) | `frontend/src/pages/LoginPage.jsx:195,236,261,294`, `frontend/src/pages/StockFormPage.jsx:481`, `frontend/src/pages/RoutineFormPage.jsx:595` |
+| Field errors focus the field and are described by it | `stock-form__invalid` | `forms` | — | follows the rule | — |
+
+### Today, routine detail, History
+
+| Finding | Capture | Rule or guide | Severity | Mark | File |
+|---------|---------|---------------|----------|------|------|
+| Section titles in capitals (TODAY, UPCOMING, the day headers, RECENT HISTORY) | `today__main`, `history__main`, `routine__detail` | template: no all-caps labels | visual | **problem** (all-caps entry) | `frontend/src/styles/layout.module.css:118` |
+| The sync-error banner «1 change could not be saved · Review» | `global__sync-errors` | template: copy | copy | **problem** (` · ` entry) | `frontend/src/i18n/{en,es,gl}.json` (`notice.syncErrors_*`) |
+
+### Product detail and inventory
+
+| Finding | Capture | Rule or guide | Severity | Mark | File |
+|---------|---------|---------------|----------|------|------|
+| No heading: the product name is a `<span>` | `product__detail` | WCAG 1.3.1, 2.4.6 | a11y | **problem** (Headings entry) | `frontend/src/pages/StockDetailPage.jsx:347` |
+| The regulatory titles and the official name come in capitals from the AEMPS data, not from CSS | `product__detail` | — | — | **keep for now**: source data, shown as received | — |
+| The chip row scrolls sideways at 320 px with Extra large text | `inventory__main` (320) | `content-first-noise-reduction` | — | **keep for now** (Filters entry) | — |
+
+### Desktop (1280 px)
+
+| Finding | Capture | Rule or guide | Severity | Mark | File |
+|---------|---------|---------------|----------|------|------|
+| The brand sits at the window's left edge while the content is a centred 600 px column, so the header and the page do not line up | `shots_light_1280/today__main` | template: the top bar shares the content's container | visual | **problem** | `frontend/src/components/Header.module.css`, `frontend/src/components/Layout.module.css:10` |
+| The nav bar spans the window, with its tabs in a centred 480 px list | `shots_light_1280/*` | template: the same | — | follows the rule | — |
 
 ## Issues
 
