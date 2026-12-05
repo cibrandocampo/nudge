@@ -187,6 +187,16 @@ An analysis, not a refactor. It produces:
 3. **A GitHub issue per real problem**, labelled `bug` or `enhancement`, linked from the differences document. Nothing is fixed in this phase.
 4. **An impact verdict** at the top of the document: how much of the frontend the new rules would touch if the exceptions were dropped, so the future redesign can be sized.
 
+**Implemented** (T231–T233, `docs/frontend-template-alignment`, 2026-12-05). Deviations and details
+settled while building:
+- The plan's initial inventory was short. All-caps: 4 rules, one reaching 10 call sites. Hex
+  literals: 2, after phase 2 removed the nav's. The pass also found the product detail without a
+  heading, no jsx-a11y in the lint, unguarded animations and an English-literal toast region.
+- The screen pass covered 320 px with Extra large text, 412 px and 1280 px, light and dark. The
+  sweep's probe skips inputs and the nav, so clipped time fields were found on the captures.
+- 11 issues (#163–#173): 6 bugs, 5 enhancements. The amber uses kept by the pass are written into
+  the exception in `frontend-patterns`.
+
 ### Phase 4 — Before the release
 
 Several PRs, in this order. The technical-review tasks were written in August: each is **refuted
