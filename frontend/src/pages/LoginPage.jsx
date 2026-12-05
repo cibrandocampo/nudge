@@ -192,7 +192,11 @@ export default function LoginPage() {
               autoFocus={shouldAutoFocus()}
               {...invalidProps}
             />
-            {error && <p className={forms.error}>{error}</p>}
+            {error && (
+              <p className={forms.error} role="alert">
+                {error}
+              </p>
+            )}
             <button className={s.btn} type="submit" disabled={loading}>
               {loading ? t('login.submitting') : t('login.continue')}
             </button>
@@ -233,7 +237,11 @@ export default function LoginPage() {
                 })}
               </div>
             </div>
-            {error && <p className={forms.error}>{error}</p>}
+            {error && (
+              <p className={forms.error} role="alert">
+                {error}
+              </p>
+            )}
             {info && <p className={forms.helpText}>{info}</p>}
             <button className={s.btn} type="submit" disabled={loading || code.length !== 6}>
               {loading ? t('login.submitting') : t('login.verify')}
@@ -258,7 +266,11 @@ export default function LoginPage() {
               autoFocus={shouldAutoFocus()}
               {...invalidProps}
             />
-            {error && <p className={forms.error}>{error}</p>}
+            {error && (
+              <p className={forms.error} role="alert">
+                {error}
+              </p>
+            )}
             <button className={s.btn} type="submit" disabled={loading || password.length === 0}>
               {loading ? t('login.submitting') : t('login.submit')}
             </button>
@@ -291,7 +303,11 @@ export default function LoginPage() {
               required
               data-invalid={fieldInvalid && !lastName.trim() ? 'true' : undefined}
             />
-            {error && <p className={forms.error}>{error}</p>}
+            {error && (
+              <p className={forms.error} role="alert">
+                {error}
+              </p>
+            )}
             <button className={s.btn} type="submit" disabled={loading || !firstName.trim() || !lastName.trim()}>
               {loading ? t('login.submitting') : t('login.continue')}
             </button>

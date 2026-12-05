@@ -592,7 +592,11 @@ export default function RoutineFormPage() {
             )}
           </section>
 
-          {errors.submit && <p className={forms.error}>{errors.submit}</p>}
+          {errors.submit && (
+            <p className={forms.error} role="alert">
+              {errors.submit}
+            </p>
+          )}
           {disabledCreate && <p className={forms.helpText}>{t('offline.requiresConnection')}</p>}
 
           <FormActions inset>

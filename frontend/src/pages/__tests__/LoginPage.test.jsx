@@ -304,7 +304,7 @@ describe('LoginPage — wizard (T196)', () => {
     await user.type(screen.getByPlaceholderText('First name'), 'Ada')
     await user.type(screen.getByPlaceholderText('Last name'), 'Lovelace')
     await user.click(screen.getByRole('button', { name: 'Continue' }))
-    await waitFor(() => expect(screen.getByText('Invalid email or password.')).toBeInTheDocument())
+    expect(await screen.findByRole('alert')).toHaveTextContent('Invalid email or password.')
     expect(mockNavigate).not.toHaveBeenCalled()
   })
 
@@ -317,7 +317,8 @@ describe('LoginPage — wizard (T196)', () => {
     await user.type(screen.getByPlaceholderText('Email'), 'u@x.com')
     await user.click(screen.getByText('Continue'))
 
-    await waitFor(() => expect(screen.getByText('Invalid email or password.')).toBeInTheDocument())
+    // Announced, not only shown (#167).
+    expect(await screen.findByRole('alert')).toHaveTextContent('Invalid email or password.')
   })
 
   it('handleOtpSubmit fires when the OTP form is submitted programmatically', async () => {
@@ -354,7 +355,7 @@ describe('LoginPage — wizard (T196)', () => {
     await user.type(screen.getByPlaceholderText('Password'), 'wrong')
     await user.click(screen.getByText('Sign in'))
 
-    await waitFor(() => expect(screen.getByText('Invalid email or password.')).toBeInTheDocument())
+    expect(await screen.findByRole('alert')).toHaveTextContent('Invalid email or password.')
     expect(mockNavigate).not.toHaveBeenCalled()
   })
 
