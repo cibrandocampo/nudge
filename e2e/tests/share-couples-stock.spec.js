@@ -20,7 +20,7 @@ const USER2 = SEED.user2
 
 async function findRoutineByName(page, name) {
   return page.evaluate(async (routineName) => {
-    const token = localStorage.getItem('access_token')
+    const token = await window.e2eToken()
     const headers = { Authorization: `Bearer ${token}` }
     const res = await fetch('/api/routines/', { headers })
     const data = await res.json()
@@ -33,7 +33,7 @@ async function findRoutineByName(page, name) {
 
 async function fetchRoutine(page, routineId) {
   return page.evaluate(async (id) => {
-    const token = localStorage.getItem('access_token')
+    const token = await window.e2eToken()
     const res = await fetch(`/api/routines/${id}/`, {
       headers: { Authorization: `Bearer ${token}` },
     })
@@ -43,7 +43,7 @@ async function fetchRoutine(page, routineId) {
 
 async function fetchStock(page, stockId) {
   return page.evaluate(async (id) => {
-    const token = localStorage.getItem('access_token')
+    const token = await window.e2eToken()
     const res = await fetch(`/api/stock/${id}/`, {
       headers: { Authorization: `Bearer ${token}` },
     })
@@ -53,7 +53,7 @@ async function fetchStock(page, stockId) {
 
 async function fetchUser2Id(page) {
   return page.evaluate(async (uname) => {
-    const token = localStorage.getItem('access_token')
+    const token = await window.e2eToken()
     const res = await fetch('/api/auth/contacts/', {
       headers: { Authorization: `Bearer ${token}` },
     })

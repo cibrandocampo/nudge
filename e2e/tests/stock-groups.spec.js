@@ -15,7 +15,7 @@ const rows = (page) => page.getByTestId('group-row')
 
 async function serverOrder(page) {
   return page.evaluate(async () => {
-    const token = localStorage.getItem('access_token')
+    const token = await window.e2eToken()
     const res = await fetch('/api/stock-groups/', { headers: { Authorization: `Bearer ${token}` } })
     const data = await res.json()
     return (data.results ?? data).sort((a, b) => a.display_order - b.display_order).map((g) => g.name)

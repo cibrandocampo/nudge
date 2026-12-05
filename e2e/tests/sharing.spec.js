@@ -47,7 +47,7 @@ test.describe('Sharing — Routines', () => {
     // the equivalent end-to-end round-trip.
     await page.evaluate(
       async ({ rid, contactUsername }) => {
-        const token = localStorage.getItem('access_token')
+        const token = await window.e2eToken()
         const headers = {
           Authorization: `Bearer ${token}`,
           'Content-Type': 'application/json',
@@ -93,7 +93,7 @@ test.describe('Sharing — Routines', () => {
     const routineId = page.url().match(/\/routines\/(\d+)$/)[1]
     await page.evaluate(
       async ({ rid, contactUsername }) => {
-        const token = localStorage.getItem('access_token')
+        const token = await window.e2eToken()
         const headers = {
           Authorization: `Bearer ${token}`,
           'Content-Type': 'application/json',

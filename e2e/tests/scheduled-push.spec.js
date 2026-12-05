@@ -20,7 +20,7 @@ const FAKE_SUB = {
 const apiCall = (page, method, path, body) =>
   page.evaluate(
     async ({ method, path, body }) => {
-      const token = localStorage.getItem('access_token')
+      const token = await window.e2eToken()
       const res = await fetch(path, {
         method,
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },

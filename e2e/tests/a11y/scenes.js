@@ -47,7 +47,7 @@ async function clearOfflineQueue(page) {
 /** Ids of the signed-in user's routines and stocks, looked up by seed name. */
 export async function lookupIds(page) {
   const lists = await page.evaluate(async () => {
-    const token = localStorage.getItem('access_token')
+    const token = await window.e2eToken()
     const get = async (path) => {
       const res = await fetch(path, { headers: { Authorization: `Bearer ${token}` } })
       const body = await res.json()

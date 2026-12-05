@@ -126,10 +126,9 @@ test.describe('offline-read', () => {
     // client.test.js). Without the marker every cached 200 looked live.
     const servedFrom = await page.evaluate(async () => {
       const res = await fetch('/api/stock/', {
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${localStorage.getItem('access_token')}`,
-        },
+        // No Authorization: the server is down, so no token can be renewed, and
+        // the service worker matches its cache on the URL (no Vary on it).
+        headers: { 'Content-Type': 'application/json' },
       })
       return { ok: res.ok, marker: res.headers.get('X-From-Cache') }
     })

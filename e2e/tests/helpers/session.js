@@ -11,7 +11,31 @@ export async function login(page) {
  * admin + cibran/maria/laura — are `auth_method='password'`, so they
  * always take the password branch.
  */
+/**
+ * An access token for calling the API from a spec, obtained the way the app
+ * does (S1 phase 2): POST /api/auth/refresh/ with the httpOnly refresh cookie,
+ * which `page.request` shares with the browser context. The app keeps its own
+ * token in memory, out of the spec's reach on purpose.
+ *
+ * It rotates the browser's cookie outside the app's cross-tab lock: if the app
+ * refreshes at the same moment, the server's reuse window keeps both working.
+ */
+export async function apiToken(page) {
+  const res = await page.request.post('/api/auth/refresh/', { data: {} })
+  if (!res.ok()) throw new Error(`apiToken: refresh answered ${res.status()}`)
+  return (await res.json()).access
+}
+
+// Specs that call the API from inside the page use `await window.e2eToken()`.
+const exposed = new WeakSet()
+async function exposeToken(page) {
+  if (exposed.has(page)) return
+  exposed.add(page)
+  await page.exposeFunction('e2eToken', () => apiToken(page))
+}
+
 export async function loginAs(page, email, password) {
+  await exposeToken(page)
   await page.goto('/login')
   await page.getByPlaceholder('Email').fill(email)
   await page.getByRole('button', { name: 'Continue' }).click()
@@ -117,7 +141,7 @@ export async function resetSeed(context) {
  */
 export async function ensureContact(page, email) {
   await page.evaluate(async (contactEmail) => {
-    const token = localStorage.getItem('access_token')
+    const token = await window.e2eToken()
     const headers = {
       Authorization: `Bearer ${token}`,
       'Content-Type': 'application/json',
