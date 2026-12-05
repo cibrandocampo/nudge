@@ -247,6 +247,29 @@ describe('api client', () => {
       await refreshSettled() // nothing left running
     })
 
+    it('refreshSettled waits for a refresh in flight that succeeds', async () => {
+      let release
+      server.use(
+        http.post(`${BASE}/auth/refresh/`, async () => {
+          await new Promise((resolve) => {
+            release = resolve
+          })
+          return HttpResponse.json({ access: 'settled-access' })
+        }),
+      )
+      const pending = refreshSession()
+      let settled = false
+      const waiting = refreshSettled().then(() => {
+        settled = true
+      })
+      await vi.waitFor(() => expect(release).toBeTypeOf('function'))
+      expect(settled).toBe(false)
+      release()
+      await waiting
+      expect(settled).toBe(true)
+      await expect(pending).resolves.toBe('settled-access')
+    })
+
     it('tells a temporary failure apart (RefreshFailedError) for the offline queue', async () => {
       server.use(refreshWith(status(429)))
       await expect(refreshSession()).rejects.toBeInstanceOf(RefreshFailedError)
