@@ -64,6 +64,8 @@
   flex-direction: column;
   gap: 0.15rem;
   min-width: 0;
+  /* A long email breaks instead of running under the button (#163). */
+  overflow-wrap: anywhere;
   /* Push the change-password button against the right edge of the card. */
   flex: 1;
 }
@@ -275,8 +277,11 @@
   /* Each field claims half of the row so the From / To inputs span the
    * full Section width together — matching the visual weight of the
    * single full-width input in Daily Heads-Up. min-width:0 lets the
-   * native time-picker shrink without overflowing on narrow viewports. */
-  flex: 1 1 0;
+   * native time-picker shrink without overflowing on narrow viewports.
+   * The 9rem basis wraps them one under the other before a value is cut:
+   * at 320 px with Extra large text, «10:00 PM» no longer fits half the row
+   * (#163). In rem, so it follows «Text size». */
+  flex: 1 1 9rem;
   min-width: 0;
 }
 

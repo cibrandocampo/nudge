@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { login, SEED } from './helpers.js'
+import { login, loginAsUser1, SEED } from './helpers.js'
 
 test.describe('Settings', () => {
   test.beforeEach(async ({ page }) => {
@@ -67,5 +67,51 @@ test.describe('Settings', () => {
     // Should show some status (granted/not enabled/blocked)
     const section = page.locator('div').filter({ hasText: 'Push notifications' }).last()
     await expect(section).toBeVisible()
+  })
+})
+
+// #163: at 320 px with «Extra large» text the quiet-hours times were cut
+// («10:0») and the email ran under the change-password button. A native time
+// field does not report its own clipping (`scrollWidth` equals `clientWidth`),
+// so the layout is what is checked: the two fields stack when half the row is
+// too narrow, and stay side by side where they fit.
+test.describe('Settings reflow', () => {
+  const layout = (page, emailText) =>
+    page.evaluate((emailText) => {
+      const [from, to] = [...document.querySelectorAll('[data-testid^="quiet-hours-"][type="time"]')].map((el) =>
+        el.getBoundingClientRect(),
+      )
+      const email = [...document.querySelectorAll('p')].find((p) => p.textContent.trim() === emailText)
+      return {
+        stacked: to.top > from.bottom - 1,
+        fieldWidth: Math.round(from.width),
+        emailFits: email.scrollWidth <= email.clientWidth + 1,
+      }
+    }, emailText)
+
+  test('at 320 px with Extra large text the times stack and the email fits', async ({ page, context }) => {
+    // Forced on the page, as the 320 px sweep does: the profile stays untouched.
+    await context.addInitScript(() => {
+      document.addEventListener('DOMContentLoaded', () => {
+        const style = document.createElement('style')
+        style.textContent = 'html{font-size:125%!important}'
+        document.head.append(style)
+      })
+    })
+    await page.setViewportSize({ width: 320, height: 800 })
+    await loginAsUser1(page)
+    await page.goto('/settings')
+    await expect(page.getByTestId('quiet-hours-start')).toBeVisible()
+    await expect(page.getByText(SEED.user1.email, { exact: true })).toBeVisible()
+    expect(await layout(page, SEED.user1.email)).toMatchObject({ stacked: true, emailFits: true })
+  })
+
+  test('at 412 px at Normal the times stay side by side', async ({ page }) => {
+    await page.setViewportSize({ width: 412, height: 915 })
+    await loginAsUser1(page)
+    await page.goto('/settings')
+    await expect(page.getByTestId('quiet-hours-start')).toBeVisible()
+    await expect(page.getByText(SEED.user1.email, { exact: true })).toBeVisible()
+    expect(await layout(page, SEED.user1.email)).toMatchObject({ stacked: false, emailFits: true })
   })
 })
