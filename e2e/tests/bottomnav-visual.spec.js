@@ -67,6 +67,37 @@ test.describe('Bottom bar', () => {
     expect(Math.abs(pill.left - tab.left)).toBeLessThanOrEqual(1)
     expect(Math.abs(pill.width - tab.width)).toBeLessThanOrEqual(1)
   })
+
+  test('tabs that take no part in a change stay put while the labels swap', async ({ page }) => {
+    // One label folds as the other unfolds: if one ran ahead, the bar would
+    // hold both for a moment and squeeze the other icons, which then sprang
+    // back (a 20 px wobble of Routines and Inventory on History → Settings).
+    const nav = page.getByRole('navigation', { name: 'Main' })
+    await nav.getByRole('link', { name: 'History' }).click()
+    await expect(nav.getByRole('link', { name: 'History' })).toHaveAttribute('aria-current', 'page')
+    await settled(nav)
+
+    const frames = await nav.locator('ul').evaluate(async (ul) => {
+      const icons = () => [...ul.children].slice(0, 2).map((li) => li.querySelector('svg').getBoundingClientRect().left)
+      const seen = [icons()]
+      ul.querySelector('a[href="/settings"]').click()
+      const start = performance.now()
+      while (performance.now() - start < 400) {
+        await new Promise((resolve) => requestAnimationFrame(resolve))
+        seen.push(icons())
+      }
+      return seen
+    })
+    for (const tab of [0, 1]) {
+      const path = frames.map((frame) => frame[tab])
+      const [first, last] = [path[0], path.at(-1)]
+      // Never outside the range between where it starts and where it ends.
+      for (const x of path) {
+        expect(x).toBeGreaterThanOrEqual(Math.min(first, last) - 1)
+        expect(x).toBeLessThanOrEqual(Math.max(first, last) + 1)
+      }
+    }
+  })
 })
 
 test.describe('Bottom bar, edge cases', () => {
