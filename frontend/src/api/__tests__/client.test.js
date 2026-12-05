@@ -247,6 +247,18 @@ describe('api client', () => {
       await refreshSettled() // nothing left running
     })
 
+    it('sends the refresh with keepalive, so a reload mid-refresh keeps the rotated cookie', async () => {
+      let request
+      server.use(
+        http.post(`${BASE}/auth/refresh/`, ({ request: req }) => {
+          request = req
+          return HttpResponse.json({ access: 'kept' })
+        }),
+      )
+      await refreshSession()
+      expect(request.keepalive).toBe(true)
+    })
+
     it('refreshSettled waits for a refresh in flight that succeeds', async () => {
       let release
       server.use(

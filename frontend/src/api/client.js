@@ -89,6 +89,9 @@ async function refreshOnce() {
       credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(legacy ? { refresh: legacy } : {}),
+      // A reload mid-refresh must not lose the rotated cookie: the request
+      // outlives the page and the browser still stores its Set-Cookie.
+      keepalive: true,
       // A hung refresh would hold the cross-tab lock: give up, as if offline.
       signal: AbortSignal.timeout(REFRESH_TIMEOUT_MS),
     })
