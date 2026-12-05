@@ -17,7 +17,7 @@ export default function OfflineLockedPlaceholder() {
   return (
     <div className={s.wrapper} data-testid="offline-locked-placeholder">
       <Icon name="wifi-off" size="lg" />
-      <h2 className={s.title}>{t('offline.pageLockedTitle')}</h2>
+      <h1 className={s.title}>{t('offline.pageLockedTitle')}</h1>
       <p className={s.body}>{t('offline.pageLockedBody')}</p>
       <button type="button" className={buttons.btn} onClick={() => navigate('/')}>
         {t('offline.backHome')}

@@ -199,3 +199,9 @@
   border-left-width: 1px;
   border-left-color: var(--c-border);
 }
+
+/* The product name is the page's h1 (#169): same look as before. */
+.productName {
+  margin: 0;
+  font: inherit;
+}

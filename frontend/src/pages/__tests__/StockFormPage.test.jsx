@@ -275,7 +275,8 @@ describe('StockFormPage — create error paths', () => {
     await user.type(screen.getByPlaceholderText('e.g. Ibuprofen 400mg'), 'NoId')
     await user.click(screen.getByRole('button', { name: 'Create' }))
 
-    expect(await screen.findByText(/something went wrong/i)).toBeInTheDocument()
+    // Announced, not only shown (#167).
+    expect(await screen.findByRole('alert')).toHaveTextContent(/something went wrong/i)
     // Still on the form (no navigation) because we never got a valid id back.
     expect(screen.queryByText('Detail stub')).not.toBeInTheDocument()
   })

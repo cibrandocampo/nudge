@@ -366,7 +366,7 @@ export default function SettingsPage() {
             {/* Post-T197: render the display name and the email below as
              * secondary metadata. `username` is internal-only and never
              * surfaces in the UI. */}
-            <h2 className={s.displayName}>{fullName(user)}</h2>
+            <h3 className={s.displayName}>{fullName(user)}</h3>
             {user?.email && <p className={forms.helpText}>{user.email}</p>}
           </div>
           <button
@@ -770,7 +770,7 @@ function PushStatus({ permission, subscribed, loading, onToggle, disabled = fals
 // `action` puts a control on the title's row, on the right (the contacts'
 // «Edit», T153).
 function Section({ id, title, action, children, flash = false }) {
-  const heading = title && <p className={layout.sectionTitle}>{title}</p>
+  const heading = title && <h2 className={layout.sectionTitle}>{title}</h2>
   return (
     <div id={id} className={cx(s.section, flash && s.flash)}>
       {action ? (

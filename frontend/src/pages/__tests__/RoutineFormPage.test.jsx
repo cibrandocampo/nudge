@@ -166,7 +166,8 @@ describe('RoutineFormPage', () => {
     await user.type(screen.getByPlaceholderText('e.g. Change water filter'), 'New Routine')
     await user.click(screen.getByText('Save'))
 
-    await waitFor(() => expect(screen.getByText(/Something went wrong/)).toBeInTheDocument())
+    // Announced, not only shown (#167).
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Something went wrong/)
   })
 
   it('submits create form and navigates to detail', async () => {

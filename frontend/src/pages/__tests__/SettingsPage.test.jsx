@@ -26,7 +26,9 @@ async function removeContact(user, name) {
 describe('SettingsPage', () => {
   it('renders page title', async () => {
     renderWithProviders(<SettingsPage />)
-    expect(await screen.findByText('Settings')).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Settings' })).toBeInTheDocument()
+    // Section titles are headings (#169).
+    expect(screen.getByRole('heading', { level: 2, name: 'Profile' })).toBeInTheDocument()
   })
 
   it('names the daily heads-up time input after its section', async () => {
@@ -87,7 +89,8 @@ describe('SettingsPage', () => {
     // to the email. The email appears both as the heading (fullName
     // fallback) and as the secondary helpText below.
     renderWithProviders(<SettingsPage />)
-    const heading = await screen.findByRole('heading', { name: 'testuser@example.com' })
+    // Under the «Profile» h2, so an h3 (#169).
+    const heading = await screen.findByRole('heading', { level: 3, name: 'testuser@example.com' })
     expect(heading).toBeInTheDocument()
   })
 

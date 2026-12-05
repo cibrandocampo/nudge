@@ -258,4 +258,8 @@
   .actionLayer {
     transition: none;
   }
+
+  .stockQtyFlash {
+    animation: none;
+  }
 }

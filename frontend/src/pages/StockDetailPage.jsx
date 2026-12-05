@@ -343,10 +343,10 @@ export default function StockDetailPage() {
           <div className={cx(cards.card, s.headerCard)}>
             <div className={cx(cards.cardHeader, s.headerRow)}>
               <div className={cards.cardMeta}>
-                <span className={cx(cards.cardTitle, cards.cardTitleFlex)}>
-                  <span className={cards.clampName}>{stock.name}</span>
+                <div className={cx(cards.cardTitle, cards.cardTitleFlex)}>
+                  <h1 className={cx(cards.clampName, s.productName)}>{stock.name}</h1>
                   <SyncStatusBadge resourceKey={`stock:${stock.id}`} />
-                </span>
+                </div>
                 <span className={cards.cardSubtitle}>
                   <span className={cx(cards.dot, tokens.dot)} />
                   <span className={cx(cards.stockQty, s.headerQty)}>
@@ -477,7 +477,7 @@ export default function StockDetailPage() {
               {/* «Edit» reveals the delete buttons (T153, UX-036): at rest the
                   list shows no trash per row. */}
               <div className={s.sectionHeader}>
-                <p className={layout.sectionTitle}>{t('stockDetail.lots')}</p>
+                <h2 className={layout.sectionTitle}>{t('stockDetail.lots')}</h2>
                 <EditToggle
                   section={t('stockDetail.lots')}
                   editing={lotsEdit.editing}
@@ -507,7 +507,7 @@ export default function StockDetailPage() {
 
           {consumptions.length > 0 && (
             <section className={s.section}>
-              <p className={layout.sectionTitle}>{t('stockDetail.recentConsumption')}</p>
+              <h2 className={layout.sectionTitle}>{t('stockDetail.recentConsumption')}</h2>
               <div className={s.entryList}>
                 {groupEntriesByDate(consumptions.slice(0, 5).map((c) => ({ ...c, _type: 'consumption' }))).map(
                   ({ dateLabel, items }) => (

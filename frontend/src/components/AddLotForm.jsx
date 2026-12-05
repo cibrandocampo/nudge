@@ -265,7 +265,7 @@ export default function AddLotForm({ stock, today, onSubmit }) {
     }
     return (
       <div className={s.entry} data-testid="add-lot-entry">
-        <p className={layout.sectionTitle}>{t('inventory.addLot')}</p>
+        <h2 className={layout.sectionTitle}>{t('inventory.addLot')}</h2>
         {/* Same weight on purpose, whatever the product: which one is the
             shortcut depends on the box in the user's hand, not on the data. */}
         <div className={s.entryButtons}>
@@ -299,7 +299,7 @@ export default function AddLotForm({ stock, today, onSubmit }) {
     <div className={s.entry}>
       {/* Same heading as the resting state, so opening the form does not
           change what the section is called. */}
-      <p className={layout.sectionTitle}>{t('inventory.addLot')}</p>
+      <h2 className={layout.sectionTitle}>{t('inventory.addLot')}</h2>
       <form ref={formRef} onSubmit={handleSubmit} className={s.addLotForm}>
         <div className={s.addLotRow}>
           <FormField label={t('inventory.lotQty')} required error={qtyError}>

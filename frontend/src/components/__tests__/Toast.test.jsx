@@ -1,5 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import i18n from 'i18next'
+import es from '../../i18n/es.json'
 import { ToastProvider } from '../Toast'
 import { useToast } from '../useToast'
 
@@ -129,5 +131,72 @@ describe('Toast', () => {
     expect(screen.getByText('second')).toBeInTheDocument()
     expect(screen.getByTestId('toast-info')).toBeInTheDocument()
     expect(screen.getByTestId('toast-error')).toBeInTheDocument()
+  })
+
+  // #166: a toast with «Undo» must stay while the user is on it.
+  describe('while the user is on it', () => {
+    const fire = (duration = 100) => {
+      vi.useFakeTimers()
+      render(<ToastTrigger message="held" duration={duration} />, { wrapper: Wrapper })
+      fireEvent.click(screen.getByRole('button', { name: 'fire' }))
+      return screen.getByTestId('toast-info')
+    }
+    const wait = (ms) => act(() => vi.advanceTimersByTime(ms))
+
+    it('does not close while the pointer is on it, and gets its whole time back after', () => {
+      const toast = fire()
+      fireEvent.pointerEnter(toast)
+      wait(500)
+      expect(screen.getByText('held')).toBeInTheDocument()
+
+      fireEvent.pointerLeave(toast)
+      wait(90)
+      expect(screen.getByText('held')).toBeInTheDocument()
+      wait(20)
+      expect(screen.queryByText('held')).not.toBeInTheDocument()
+    })
+
+    it('does not close while one of its controls has the focus', () => {
+      fire()
+      const close = screen.getByRole('button', { name: 'Dismiss notification' })
+      act(() => close.focus())
+      wait(500)
+      expect(screen.getByText('held')).toBeInTheDocument()
+
+      act(() => close.blur())
+      wait(110)
+      expect(screen.queryByText('held')).not.toBeInTheDocument()
+    })
+
+    it('waits for both the pointer and the focus to leave', () => {
+      const toast = fire()
+      const close = screen.getByRole('button', { name: 'Dismiss notification' })
+      fireEvent.pointerEnter(toast)
+      act(() => close.focus())
+      fireEvent.pointerLeave(toast)
+      wait(500)
+      expect(screen.getByText('held')).toBeInTheDocument()
+    })
+
+    it('leaves a toast with no duration open', () => {
+      const toast = fire(0)
+      fireEvent.pointerEnter(toast)
+      fireEvent.pointerLeave(toast)
+      wait(10_000)
+      expect(screen.getByText('held')).toBeInTheDocument()
+    })
+  })
+
+  it('names the region and the close button in the user language', async () => {
+    i18n.addResourceBundle('es', 'translation', es)
+    await act(() => i18n.changeLanguage('es'))
+    try {
+      render(<ToastTrigger message="hola" />, { wrapper: Wrapper })
+      fireEvent.click(screen.getByRole('button', { name: 'fire' }))
+      expect(screen.getByRole('region', { name: 'Notificaciones' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Cerrar notificación' })).toBeInTheDocument()
+    } finally {
+      await act(() => i18n.changeLanguage('en'))
+    }
   })
 })
