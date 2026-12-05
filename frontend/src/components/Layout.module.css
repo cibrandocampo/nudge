@@ -155,9 +155,16 @@
 }
 
 /* The label is always in the DOM (the tab's accessible name) and only shown
- * on the current tab. In rem, so it grows with «Text size». */
+ * on the current tab. In rem, so it grows with «Text size».
+ * Its real width is animated (0 ↔ auto), so the label that folds shrinks as
+ * fast as the other unfolds and the tabs in between stay put. A `max-width`
+ * transition let the unfolding label reach its width at once while the other
+ * kept its own until the end, and the other icons were squeezed and sprang
+ * back. Without `interpolate-size` the labels swap at once. */
 .navLabel {
-  max-width: 0;
+  interpolate-size: allow-keywords;
+  width: 0;
+  max-width: 12rem;
   overflow: hidden;
   opacity: 0;
   font-size: var(--fs-sm);
@@ -165,12 +172,12 @@
   line-height: 1.2;
   white-space: nowrap;
   transition:
-    max-width 200ms ease,
+    width 200ms ease,
     opacity 150ms ease;
 }
 
 .tab[data-current] .navLabel {
-  max-width: 12rem;
+  width: auto;
   opacity: 1;
 }
 
