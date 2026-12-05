@@ -214,7 +214,11 @@ that is small on purpose takes `buttons.hit` (an invisible 44 × 44 `::after`). 
   in «Edit» mode (`useEditMode` + `EditToggle`); rare actions live in the «More» menu
   (`OverflowMenu`); forms open in `ModalFrame`.
 - **Motion**: only in answer to an action (opening, swiping, confirming); `prefers-reduced-motion`
-  respected everywhere.
+  respected everywhere. Every CSS `animation` needs a twin with `animation: none` in a
+  `@media (prefers-reduced-motion: reduce)` block of the same file (the spinner excepted);
+  `src/test/reducedMotion.test.js` fails otherwise (#168).
+- **Headings**: one h1 per page and per state that replaces it (error, not found, offline
+  placeholder, login while loading); section titles are h2, never `<p>` (#169).
 - **Reflow**: every screen fits 320 px with Extra large text, with nothing truncated (check a
   contact sheet, not only `scrollWidth`).
 
