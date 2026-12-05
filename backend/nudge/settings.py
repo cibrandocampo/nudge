@@ -197,6 +197,8 @@ REST_FRAMEWORK = {
     "DEFAULT_THROTTLE_CLASSES": (),
     "DEFAULT_THROTTLE_RATES": {
         "auth": "9999/minute" if DEBUG else "5/minute",
+        # Per-IP rate on /api/auth/refresh/: one per page load and tab.
+        "refresh": "9999/minute" if DEBUG else "30/minute",
         # Per-IP rate on /api/auth/login/start/ — every hit can trigger
         # an outbound email, hence the per-hour cap.
         "login_start": "9999/hour" if DEBUG else "10/hour",

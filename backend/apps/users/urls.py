@@ -1,7 +1,5 @@
 from django.urls import path
-from rest_framework_simplejwt.views import TokenRefreshView
 
-from .throttles import AuthRateThrottle
 from .views import (
     LockedTokenObtainPairView,
     admin_access,
@@ -13,11 +11,12 @@ from .views import (
     login_verify,
     logout,
     me,
+    refresh_session,
 )
 
 urlpatterns = [
     path("token/", LockedTokenObtainPairView.as_view(), name="token-obtain"),
-    path("refresh/", TokenRefreshView.as_view(throttle_classes=[AuthRateThrottle]), name="token-refresh"),
+    path("refresh/", refresh_session, name="token-refresh"),
     path("config/", auth_config, name="auth-config"),
     path("login/start/", login_start, name="login-start"),
     path("login/verify/", login_verify, name="login-verify"),
