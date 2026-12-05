@@ -260,7 +260,8 @@ describe('LoginPage — wizard (T196)', () => {
 
   it('Shows "Sign in" when self-signup is disabled', () => {
     renderWithProviders(<LoginPage />, { auth: { allowSelfSignup: false } })
-    expect(screen.getByRole('heading', { name: 'Sign in' })).toBeInTheDocument()
+    // The first screen has its h1 (#169).
+    expect(screen.getByRole('heading', { level: 1, name: 'Sign in' })).toBeInTheDocument()
     expect(screen.queryByText('Sign in or create an account')).not.toBeInTheDocument()
   })
 

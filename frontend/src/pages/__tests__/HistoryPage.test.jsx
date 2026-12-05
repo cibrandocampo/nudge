@@ -109,6 +109,8 @@ describe('HistoryPage', () => {
     const { container } = renderWithProviders(<HistoryPage />)
     await waitFor(() => expect(getEntryNames(container)).toContain('Take vitamins'))
     expect(getEntryNames(container)).toContain('Water filter')
+    // Each day is a heading under the page's h1 (#169).
+    expect(screen.getAllByRole('heading', { level: 2 }).length).toBeGreaterThan(0)
   })
 
   it('renders routine filter dropdown when routines type is selected', async () => {

@@ -180,8 +180,8 @@ export default function LoginPage() {
 
         {step === 'email' && (
           <form ref={formRef} onSubmit={handleEmailSubmit} className={s.form}>
-            {allowSelfSignup === true && <h2 className={s.stepTitle}>{t('login.signInOrRegister')}</h2>}
-            {allowSelfSignup === false && <h2 className={s.stepTitle}>{t('login.signIn')}</h2>}
+            {allowSelfSignup === true && <h1 className={s.stepTitle}>{t('login.signInOrRegister')}</h1>}
+            {allowSelfSignup === false && <h1 className={s.stepTitle}>{t('login.signIn')}</h1>}
             <input
               className={forms.input}
               type="email"
@@ -205,7 +205,7 @@ export default function LoginPage() {
 
         {step === 'otp' && (
           <form ref={formRef} onSubmit={handleOtpSubmit} className={s.form}>
-            <h2 className={s.stepTitle}>{t('login.checkEmail')}</h2>
+            <h1 className={s.stepTitle}>{t('login.checkEmail')}</h1>
             <p className={forms.helpText}>{t('login.checkEmailHint', { email })}</p>
             <div className={s.otpWrap}>
               <input
@@ -257,7 +257,7 @@ export default function LoginPage() {
 
         {step === 'password' && (
           <form ref={formRef} onSubmit={handlePasswordSubmit} className={s.form}>
-            <h2 className={s.stepTitle}>{t('login.welcomeBack')}</h2>
+            <h1 className={s.stepTitle}>{t('login.welcomeBack')}</h1>
             <PasswordInput
               placeholder={t('login.password')}
               value={password}
@@ -282,7 +282,7 @@ export default function LoginPage() {
 
         {step === 'name' && (
           <form ref={formRef} onSubmit={handleNameSubmit} className={s.form}>
-            <h2 className={s.stepTitle}>{t('login.completeProfile')}</h2>
+            <h1 className={s.stepTitle}>{t('login.completeProfile')}</h1>
             <p className={forms.helpText}>{t('login.completeProfileHint')}</p>
             <input
               className={forms.input}

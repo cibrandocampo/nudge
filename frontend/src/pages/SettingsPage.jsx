@@ -770,7 +770,7 @@ function PushStatus({ permission, subscribed, loading, onToggle, disabled = fals
 // `action` puts a control on the title's row, on the right (the contacts'
 // «Edit», T153).
 function Section({ id, title, action, children, flash = false }) {
-  const heading = title && <p className={layout.sectionTitle}>{title}</p>
+  const heading = title && <h2 className={layout.sectionTitle}>{title}</h2>
   return (
     <div id={id} className={cx(s.section, flash && s.flash)}>
       {action ? (

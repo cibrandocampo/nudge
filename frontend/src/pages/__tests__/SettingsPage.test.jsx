@@ -26,7 +26,9 @@ async function removeContact(user, name) {
 describe('SettingsPage', () => {
   it('renders page title', async () => {
     renderWithProviders(<SettingsPage />)
-    expect(await screen.findByText('Settings')).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Settings' })).toBeInTheDocument()
+    // Section titles are headings (#169).
+    expect(screen.getByRole('heading', { level: 2, name: 'Profile' })).toBeInTheDocument()
   })
 
   it('names the daily heads-up time input after its section', async () => {

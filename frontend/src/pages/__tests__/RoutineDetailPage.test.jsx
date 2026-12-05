@@ -227,7 +227,7 @@ describe('RoutineDetailPage', () => {
 
   it('renders recent history entries', async () => {
     const { user } = renderDetail()
-    await waitFor(() => expect(screen.getByText('Recent history')).toBeInTheDocument())
+    expect(await screen.findByRole('heading', { level: 2, name: 'Recent history' })).toBeInTheDocument()
     expect(await menuItem(user, 'View history')).toHaveAttribute('href', '/history?type=routines&routine=1')
   })
 
