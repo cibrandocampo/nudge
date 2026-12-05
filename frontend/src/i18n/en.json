@@ -2,6 +2,7 @@
   "nav.home": "Routines",
   "nav.history": "History",
   "nav.inventory": "Inventory",
+  "nav.label": "Main",
   "nav.settings": "Settings",
   "login.tagline": "A gentle reminder for recurring things.",
   "login.signIn": "Sign in",

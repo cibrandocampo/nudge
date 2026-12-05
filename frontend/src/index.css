@@ -67,10 +67,10 @@
   --c-shared-light: #6f79b8;
 
   /* Shape */
-  /* Bottom bar height without the safe area (T151): 6 px + 26 px icon + 2 px +
-     the 12 px label at line-height 1.2 (0.9rem, grows with «Text size») + 6 px.
+  /* Bottom bar height without the safe area (T229): the 2.75rem pill plus
+     0.375rem above and below, all in rem so it grows with «Text size».
      Everything that must clear the bar reads it; never a literal height. */
-  --nav-h: calc(40px + 0.9rem);
+  --nav-h: 3.5rem;
   /* The sticky header's height (T155): what sticks under it (the notice slot,
      the inventory bar, its section headers) and anchors scrolled into view
      read it. */
@@ -280,12 +280,12 @@ input[type='number'] {
   vertical-align: middle;
 }
 /* Details of the solid nav icons: «cut» out of the icon in the colour of the
-   block behind it. Inherited into the sprite's <use> instances. */
+   pill behind it. Inherited into the sprite's <use> instances. */
 .icon-cut {
-  stroke: var(--c-nav-active);
+  stroke: var(--c-primary);
 }
 .icon-cut-solid {
-  fill: var(--c-nav-active);
+  fill: var(--c-primary);
 }
 .icon-sm {
   width: 14px;
