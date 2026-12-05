@@ -221,6 +221,18 @@ nudge-specific points:
 - `VITE_API_BASE_URL` deprecated in favour of `/api`;
 - logout reads and expires the cookie.
 
+**4b implemented** (T081–T083, `fix/refresh-token-cookie`, 2026-12-05). Deviations and additions:
+- **Reuse window instead of the template's 409** (user's decision): a page load cut off mid-refresh
+  left the browser with an already rotated cookie, and the 409 "retry" could not help. A token rotated
+  in the last 10 s is accepted once more, within its own session: every token of a login carries a
+  `sid` claim; logout revokes the whole session (`RevokedRefreshSession`); one reuse per token.
+- The rotation runs in one transaction; the cookie's `Secure` follows `SESSION_COOKIE_SECURE`; the
+  refresh has its own throttle (30/min).
+- Frontend: a sign-out sticks (a `nudge_signed_out` mark until the server revokes; other tabs end
+  their session through the storage event; revocation under the cross-tab lock); a session epoch
+  discards a refresh that lands after a sign-out; the boot loads `me` before activating, offline too.
+- Phone pass on the S23 for the session and the new bar: `PHONE_QA_PENDING.md`.
+
 **4c — Real-phone pass**: everything in `PHONE_QA_PENDING.md` (T150 to T219, phase 3 included), plus
 the new nav and the session migration of an installed PWA. Run with the phone connected. Each
 failure becomes a GitHub issue; the user decides which ones block the release.

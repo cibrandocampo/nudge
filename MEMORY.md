@@ -81,6 +81,12 @@ them.
 
 ### Frontend
 
+- **Session since v2.10 (T081–T083)**: the access token lives only in the client's memory; the
+  refresh token is the httpOnly `nudge_refresh` cookie. E2E specs get a token with `apiToken(page)` /
+  `await window.e2eToken()` (`helpers/session.js`), never from storage. Every refresh token of a
+  login carries a `sid`; logout revokes the session (`RevokedRefreshSession`) and a token rotated in
+  the last 10 s is accepted once more in its own session (the reuse window). A sign-out sticks
+  through the `nudge_signed_out` mark until the server confirms.
 - **React Query `staleTime` is 30 s**: `setQueryData` alone leaves a hand-patched entry as all the
   UI sees; invalidate as well (`['stock']` prefix-matches `['stock', id]`).
 - **A hard reload restores the persisted cache as fresh**: within the persister's 1 s throttle,
@@ -306,11 +312,11 @@ them.
   (T229 lost and recovered them this way).
 
 ## Current context
-- **Master plan `docs/plans/template-alignment-and-release.md`** (2026-11-28): phase 1 (Claude setup,
-  T222–T228) merged in #155; phase 2 (expanding-label bottom nav, T229–T230)
-  merged in #162; phase 3 (frontend analysis, T231–T233) on `docs/frontend-template-alignment`: the
-  inventory is `docs/design/template-differences.md`, its problems are issues #163–#173. Next is phase 4,
-  the pre-release work (two security fixes, the real-phone pass, release v2.10.0).
+- **Master plan `docs/plans/template-alignment-and-release.md`** (2026-11-28): phases 1–3 merged
+  (#155, #162, #174; the differences inventory is `docs/design/template-differences.md`, issues
+  #163–#173, the 6 bugs fixed in #177). Phase 4a (idempotency reserve-first) in #178; phase 4b
+  (refresh token in an httpOnly cookie, T081–T083) on `fix/refresh-token-cookie`. Next: the
+  real-phone pass of everything merged, then release v2.10.0.
 - **UX roadmap** (`docs/plans/ux-audit-roadmap.md`): phases 1–3 done (T144–T158, T207–T214); phase 4
   next. The audit report is `docs/plans/frontend-ux-audit-report.md`; its captures and tools
   (`docs/plans/frontend-ux-audit/`, local only) include `tools/palette.mjs`, which re-checks a palette
