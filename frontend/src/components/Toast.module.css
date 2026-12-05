@@ -127,3 +127,9 @@
     width: auto;
   }
 }
+
+@media (prefers-reduced-motion: reduce) {
+  .toast {
+    animation: none;
+  }
+}

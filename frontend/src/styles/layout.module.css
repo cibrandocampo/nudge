@@ -78,6 +78,13 @@
   animation: sheetSlide 0.25s ease-out;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .overlaySheet,
+  .modalSheet {
+    animation: none;
+  }
+}
+
 @keyframes sheetSlide {
   from {
     transform: translateY(100%);
