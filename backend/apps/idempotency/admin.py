@@ -5,8 +5,8 @@ from .models import IdempotencyRecord
 
 @admin.register(IdempotencyRecord)
 class IdempotencyRecordAdmin(admin.ModelAdmin):
-    list_display = ("key", "user", "endpoint", "method", "response_status", "created_at")
-    list_filter = ("method", "response_status")
+    list_display = ("key", "user", "endpoint", "method", "status", "response_status", "created_at")
+    list_filter = ("method", "status", "response_status")
     search_fields = ("key", "user__username", "endpoint")
     readonly_fields = (
         "key",
@@ -14,6 +14,7 @@ class IdempotencyRecordAdmin(admin.ModelAdmin):
         "endpoint",
         "method",
         "body_hash",
+        "status",
         "response_status",
         "response_body",
         "created_at",
