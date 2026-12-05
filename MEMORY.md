@@ -298,12 +298,19 @@ them.
 - **`frontend-patterns` and `docs/tasks/evidence/T150/`, `T158/`** hold the probes for tap zones
   (`hit.js`, `hitprobe.spec.js`) and the 320 px Extra large sweep (`run.sh`, which reseeds); on touch
   emulation compare widths against `documentElement.clientWidth`, not `innerWidth`.
+- **The 320 px sweep (`T158/run.sh`) deletes its own probe files and skips `<nav>`**: run it from a
+  copy in the new task's evidence folder (`E=` pointing there), and judge the bottom bar on the
+  contact sheets or with `e2e/tests/bottomnav-visual.spec.js`, not by its "0 issues" (T230).
+- **`docs/tasks/` was tracked until #157**: checking out an older branch and then `main` deletes the
+  local task files. Restore them with `git archive f9b6dc4 docs/tasks | tar -x --skip-old-files`
+  (T229 lost and recovered them this way).
 
 ## Current context
 - **Master plan `docs/plans/template-alignment-and-release.md`** (2026-11-28): phase 1 (Claude setup,
-  T222–T228) merged in #155; next is phase 2, the expanding-label bottom nav (tasks from T229), then a
-  frontend analysis against the template's rules (`docs/design/template-differences.md`) and the
-  pre-release work (two security fixes, the real-phone pass, release v2.10.0).
+  T222–T228) merged in #155; phase 2 (expanding-label bottom nav, T229–T230) on
+  `feat/expanding-label-nav`, PR opened 2026-12-05. Next is phase 3, a frontend analysis against the
+  template's rules (`docs/design/template-differences.md`), then the pre-release work (two security
+  fixes, the real-phone pass, release v2.10.0).
 - **UX roadmap** (`docs/plans/ux-audit-roadmap.md`): phases 1–3 done (T144–T158, T207–T214); phase 4
   next. The audit report is `docs/plans/frontend-ux-audit-report.md`; its captures and tools
   (`docs/plans/frontend-ux-audit/`, local only) include `tools/palette.mjs`, which re-checks a palette
