@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect } from 'react'
+import { useEffect, useLayoutEffect, useRef } from 'react'
 import { Link, Outlet, matchPath, useLocation } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import cx from '../utils/cx'
@@ -21,6 +21,42 @@ import s from './Layout.module.css'
 // missed a route, the other catches it.
 const LOCKED_OFFLINE_ROUTES = new Set(['/history', '/settings'])
 
+// Same duration and easing as the tabs' own transitions (Layout.module.css).
+const SLIDE = { duration: 200, easing: 'ease', pseudoElement: '::before' }
+
+// A tab by its position: a locked tab is a <button> among the links, so
+// `querySelectorAll('a')` would shift the index.
+const tabAt = (list, index) => list.children[index]?.firstElementChild
+
+function boxIn(list, element) {
+  const outer = list.getBoundingClientRect()
+  const inner = element.getBoundingClientRect()
+  return { left: `${inner.left - outer.left}px`, width: `${inner.width}px`, right: 'auto' }
+}
+
+// Slides the pill from the previous tab to the current one. The tabs move
+// while their labels fold and unfold, so the pill's end is measured with their
+// transitions jumped to the end (then put back): both then run the same
+// 200 ms ease and stay together. From the template's BottomNav.
+function useSlidingPill(listRef, current) {
+  const previous = useRef(current)
+
+  useLayoutEffect(() => {
+    const from = previous.current
+    previous.current = current
+    const list = listRef.current
+    if (!list || from === current || from < 0 || current < 0) return
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+
+    const start = boxIn(list, tabAt(list, from))
+    const transitions = list.getAnimations({ subtree: true })
+    transitions.forEach((a) => (a.currentTime = a.effect.getComputedTiming().endTime))
+    const end = boxIn(list, tabAt(list, current))
+    transitions.forEach((a) => (a.currentTime = 0))
+    list.animate([start, end], SLIDE)
+  }, [listRef, current])
+}
+
 export default function Layout() {
   const { t } = useTranslation()
   const { data: routines = [] } = useRoutines()
@@ -29,6 +65,7 @@ export default function Layout() {
   const { showToast } = useToast()
   const { pathname } = useLocation()
   const keyboardOpen = useKeyboardOpen()
+  const listRef = useRef(null)
 
   // On the root element, because `--nav-h` also places the toasts and the
   // page's scroll padding: with the bar hidden, none of them keeps its room.
@@ -59,16 +96,17 @@ export default function Layout() {
     { to: '/settings', icon: 'nav-settings', label: t('nav.settings'), match: ['/settings/*'] },
   ]
 
-  // The block is one element that slides between tabs. A locked tab cannot be
-  // the current one, so it never sits under a disabled control.
+  // The pill sits on the current tab. A locked tab cannot be the current one,
+  // so the pill never sits under a disabled control.
   const activeTab = NAV.findIndex(
     ({ to, match }) => match.some((path) => matchPath(path, pathname)) && (reachable || !LOCKED_OFFLINE_ROUTES.has(to)),
   )
+  useSlidingPill(listRef, activeTab)
 
-  // The dots hang off `iconWrap`, not `linkInner`: the label can be wider
-  // than the icon, and the dot belongs on the icon's corner at either size.
+  // The dot hangs off `iconWrap`: it belongs on the icon's corner, on the
+  // icon-only tab and on the pill alike.
   const renderInner = (icon, label, to) => (
-    <span className={s.linkInner}>
+    <>
       <span className={s.iconWrap}>
         <Icon name={icon} size="lg" className={s.iconLine} />
         <Icon name={`${icon}-fill`} size="lg" className={s.iconFill} />
@@ -76,8 +114,9 @@ export default function Layout() {
           <span className={cx(cards.dot, cards.dotBrand, s.badge)} aria-hidden="true" />
         )}
       </span>
+      {/* Always in the DOM (the tab's name); shown only on the current tab. */}
       <span className={s.navLabel}>{label}</span>
-    </span>
+    </>
   )
 
   return (
@@ -89,42 +128,39 @@ export default function Layout() {
       <main className={s.main}>
         <Outlet />
       </main>
-      <nav className={s.nav}>
-        <span
-          className={cx(s.indicator, activeTab < 0 && s.indicatorHidden)}
-          style={{ '--tab': Math.max(activeTab, 0) }}
-          aria-hidden="true"
-          data-testid="nav-indicator"
-        />
-        {NAV.map(({ to, icon, label }, index) => {
-          const isLocked = !reachable && LOCKED_OFFLINE_ROUTES.has(to)
-          if (isLocked) {
+      <nav className={s.nav} aria-label={t('nav.label')}>
+        <ul className={s.list} ref={listRef}>
+          {NAV.map(({ to, icon, label }, index) => {
+            const isLocked = !reachable && LOCKED_OFFLINE_ROUTES.has(to)
+            const isCurrent = index === activeTab
             return (
-              <button
-                key={to}
-                type="button"
-                aria-label={label}
-                aria-disabled="true"
-                title={t('offline.requiresConnection')}
-                className={cx(s.link, buttons.disabledText)}
-                onClick={() => showToast({ type: 'error', message: t('offline.pageUnavailable') })}
-              >
-                {renderInner(icon, label, to)}
-              </button>
+              <li key={to}>
+                {isLocked ? (
+                  <button
+                    type="button"
+                    aria-label={label}
+                    aria-disabled="true"
+                    title={t('offline.requiresConnection')}
+                    className={cx(s.tab, buttons.disabledText)}
+                    onClick={() => showToast({ type: 'error', message: t('offline.pageUnavailable') })}
+                  >
+                    {renderInner(icon, label, to)}
+                  </button>
+                ) : (
+                  <Link
+                    to={to}
+                    aria-label={label}
+                    aria-current={isCurrent ? 'page' : undefined}
+                    data-current={isCurrent || undefined}
+                    className={s.tab}
+                  >
+                    {renderInner(icon, label, to)}
+                  </Link>
+                )}
+              </li>
             )
-          }
-          return (
-            <Link
-              key={to}
-              to={to}
-              aria-label={label}
-              aria-current={index === activeTab ? 'page' : undefined}
-              className={cx(s.link, index === activeTab && s.linkActive)}
-            >
-              {renderInner(icon, label, to)}
-            </Link>
-          )
-        })}
+          })}
+        </ul>
       </nav>
     </div>
   )

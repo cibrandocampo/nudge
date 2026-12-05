@@ -93,16 +93,19 @@ describe('Layout', () => {
     expect(screen.getByText('Settings')).toBeInTheDocument()
   })
 
-  it('Routines link has active class at /', () => {
-    renderWithProviders(<Layout />, { initialEntries: ['/'] })
-    const homeLink = screen.getByText('Routines').closest('a')
-    expect(homeLink.className).toContain('linkActive')
+  it.each([
+    ['/', 'Routines'],
+    ['/settings', 'Settings'],
+  ])('at %s, %s is the current tab', (path, name) => {
+    renderWithProviders(<Layout />, { initialEntries: [path] })
+    const link = screen.getByRole('link', { name })
+    expect(link).toHaveAttribute('aria-current', 'page')
+    expect(link).toHaveAttribute('data-current')
   })
 
-  it('Settings link has active class at /settings', () => {
-    renderWithProviders(<Layout />, { initialEntries: ['/settings'] })
-    const settingsLink = screen.getByText('Settings').closest('a')
-    expect(settingsLink.className).toContain('linkActive')
+  it('names the navigation', () => {
+    renderWithProviders(<Layout />)
+    expect(screen.getByRole('navigation', { name: 'Main' })).toBeInTheDocument()
   })
 
   it('renders Header component', () => {
@@ -210,25 +213,87 @@ describe('Layout', () => {
     expect(screen.getByRole('link', { name: 'Routines' })).not.toHaveAttribute('aria-current')
   })
 
-  it('the sliding block follows the current tab', async () => {
-    const { user } = renderWithProviders(<Layout />, { initialEntries: ['/'] })
-    const pill = screen.getByTestId('nav-indicator')
-    expect(pill.style.getPropertyValue('--tab')).toBe('0')
+  describe('the sliding pill', () => {
+    let animate
+    beforeEach(() => {
+      animate = vi.spyOn(Element.prototype, 'animate')
+    })
+    afterEach(() => animate.mockRestore())
 
-    await user.click(screen.getByRole('link', { name: 'History' }))
+    it('does not slide on the first render', async () => {
+      const { queryClient } = renderWithProviders(<Layout />, { initialEntries: ['/'] })
+      await routinesLoaded(queryClient)
+      expect(animate).not.toHaveBeenCalled()
+    })
 
-    expect(pill.style.getPropertyValue('--tab')).toBe('2')
+    it("slides the list's pill to the new tab", async () => {
+      const { user } = renderWithProviders(<Layout />, { initialEntries: ['/'] })
+
+      await user.click(screen.getByRole('link', { name: 'History' }))
+
+      expect(animate).toHaveBeenCalledTimes(1)
+      expect(animate.mock.contexts[0]).toBe(screen.getByRole('navigation', { name: 'Main' }).querySelector('ul'))
+      expect(animate.mock.calls[0][1]).toEqual({ duration: 200, easing: 'ease', pseudoElement: '::before' })
+    })
+
+    it('measures the end with the running transitions at their end, then puts them back', async () => {
+      const seen = []
+      const transition = {
+        currentTime: 0,
+        effect: { getComputedTiming: () => ({ endTime: 200 }) },
+      }
+      const getAnimations = vi.spyOn(Element.prototype, 'getAnimations').mockReturnValue([transition])
+      const rect = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function () {
+        seen.push(transition.currentTime)
+        return { left: 0, width: 0 }
+      })
+      try {
+        const { user } = renderWithProviders(<Layout />, { initialEntries: ['/'] })
+
+        await user.click(screen.getByRole('link', { name: 'Inventory' }))
+
+        expect(getAnimations).toHaveBeenCalledWith({ subtree: true })
+        // start: list + tab at 0; end: list + tab at 200
+        expect(seen.slice(-4)).toEqual([0, 0, 200, 200])
+        expect(transition.currentTime).toBe(0)
+      } finally {
+        getAnimations.mockRestore()
+        rect.mockRestore()
+      }
+    })
+
+    it('does not slide when reduced motion is preferred', async () => {
+      // Swapped, not spied: restoring a spy would wipe setup.js's matchMedia mock.
+      const original = window.matchMedia
+      window.matchMedia = (query) => ({
+        matches: query.includes('reduce'),
+        media: query,
+        addEventListener() {},
+        removeEventListener() {},
+        addListener() {},
+        removeListener() {},
+      })
+      try {
+        const { user } = renderWithProviders(<Layout />, { initialEntries: ['/'] })
+
+        await user.click(screen.getByRole('link', { name: 'Inventory' }))
+
+        expect(screen.getByRole('link', { name: 'Inventory' })).toHaveAttribute('aria-current', 'page')
+        expect(animate).not.toHaveBeenCalled()
+      } finally {
+        window.matchMedia = original
+      }
+    })
   })
 
   it.each([
-    ['/routines/7', 'Routines', '0'],
-    ['/routines/7/edit', 'Routines', '0'],
-    ['/inventory/3', 'Inventory', '1'],
-  ])('%s keeps %s as the current tab', async (path, name, tab) => {
+    ['/routines/7', 'Routines'],
+    ['/routines/7/edit', 'Routines'],
+    ['/inventory/3', 'Inventory'],
+  ])('%s keeps %s as the current tab', async (path, name) => {
     const { queryClient } = renderWithProviders(<Layout />, { initialEntries: [path] })
     await routinesLoaded(queryClient)
     expect(screen.getByRole('link', { name })).toHaveAttribute('aria-current', 'page')
-    expect(screen.getByTestId('nav-indicator').style.getPropertyValue('--tab')).toBe(tab)
   })
 
   it('every tab carries its own label as text, not only the active one (T151)', async () => {
@@ -295,6 +360,18 @@ describe('Layout — bottom nav offline lock', () => {
     const history = screen.getByRole('button', { name: 'History' })
     fireEvent.click(history)
     await waitFor(() => expect(screen.getByText(/not available offline/i)).toBeInTheDocument())
+  })
+
+  it('still slides the pill between the tabs that stay navigable', async () => {
+    reachableRef.current = false
+    const animate = vi.spyOn(Element.prototype, 'animate')
+    const { user } = renderWithProviders(<Layout />, { initialEntries: ['/'] })
+
+    await user.click(screen.getByRole('link', { name: 'Inventory' }))
+
+    expect(screen.getByRole('link', { name: 'Inventory' })).toHaveAttribute('aria-current', 'page')
+    expect(animate).toHaveBeenCalledTimes(1)
+    animate.mockRestore()
   })
 })
 

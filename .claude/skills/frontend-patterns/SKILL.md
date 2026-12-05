@@ -174,7 +174,7 @@ T150 (buttons and hit areas) and T153 («Edit» mode).
 | `--c-primary` | `#454961` | `#b9bde0` | Fills and control edges only (buttons, checked controls, the global focus outline), never text |
 | `--c-on-primary` | `#ffffff` | `#1d2029` | Text and icons on a primary fill |
 | `--c-text-accent` | `#454961` | `#e6e7ef` | Accent text (links, selected labels) |
-| `--c-brand` / `--c-brand-text` | `#fcd34d` / `#78350f` | same | The brand: logo, pending dot, and the nav's current icon and label (exception, below) |
+| `--c-brand` / `--c-brand-text` | `#fcd34d` / `#78350f` | same | The brand: logo and the pending dot (exception, below) |
 | `--c-danger` / `--c-on-danger` | `#9f1239` / `#ffffff` | `#f87171` / `#14161d` | Errors, destructive actions |
 | `--c-success` / `--c-on-success` | `#0f766e` / `#ffffff` | `#2dd4bf` / `#14161d` | Confirmations, done states |
 | `--c-warning`, `--c-warning-text` | `#fcd34d`, `#a16207` | `#fcd34d` (text) | Expiry and low-stock warnings |
@@ -185,7 +185,7 @@ T150 (buttons and hit areas) and T153 («Edit» mode).
 | `--c-outline` | `#8a8ea1` | `#6f7590` | Control borders (3:1 against the page) |
 | `--c-ring` | `#7d8197` | `#8e93a6` | Focus shadow on inputs (`--shadow-focus` in `forms.module.css` and the login page; the search bar) |
 | `--c-pressed` | primary mixed 82 % with black | primary mixed 78 % with white | Pressed state (never opacity) |
-| `--c-nav-active` | `#454961` | `#2a2e42` | The bottom nav's current-tab block (its own token: in dark it is not the lavender primary) |
+| `--c-nav-active` | `#454961` | `#2a2e42` | Dark navy fills that must stay dark in dark mode: notices, the stock row's swipe, pending actions. Not the bottom nav, whose pill is `--c-primary` |
 
 Dark values live in **two identical blocks** (the system-dark media query and
 `[data-theme='dark']`); a new light token needs its dark value in both, or
@@ -224,15 +224,25 @@ Decided with the user on 2026-11-28: these depart from the template's system and
 redesign. Inventory, locations and impact land in `docs/design/template-differences.md` (phase 3 of
 `docs/plans/template-alignment-and-release.md`).
 
-- **Amber beyond the brand mark**: `--c-brand` on the pending dot (`cards.dotBrand`) and on the
-  bottom nav's current icon and label.
+- **Amber beyond the brand mark**: `--c-brand` on the pending dot (`cards.dotBrand`), including the
+  bottom nav's Routines icon when another tab is current.
 - **Card shadows**: `--shadow-card` (and the `--shadow-*` scale) on surfaces; the template separates
   surfaces with borders and keeps shadows for floating layers.
 - **Radius scale**: `--radius-sm` 4 px to `--radius-xxl` 12 px; the template uses 6 px for controls
   and 8 px for surfaces.
-- **Spring motion**: the bottom nav's icons spring on press and when they fill (`--nav-spring`,
-  `cubic-bezier(0.34, 1.25, 0.64, 1)`, 240 ms; `Layout.module.css`); the current-tab block itself slides
-  in 240 ms on `cubic-bezier(0.2, 0.8, 0.2, 1)` without overshoot. The template uses a 200 ms ease.
+
+### Bottom nav
+
+`Layout.jsx` (T229, the template's `BottomNav` mechanics): `nav[aria-label] > ul > li > (a | button)`.
+The current tab (`data-current`, `aria-current="page"`) is a pill with icon and label; the others show
+only their icon, and their label stays in the DOM as the accessible name. One pill for the bar: the
+list's `::before`, anchored to the current tab (`anchor-name: --current-tab`), slid by
+`useSlidingPill` with the Web Animations API (`pseudoElement: '::before'`, 200 ms `ease`, the same as
+the labels). Without anchor support the current tab paints its own pill. Colours: pill `--c-primary`,
+icon and label on it `--c-on-primary`, inactive icons `--c-text-2`; the filled icons' cut-outs
+(`.icon-cut`) follow the pill. Reduced motion: no slide, no transitions. Forced colours: a `CanvasText`
+border on the current tab. Sizes in rem: four tabs fit at 320 px with Extra large text, checked in
+`e2e/tests/bottomnav-visual.spec.js`.
 
 ### New screens and visual changes
 

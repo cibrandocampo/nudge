@@ -14,22 +14,18 @@
   padding-bottom: calc(var(--nav-h) + env(safe-area-inset-bottom, 0px) + 2rem);
 }
 
-/* Bottom bar V2 (T151, UX-012): four labelled tabs on an opaque background.
- * Every tab keeps its icon and label in the same place; the current one turns
- * solid brand yellow on a navy block that fills its quarter and slides between
- * tabs. The bar's height is `--nav-h` (index.css) plus the safe area; everything
- * that has to clear the bar reads that variable. */
+/* Bottom bar, "expanding label" (T229, from the template's BottomNav): the
+ * current tab is a pill with its icon and label, the others show their icon
+ * only. One pill for the bar slides between tabs. The bar's height is `--nav-h`
+ * (index.css) plus the safe area; everything that has to clear the bar reads
+ * that variable. */
 .nav {
-  --nav-motion: 240ms;
-  --nav-spring: cubic-bezier(0.34, 1.25, 0.64, 1);
   /* What the bar adds under its tabs: the system's gesture/button area. */
   --nav-bottom: env(safe-area-inset-bottom, 0px);
   position: fixed;
   bottom: 0;
   left: 0;
   right: 0;
-  display: flex;
-  justify-content: space-around;
   z-index: 100;
   padding-bottom: var(--nav-bottom);
   border-top: 1px solid var(--c-border);
@@ -37,73 +33,86 @@
   background: var(--c-surface);
 }
 
-.link {
-  flex: 1;
+.list {
+  position: relative;
   display: flex;
+  justify-content: space-around;
+  align-items: center;
+  max-width: 480px;
+  height: var(--nav-h);
+  margin: 0 auto;
+  padding: 0 0.5rem;
+  list-style: none;
+}
+
+.tab {
+  /* Positioned so it paints above the sliding pill. */
+  position: relative;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: var(--nav-h);
-  padding: 0;
-  text-decoration: none;
-  position: relative;
-  color: var(--c-text-accent);
-  transition: color var(--transition);
-  background: transparent;
+  gap: 0.375rem;
+  /* 44 px touch target at Normal; grows with «Text size». */
+  min-width: 44px;
+  min-height: 2.75rem;
+  padding: 0 9px;
   border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--c-text-2);
   font: inherit;
+  text-decoration: none;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
-}
-
-.linkActive {
-  color: var(--c-brand);
-}
-
-/* One block for the whole bar: a quarter wide, exactly the height of the tabs
- * (it stops at the system's gesture area, so the content has the same space
- * above and below), moved by `--tab`. The visible tile is inset 2 px, so its
- * rounded corners never meet the bar's edges. No overshoot: a block that
- * bounces would run into the edge of the screen. */
-.indicator {
-  position: absolute;
-  top: 0;
-  height: var(--nav-h);
-  left: 0;
-  width: 25%;
-  box-sizing: border-box;
-  /* The 2 px inset is a clear border, not a pseudo-element: the fill stays on
-     the element itself, where contrast checkers can see it behind the label. */
-  border: 2px solid transparent;
-  border-radius: calc(var(--radius-lg) + 2px);
-  background: var(--c-nav-active);
-  background-clip: padding-box;
-  transform: translateX(calc(var(--tab) * 100%));
   transition:
-    transform 240ms cubic-bezier(0.2, 0.8, 0.2, 1),
-    opacity 150ms ease;
+    background-color 200ms ease,
+    color 200ms ease,
+    padding 200ms ease;
 }
 
-.indicatorHidden {
-  opacity: 0;
+@media (hover: hover) {
+  .tab:not([data-current], [aria-disabled='true']):hover {
+    color: var(--c-text);
+  }
 }
 
-.linkInner {
-  display: inline-flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
+.tab[data-current] {
+  anchor-name: --current-tab;
+  padding: 0 0.875rem;
+  color: var(--c-on-primary);
 }
 
-/* The icon box: 26 px, with the pill behind it and the dots on its corner
- * (the label can be wider than the icon; the dot belongs to the icon). */
+/* The pill is one element tethered to the current tab. When the tab changes,
+ * Layout slides it from the old tab to the new one in step with the labels
+ * folding and unfolding. Without anchor support, the current tab paints its
+ * own pill. */
+.list::before {
+  content: '';
+  position: absolute;
+  position-anchor: --current-tab;
+  inset-block-start: anchor(top);
+  inset-block-end: anchor(bottom);
+  inset-inline-start: anchor(self-start);
+  inset-inline-end: anchor(self-end);
+  border-radius: 999px;
+  background: var(--c-primary);
+}
+
+@supports not (anchor-name: --current-tab) {
+  .list::before {
+    content: none;
+  }
+
+  .tab[data-current] {
+    background: var(--c-primary);
+  }
+}
+
+/* The icon box, with the dot on its corner. */
 .iconWrap {
   position: relative;
   display: inline-flex;
-  transition: transform var(--nav-motion) var(--nav-spring);
-}
-
-.link:not(.linkActive):active .iconWrap {
-  transform: scale(0.9);
+  flex-shrink: 0;
 }
 
 .iconWrap > svg {
@@ -117,27 +126,18 @@
   position: absolute;
   inset: 0;
   opacity: 0;
-  /* Grows in place: nothing in the tab moves up or down. */
-  transform: scale(0.8);
-  transition:
-    opacity 120ms ease,
-    transform var(--nav-motion) var(--nav-spring);
+  transition: opacity 150ms ease;
 }
 
 .iconLine {
-  transition: opacity 120ms ease;
+  transition: opacity 150ms ease;
 }
 
-.linkActive .iconWrap > .iconFill {
+.tab[data-current] .iconFill {
   opacity: 1;
-  transform: scale(1);
 }
 
-.linkActive:active .iconWrap > .iconFill {
-  transform: scale(0.92);
-}
-
-.linkActive .iconLine {
+.tab[data-current] .iconLine {
   opacity: 0;
 }
 
@@ -147,29 +147,46 @@
   right: -5px;
 }
 
-/* White on the current tab: the icon and label are already yellow. The ring of
- * the block separates it from the icon. */
-.linkActive .badge {
-  background: #ffffff;
-  box-shadow: 0 0 0 2px var(--c-nav-active);
+/* On the pill the dot takes the icon's colour, ringed in the pill's, so it
+ * stays apart from the icon. Amber stays on the icon-only tab. */
+.tab[data-current] .badge {
+  background: var(--c-on-primary);
+  box-shadow: 0 0 0 2px var(--c-primary);
 }
 
-/* 12 px at Normal; in rem, so it grows with «Text size» and `--nav-h` with it
- * (line-height 1.2 = the 0.9rem in `--nav-h`). */
+/* The label is always in the DOM (the tab's accessible name) and only shown
+ * on the current tab. In rem, so it grows with «Text size». */
 .navLabel {
-  font-size: var(--fs-xs);
+  max-width: 0;
+  overflow: hidden;
+  opacity: 0;
+  font-size: var(--fs-sm);
   font-weight: 600;
   line-height: 1.2;
-  letter-spacing: 0.01em;
   white-space: nowrap;
+  transition:
+    max-width 200ms ease,
+    opacity 150ms ease;
+}
+
+.tab[data-current] .navLabel {
+  max-width: 12rem;
+  opacity: 1;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .indicator,
-  .iconWrap,
+  .tab,
+  .navLabel,
   .iconWrap > .iconFill,
   .iconLine {
     transition: none;
+  }
+}
+
+/* Forced colours drop the pill's background: a border marks the current tab. */
+@media (forced-colors: active) {
+  .tab[data-current] {
+    border: 2px solid CanvasText;
   }
 }
 

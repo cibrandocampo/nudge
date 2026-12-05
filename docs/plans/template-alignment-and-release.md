@@ -160,6 +160,17 @@ Tests that move with it:
 - the 320 px sweep;
 - the T151 section of `PHONE_QA_PENDING.md`, replaced by the new nav's checks.
 
+**Implemented** (T229–T230, `feat/expanding-label-nav`, 2026-12-05). Deviations and details settled
+while building:
+- `--nav-h` is now `3.5rem` (a 2.75rem pill plus margins); the label stays at `--fs-sm`, as in the
+  template, and fits at 320 px with Extra large text in English and Spanish.
+- The filled icons' cut-outs (`.icon-cut`) were painted in `--c-nav-active`; they follow the pill now
+  (`--c-primary`). `--c-nav-active` stays for notices, the stock row's swipe and pending actions.
+- The pending dot on the pill is `--c-on-primary` ringed in `--c-primary`; amber on the icon-only tab.
+- The slide hook finds tabs by position, not by `a`, because offline-locked tabs are buttons.
+- The navigation is named ("Main"/"Principal").
+- The screenshots were not regenerated: phase 4d does it once.
+
 ### Phase 3 — Frontend impact analysis (`docs/frontend-template-alignment`)
 
 An analysis, not a refactor. It produces:

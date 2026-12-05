@@ -70,6 +70,16 @@ Object.defineProperty(window, 'matchMedia', {
   })),
 })
 
+// jsdom has no Web Animations API (the bottom nav's sliding pill uses it).
+if (!Element.prototype.animate) {
+  Element.prototype.animate = function animate() {
+    return { cancel() {}, finished: Promise.resolve() }
+  }
+}
+if (!Element.prototype.getAnimations) {
+  Element.prototype.getAnimations = () => []
+}
+
 // Stub Notification API
 if (!('Notification' in window)) {
   window.Notification = { permission: 'default', requestPermission: vi.fn().mockResolvedValue('granted') }
