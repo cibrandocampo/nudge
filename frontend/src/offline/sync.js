@@ -27,6 +27,13 @@ export const RETRY_DELAYS_MS = [2_000, 10_000, 30_000]
 export const MAX_RETRIES = RETRY_DELAYS_MS.length
 const RETRYABLE_STATUSES = new Set([408, 429, 500, 502, 503, 504])
 
+// A 409 with Retry-After is the idempotency middleware saying "a request with
+// this key is still running": the replay of an entry whose first send the
+// server never answered. Wait and resend the same key. Any other 409 is a
+// definitive refusal (e.g. `official_name_unavailable`) and is not retried.
+const isTransient = (res) =>
+  RETRYABLE_STATUSES.has(res.status) || (res.status === 409 && res.headers.get('Retry-After') != null)
+
 /**
  * Read the retry backoff schedule, letting tests override it via
  * `window.__NUDGE_SYNC_RETRY_DELAYS_MS__` (T071). Production leaves the
@@ -94,7 +101,8 @@ export async function registerBackgroundSync() {
  *
  * On 2xx   → entry removed and focal cache invalidation (T065) fired for
  *            the query keys derived from the entry's `resourceKey`.
- * On 408/429/5xx with retries left (T064) → markRetryPending with backoff
+ * On 408/429/5xx, or a 409 with Retry-After (the server still runs the
+ *            same key, T064), with retries left → markRetryPending with backoff
  *            delay (2s → 10s → 30s). The drain schedules a setTimeout for
  *            the earliest `nextAttemptAt` and resumes automatically.
  * On 412   → entry marked `conflict` with server's `current`; stop this run
@@ -178,7 +186,7 @@ async function runEntry(entry) {
       }
       return 'done'
     }
-    if (RETRYABLE_STATUSES.has(res.status)) {
+    if (isTransient(res)) {
       const delays = getRetryDelays()
       const maxRetries = delays.length
       const currentRetries = entry.retryCount ?? 0

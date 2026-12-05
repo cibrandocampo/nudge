@@ -66,7 +66,7 @@ describe('LoginPage — wizard (T196)', () => {
     await user.type(screen.getByPlaceholderText('Email'), 'user@example.com')
     await user.click(screen.getByText('Continue'))
 
-    await waitFor(() => expect(screen.getByText('Check your email')).toBeInTheDocument())
+    expect(await screen.findByRole('heading', { level: 1, name: 'Check your email' })).toBeInTheDocument()
     expect(loginStart).toHaveBeenCalledWith('user@example.com')
 
     // Typing the 6th digit auto-submits — no explicit Verify click needed.
@@ -92,7 +92,7 @@ describe('LoginPage — wizard (T196)', () => {
     await user.type(screen.getByPlaceholderText('6-digit code'), '654321')
 
     // Lands on the name step (is_new=true)
-    await waitFor(() => expect(screen.getByText('Welcome to Nudge!')).toBeInTheDocument())
+    expect(await screen.findByRole('heading', { level: 1, name: 'Welcome to Nudge!' })).toBeInTheDocument()
     expect(mockNavigate).not.toHaveBeenCalled()
 
     await user.type(screen.getByPlaceholderText('First name'), 'Ada')
@@ -111,7 +111,7 @@ describe('LoginPage — wizard (T196)', () => {
     await user.type(screen.getByPlaceholderText('Email'), 'admin@example.com')
     await user.click(screen.getByText('Continue'))
 
-    await waitFor(() => expect(screen.getByText('Welcome back')).toBeInTheDocument())
+    expect(await screen.findByRole('heading', { level: 1, name: 'Welcome back' })).toBeInTheDocument()
     await user.type(screen.getByPlaceholderText('Password'), 'pw')
     await user.click(screen.getByText('Sign in'))
 
@@ -128,7 +128,7 @@ describe('LoginPage — wizard (T196)', () => {
     await user.type(screen.getByPlaceholderText('Email'), 'ghost@example.com')
     await user.click(screen.getByText('Continue'))
 
-    await waitFor(() => expect(screen.getByText("We can't find an account with that email.")).toBeInTheDocument())
+    expect(await screen.findByRole('alert')).toHaveTextContent("We can't find an account with that email.")
     // Still on the email step.
     expect(screen.getByPlaceholderText('Email')).toBeInTheDocument()
     expect(screen.queryByPlaceholderText('6-digit code')).not.toBeInTheDocument()
@@ -143,7 +143,7 @@ describe('LoginPage — wizard (T196)', () => {
     await user.type(screen.getByPlaceholderText('Email'), 'u@x.com')
     await user.click(screen.getByText('Continue'))
 
-    await waitFor(() => expect(screen.getByText('Too many attempts. Try again later.')).toBeInTheDocument())
+    expect(await screen.findByRole('alert')).toHaveTextContent('Too many attempts. Try again later.')
   })
 
   it('shows codeInvalid on a bad OTP and does NOT navigate', async () => {
@@ -161,7 +161,7 @@ describe('LoginPage — wizard (T196)', () => {
     // no need to click Verify explicitly.
     await user.type(screen.getByPlaceholderText('6-digit code'), '000000')
 
-    await waitFor(() => expect(screen.getByText('Invalid or expired code.')).toBeInTheDocument())
+    expect(await screen.findByRole('alert')).toHaveTextContent('Invalid or expired code.')
     expect(mockNavigate).not.toHaveBeenCalled()
   })
 
@@ -254,19 +254,23 @@ describe('LoginPage — wizard (T196)', () => {
 
   it('Shows "Sign in or create an account" when self-signup is enabled', () => {
     renderWithProviders(<LoginPage />, { auth: { allowSelfSignup: true } })
-    expect(screen.getByText('Sign in or create an account')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: 'Sign in or create an account' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Sign in' })).not.toBeInTheDocument()
   })
 
   it('Shows "Sign in" when self-signup is disabled', () => {
     renderWithProviders(<LoginPage />, { auth: { allowSelfSignup: false } })
-    expect(screen.getByRole('heading', { name: 'Sign in' })).toBeInTheDocument()
+    // The first screen has its h1 (#169).
+    expect(screen.getByRole('heading', { level: 1, name: 'Sign in' })).toBeInTheDocument()
     expect(screen.queryByText('Sign in or create an account')).not.toBeInTheDocument()
   })
 
-  it('Renders neither heading until the auth config has loaded', () => {
+  it('shows no title until the auth config has loaded, yet keeps a hidden h1', () => {
     renderWithProviders(<LoginPage />, { auth: { allowSelfSignup: null } })
-    expect(screen.queryByRole('heading', { name: 'Sign in' })).not.toBeInTheDocument()
+    // Neither visible title yet: they would flicker. The screen still has its
+    // h1 for assistive tech (#169), hidden from sight.
+    const heading = screen.getByRole('heading', { level: 1, name: 'Sign in' })
+    expect(heading.className).toMatch(/srOnly/)
     expect(screen.queryByText('Sign in or create an account')).not.toBeInTheDocument()
     // The form is still usable while loading — the email input is mounted.
     expect(screen.getByPlaceholderText('Email')).toBeInTheDocument()
@@ -294,7 +298,7 @@ describe('LoginPage — wizard (T196)', () => {
     renderWithProviders(<LoginPage />, { auth: { completeProfile, isNewUser: true } })
     const firstName = screen.getByPlaceholderText('First name')
     fireEvent.submit(firstName.closest('form'))
-    expect(screen.getByText('First and last name are required.')).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('First and last name are required.')
     expect(completeProfile).not.toHaveBeenCalled()
   })
 
@@ -304,7 +308,7 @@ describe('LoginPage — wizard (T196)', () => {
     await user.type(screen.getByPlaceholderText('First name'), 'Ada')
     await user.type(screen.getByPlaceholderText('Last name'), 'Lovelace')
     await user.click(screen.getByRole('button', { name: 'Continue' }))
-    await waitFor(() => expect(screen.getByText('Invalid email or password.')).toBeInTheDocument())
+    expect(await screen.findByRole('alert')).toHaveTextContent('Invalid email or password.')
     expect(mockNavigate).not.toHaveBeenCalled()
   })
 
@@ -317,7 +321,8 @@ describe('LoginPage — wizard (T196)', () => {
     await user.type(screen.getByPlaceholderText('Email'), 'u@x.com')
     await user.click(screen.getByText('Continue'))
 
-    await waitFor(() => expect(screen.getByText('Invalid email or password.')).toBeInTheDocument())
+    // Announced, not only shown (#167).
+    expect(await screen.findByRole('alert')).toHaveTextContent('Invalid email or password.')
   })
 
   it('handleOtpSubmit fires when the OTP form is submitted programmatically', async () => {
@@ -354,7 +359,7 @@ describe('LoginPage — wizard (T196)', () => {
     await user.type(screen.getByPlaceholderText('Password'), 'wrong')
     await user.click(screen.getByText('Sign in'))
 
-    await waitFor(() => expect(screen.getByText('Invalid email or password.')).toBeInTheDocument())
+    expect(await screen.findByRole('alert')).toHaveTextContent('Invalid email or password.')
     expect(mockNavigate).not.toHaveBeenCalled()
   })
 
@@ -372,7 +377,7 @@ describe('LoginPage — wizard (T196)', () => {
     await user.type(screen.getByPlaceholderText('Password'), 'pw')
     await user.click(screen.getByText('Sign in'))
 
-    await waitFor(() => expect(screen.getByText('Too many attempts. Try again later.')).toBeInTheDocument())
+    expect(await screen.findByRole('alert')).toHaveTextContent('Too many attempts. Try again later.')
   })
 
   // Note: handleResend (lines 134–145 in LoginPage.jsx) stays uncovered

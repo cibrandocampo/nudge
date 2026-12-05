@@ -495,6 +495,8 @@
   "errors.lotExpired": "Este lote caducou e non se pode usar.",
   "toast.error.generic": "Algo fallou",
   "toast.success.generic": "Feito",
+  "toast.region": "Notificacións",
+  "toast.dismiss": "Pechar notificación",
   "offline.banner": "Sen conexión co servidor. Os teus cambios en rutinas e stocks gárdanse localmente e sincronizaranse ao reconectar.",
   "offline.lastSync": "Última sincronización {{relative}}",
   "offline.pageUnavailable": "Esta sección non está dispoñible sen conexión.",

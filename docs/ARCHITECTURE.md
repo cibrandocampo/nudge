@@ -346,7 +346,7 @@ Every mutation the user triggers can fail because the network is missing, captiv
     ┌───────────┼───────────────────────┐
     │           │                       │
     ▼           ▼                       ▼
- 2xx ok   412 conflict             5xx / 429 / retryable
+ 2xx ok   412 conflict      408 / 429 / 500 / 409+Retry-After
     │         │                         │
  remove     mark 'conflict'        mark 'error' / retry later
             │
@@ -397,7 +397,7 @@ Per entry the worker:
 2. Re-issues the exact request body with the original `Idempotency-Key` header.
 3. On 2xx — `remove(id)` and **focal invalidation**: only the cache keys that `resourceKey` identifies get invalidated, not the whole React Query store.
 4. On 412 — `status='conflict'`, `conflictCurrent=response.body.current`. The orchestrator takes over.
-5. On 5xx / 429 / network error — `retryCount++`, `nextAttemptAt = now + backoff[retryCount]` where `backoff = [2s, 10s, 30s]`. After the last step retries are attempted at the longest delay. Override in dev via `window.__NUDGE_SYNC_RETRY_DELAYS_MS__`.
+5. On 408 / 429 / 500, or a 409 with `Retry-After` (the same key still running on the server, T064) — `retryCount++`, `nextAttemptAt = now + backoff[retryCount]` where `backoff = [2s, 10s, 30s]`. After the last step retries are attempted at the longest delay. Override in dev via `window.__NUDGE_SYNC_RETRY_DELAYS_MS__`.
 6. On 4xx (non-conflict) — `status='error'`. The entry lives in the `PendingBadge` panel; the user decides to retry or discard. When the response body carries a `code` (e.g. `insufficient_stock`), the entry stores it as `errorMessage` and the body as `errorArgs`. The panel then shows the translated message with the server's numbers (`queueErrorMessage` in `utils/errors.js`) instead of `HTTP <status>`.
 
 A per-entry discard aborts the in-flight fetch and removes the queue row. If discard arrives while the request is mid-flight we deliberately leak the server write — correctness from the user's perspective is that they asked to throw it away.
@@ -438,18 +438,20 @@ Important: the `ConflictOrchestrator` only opens the modal when a 412 arrives du
 
 `ConflictModal` renders a per-field diff produced by `frontend/src/utils/diffPayloads.js`: only fields that actually differ between the local body and `conflictCurrent` are shown, so the user sees exactly what changed. Two resolutions:
 
-- **Overwrite with my version** — re-enqueue the same body with a new `Idempotency-Key` and the server's fresh `updated_at`. The new key is mandatory: the old key's response is cached as a 412 in the backend's `IdempotencyRecord` and reusing it would just replay the conflict.
+- **Overwrite with my version** — re-enqueue the same body as a new entry (a new `Idempotency-Key`) with the server's fresh `updated_at` as `If-Unmodified-Since`. The 412 of the first attempt was not stored (only 2xx are), so the new entry is a request of its own, not a replay.
 - **Discard my changes** — `remove(id)` + invalidate every query key — the server's state is the truth from here on.
 
 ### Idempotency middleware
 
-`apps/idempotency/middleware.py` scopes cached responses by `(user, Idempotency-Key)` so the sync worker's retries are safe: if the original request reached the backend but the response never made it back to the client, the replay returns the cached response instead of executing the view again.
+`apps/idempotency/middleware.py` scopes stored responses by `(user, Idempotency-Key)` so the sync worker's retries are safe: if the original request reached the backend but the response never made it back to the client, the replay returns the stored response instead of executing the view again.
 
 - Scope: mutations (`POST`/`PATCH`/`PUT`/`DELETE`) on paths starting with `/api/`. GETs pass through.
 - Key length limit 64 characters; oversized or missing headers are silently skipped.
-- Body hash is compared against the stored one — replaying with a mutated body returns 422 to surface the misuse.
-- 2xx and 4xx responses are both cached; 5xx is not (the retry might succeed).
-- TTL 24 hours, enforced by `apps.idempotency.tasks.cleanup_idempotency_records` on the Celery beat schedule.
+- **Reserve first** (T065): the `(user, key)` row is created as `in_progress` before the view runs, and the unique constraint lets exactly one of two concurrent requests run it. The other gets the stored response once the first has finished, or `409 {"error": "in_progress"}` with `Retry-After: 1` while it is still running; the sync worker backs off and resends the same key (T064). `Retry-After` is exposed through CORS (`CORS_EXPOSE_HEADERS`).
+- Body hash is compared against the stored one — replaying with a mutated body returns 422 to surface the misuse, whether the first request is running or done.
+- Only 2xx responses are stored. On a 4xx, a 5xx or an exception the reservation is deleted, so a retry runs the view again (after fixing the cause, restocking, re-authenticating…).
+- A reservation older than 15 minutes belongs to a request whose worker died; the next request with the key takes it over. Two windows remain by design: a worker killed after its view committed but before the row was completed leaves a reservation that, 15 minutes later, lets the view run again (before T065 the replay re-ran at once); and a request running longer than 15 minutes (impossible under gunicorn's 30 s timeout, possible under `runserver`) can be taken over.
+- Records are kept 7 days, purged daily by `apps.idempotency.tasks.cleanup_idempotency_records` on the Celery beat schedule.
 
 ### See also
 

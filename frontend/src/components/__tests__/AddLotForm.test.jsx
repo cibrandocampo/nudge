@@ -85,7 +85,7 @@ describe('AddLotForm', () => {
     scannerAvailableRef.current = true
     renderForm()
 
-    expect(screen.getByText('Add batch')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 2, name: 'Add batch' })).toBeInTheDocument()
     expect(screen.getByTestId('add-lot-scan')).toHaveTextContent('Automatic')
     expect(screen.getByTestId('add-lot-manual')).toHaveTextContent('Manual')
     expect(screen.getByTestId('add-lot-scan').querySelector('use')).toHaveAttribute('href', '#i-qr-code')
@@ -105,6 +105,7 @@ describe('AddLotForm', () => {
     const { user } = renderForm()
     await openForm(user)
 
+    expect(screen.getByRole('heading', { level: 2, name: 'Add batch' })).toBeInTheDocument()
     expect(screen.getByTestId('qty-input')).toHaveValue(null)
     expect(screen.getByTestId('expiry-input')).toHaveValue('')
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument()

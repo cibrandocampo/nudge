@@ -168,6 +168,11 @@ else:  # pragma: no cover — production branch, pure config assignments, no log
     CORS_ALLOWED_ORIGINS = env("CORS_ALLOWED_ORIGINS")
     CSRF_TRUSTED_ORIGINS = env("CSRF_TRUSTED_ORIGINS")
 
+# The offline queue reads Retry-After on the idempotency middleware's 409 (a
+# request with the same key still running). Same-origin behind the proxy, but a
+# deployment with the API on another origin would hide it without this.
+CORS_EXPOSE_HEADERS = ["Retry-After"]
+
 # ── Security headers (production only) ────────────────────────────────────────
 
 if not DEBUG:  # pragma: no cover — production-only hardening, straight config assignments.

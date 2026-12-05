@@ -229,7 +229,7 @@ export default function HistoryPage() {
         <>
           {grouped.map(({ dateLabel, items: dayItems }) => (
             <section key={dateLabel} className={s.group}>
-              <p className={cx(layout.sectionTitle, s.dayHeader)}>{dateLabel}</p>
+              <h2 className={cx(layout.sectionTitle, s.dayHeader)}>{dateLabel}</h2>
               <div className={s.list}>
                 {dayItems.map((e) => {
                   const key = `${e._type}-${e.id}`

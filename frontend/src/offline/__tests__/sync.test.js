@@ -675,6 +675,51 @@ describe('offline sync worker', () => {
       }
     })
 
+    // A replay whose first send the server is still running (the response was
+    // lost): the idempotency middleware answers 409 + Retry-After. Waiting and
+    // resending the SAME key gets the stored answer; the change runs once.
+    describe('409 while the same key is still running', () => {
+      const inFlight = () =>
+        HttpResponse.json({ error: 'in_progress' }, { status: 409, headers: { 'Retry-After': '1' } })
+
+      it('backs off and resends the same Idempotency-Key', async () => {
+        vi.useFakeTimers({ shouldAdvanceTime: true })
+        try {
+          initSyncWorker(fakeQueryClient())
+          const keys = []
+          server.use(
+            http.post(`${BASE}/routines/1/log/`, ({ request }) => {
+              keys.push(request.headers.get('Idempotency-Key'))
+              return keys.length === 1 ? inFlight() : HttpResponse.json({ id: 10 }, { status: 201 })
+            }),
+          )
+
+          await enqueue(pendingEntry())
+          await processQueue()
+          const [waiting] = await list()
+          expect(waiting.status).toBe('pending')
+          expect(waiting.retryCount).toBe(1)
+
+          await vi.advanceTimersByTimeAsync(RETRY_DELAYS_MS[0] + 100)
+          expect(keys).toEqual(['k-1', 'k-1'])
+          expect(await list()).toHaveLength(0)
+        } finally {
+          vi.useRealTimers()
+        }
+      })
+
+      it('gives up like any transient error once the retries run out', async () => {
+        initSyncWorker(fakeQueryClient())
+        server.use(http.post(`${BASE}/routines/1/log/`, inFlight))
+        await enqueue(pendingEntry({ retryCount: MAX_RETRIES, nextAttemptAt: null }))
+        await processQueue()
+
+        const [entry] = await list()
+        expect(entry.status).toBe('error')
+        expect(entry.errorMessage).toMatch(/HTTP 409 after \d+ retries/)
+      })
+    })
+
     it('502/503/504 take the offline path (status pending, retryCount unchanged)', async () => {
       // T154: gateway errors are reclassified as OfflineError by the api
       // client. The sync worker's catch branch for OfflineError calls

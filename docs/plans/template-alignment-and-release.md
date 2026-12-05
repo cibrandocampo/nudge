@@ -208,6 +208,11 @@ details stay in the local security review and in the local task files. The fix
 is staged: the client side goes first (T064), then the server side (T065), and the daily cleanup handles
 what the change leaves behind.
 
+**4a implemented** (T064–T065, `fix/idempotency-reserve-first`, 2026-12-05). Deviations: the client
+retries only a 409 that carries `Retry-After` (the API already has a final 409); a stale reservation
+(over 15 min) is taken over by the next request with its key instead of waiting for the daily cleanup,
+which stays unchanged (7-day retention).
+
 **4b — S1 phase 2, refresh token in an httpOnly cookie** (T081 → T082 → T083): wave J's design. The
 template already implements the same pattern and serves as a reference:
 - the refresh cookie path is `/api/auth`, and the cookie is cleared when the session ends;

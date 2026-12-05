@@ -114,7 +114,9 @@ describe('StockDetailPage', () => {
 
   it('renders the stock name, quantity and lots', async () => {
     renderDetail()
-    expect(await screen.findByText('Water filter')).toBeInTheDocument()
+    // The product name is the page's h1 (#169).
+    expect(await screen.findByRole('heading', { level: 1, name: 'Water filter' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 2, name: 'Lots' })).toBeInTheDocument()
     expect(screen.getByText(/10 total/)).toBeInTheDocument()
     expect(screen.getByText('LOT-A')).toBeInTheDocument()
   })
@@ -495,7 +497,7 @@ describe('StockDetailPage', () => {
       ),
     )
     renderDetail()
-    await waitFor(() => expect(screen.getByText(/Recent consumption/)).toBeInTheDocument())
+    expect(await screen.findByRole('heading', { level: 2, name: /Recent consumption/ })).toBeInTheDocument()
     // The chip renders an icon + the bare display name; the localised
     // "by …" string lives on the aria-label / title for accessibility.
     expect(screen.getByLabelText(/by Alice/)).toBeInTheDocument()
@@ -1907,6 +1909,8 @@ describe('StockDetailPage — medicine information section (T113)', () => {
     serveSequence([summary()])
     renderDetail()
     const toggle = await screen.findByTestId('medicine-toggle')
+    // A section heading, reachable by heading navigation (#169).
+    expect(toggle.closest('h2')).toBe(screen.getByRole('heading', { level: 2, name: 'Medicine information' }))
     const lots = screen.getAllByTestId('lot-row')[0]
     expect(lots.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(toggle).toHaveAttribute('aria-expanded', 'false')
