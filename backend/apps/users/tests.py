@@ -3,6 +3,7 @@ from datetime import timedelta
 from io import StringIO
 from unittest.mock import patch
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.core.exceptions import ValidationError
@@ -1851,3 +1852,233 @@ class AdminAccessTest(APITestCase):
     def test_get_method_returns_403(self):
         response = self.client.get(self.url)
         self.assertEqual(response.status_code, 403)
+
+
+class RefreshCookieTest(APITestCase):
+    """S1 phase 2 (T081): the refresh token travels in an httpOnly cookie."""
+
+    def setUp(self):
+        cache.clear()  # the auth throttles
+        self.user = User.objects.create_user(
+            username="cookie", password="pw-cookie-1", email="cookie@example.com", auth_method="password"
+        )
+
+    def _login(self):
+        return self.client.post(
+            "/api/auth/login/verify/", {"email": "cookie@example.com", "password": "pw-cookie-1"}, format="json"
+        )
+
+    def _refresh(self, body=None, **headers):
+        return self.client.post("/api/auth/refresh/", body or {}, format="json", **headers)
+
+    def _cookie(self, response):
+        return response.cookies["nudge_refresh"]
+
+    def test_login_sets_an_httponly_strict_cookie_scoped_to_auth(self):
+        response = self._login()
+        self.assertEqual(response.status_code, 200)
+        cookie = self._cookie(response)
+        self.assertTrue(cookie["httponly"])
+        self.assertEqual(cookie["samesite"], "Strict")
+        self.assertEqual(cookie["path"], "/api/auth/")
+        self.assertEqual(bool(cookie["secure"]), settings.SESSION_COOKIE_SECURE)
+        # One version of overlap for installed PWAs still on localStorage.
+        self.assertEqual(response.json()["refresh"], cookie.value)
+
+    def test_refresh_by_cookie_rotates_it_and_keeps_the_token_out_of_the_body(self):
+        first = self._cookie(self._login()).value
+        response = self._refresh()
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("access", response.json())
+        self.assertNotIn("refresh", response.json())
+        self.assertNotEqual(self._cookie(response).value, first)
+
+    def test_refresh_by_body_answers_in_the_body_and_sets_the_cookie(self):
+        token = self._login().json()["refresh"]
+        self.client.cookies.clear()  # an installed PWA that only has localStorage
+        response = self._refresh({"refresh": token})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["refresh"], self._cookie(response).value)
+
+    def test_a_cookie_sent_from_a_foreign_origin_is_refused(self):
+        self._login()
+        self.assertEqual(self._refresh(HTTP_ORIGIN="https://evil.example").status_code, 403)
+        self.assertEqual(self._refresh(HTTP_ORIGIN="http://testserver").status_code, 200)
+
+    def test_a_token_that_is_not_ours_is_401_not_a_retry(self):
+        response = self._refresh(HTTP_COOKIE="nudge_refresh=not-a-jwt")
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(response.json()["code"], "token_not_valid")
+
+    def test_no_refresh_token_at_all_is_401(self):
+        response = self._refresh()
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(response.json()["code"], "no_refresh")
+
+    def test_a_token_rotated_moments_ago_still_opens_a_session(self):
+        # The reuse window: the response carrying its successor was lost (a
+        # page load cut off mid-refresh), so the browser still sends it.
+        old = self._cookie(self._login()).value
+        rotated = self._refresh()  # rotates it; pretend this response never arrived
+        self.assertEqual(rotated.status_code, 200)
+
+        response = self._refresh(HTTP_COOKIE=f"nudge_refresh={old}")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("access", response.json())
+        fresh = self._cookie(response).value
+        self.assertNotIn(fresh, (old, self._cookie(rotated).value))
+        # The fresh session works on its own.
+        self.assertEqual(self._refresh(HTTP_COOKIE=f"nudge_refresh={fresh}").status_code, 200)
+
+    def test_the_reuse_window_is_not_open_for_a_deactivated_account(self):
+        old = self._cookie(self._login()).value
+        self._refresh()
+        User.objects.filter(pk=self.user.pk).update(is_active=False)
+        self.assertEqual(self._refresh(HTTP_COOKIE=f"nudge_refresh={old}").status_code, 401)
+
+    def test_a_token_rotated_long_ago_ends_the_session(self):
+        from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken
+
+        old = self._cookie(self._login()).value
+        self._refresh()
+        BlacklistedToken.objects.update(blacklisted_at=now() - timedelta(seconds=11))
+
+        response = self._refresh(HTTP_COOKIE=f"nudge_refresh={old}")
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(response.json()["code"], "token_not_valid")
+        self.assertEqual(self._cookie(response)["max-age"], 0)  # cleared
+
+    def test_a_token_revoked_by_logout_is_401_at_once_not_a_retry(self):
+        token = self._cookie(self._login()).value
+        self.client.post("/api/auth/logout/")
+        response = self._refresh(HTTP_COOKIE=f"nudge_refresh={token}")
+        self.assertEqual(response.status_code, 401)
+
+    def test_logout_with_the_cookie_revokes_it_and_clears_it(self):
+        token = self._cookie(self._login()).value
+        response = self.client.post("/api/auth/logout/")
+        self.assertEqual(response.status_code, 204)
+        self.assertEqual(self._cookie(response)["max-age"], 0)
+        self.assertEqual(self._cookie(response)["path"], "/api/auth/")
+        self.client.cookies.clear()
+        self.assertEqual(self._refresh({"refresh": token}).status_code, 401)
+
+    def test_the_cookie_follows_the_project_cookie_policy(self):
+        # Production sets SESSION_COOKIE_SECURE, as for the admin session and
+        # CSRF cookies; behind the documented proxy the request itself looks
+        # like plain HTTP, so the scheme must not decide it.
+        for secure in (True, False):
+            with self.subTest(secure=secure), override_settings(SESSION_COOKIE_SECURE=secure):
+                response = self.client.post(
+                    "/api/auth/login/verify/",
+                    {"email": "cookie@example.com", "password": "pw-cookie-1"},
+                    format="json",
+                    HTTP_X_FORWARDED_PROTO="http",
+                )
+                self.assertEqual(bool(self._cookie(response)["secure"]), secure)
+
+    def test_a_rotation_is_one_transaction(self):
+        # SimpleJWT blacklists the old token and saves the new one in two
+        # writes. If the second fails, the first is undone: no one may see a
+        # blacklisted token without its successor (it reads as a logout).
+        from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken
+
+        token = self._cookie(self._login()).value
+        with patch.object(RefreshToken, "outstand", side_effect=RuntimeError("db down")):
+            with self.assertLogs("django.request", level="ERROR"), self.assertRaises(RuntimeError):
+                self._refresh(HTTP_COOKIE=f"nudge_refresh={token}")
+        self.assertFalse(BlacklistedToken.objects.exists())
+
+    def test_a_logout_pushed_from_a_foreign_origin_is_ignored(self):
+        token = self._cookie(self._login()).value
+        response = self.client.post("/api/auth/logout/", HTTP_ORIGIN="https://evil.example")
+        self.assertEqual(response.status_code, 204)
+        self.assertNotIn("nudge_refresh", response.cookies)
+        self.assertEqual(self._refresh(HTTP_COOKIE=f"nudge_refresh={token}").status_code, 200)
+
+
+class RefreshReuseWindowTest(APITestCase):
+    """The reuse window belongs to a session (its `sid`), once per token, and
+    never outlives a sign-out (QA of T083)."""
+
+    def setUp(self):
+        cache.clear()
+        self.user = User.objects.create_user(
+            username="reuse", password="pw-reuse-1", email="reuse@example.com", auth_method="password"
+        )
+
+    def _login(self):
+        response = self.client.post(
+            "/api/auth/login/verify/", {"email": "reuse@example.com", "password": "pw-reuse-1"}, format="json"
+        )
+        return response.cookies["nudge_refresh"].value
+
+    def _refresh(self, token):
+        return self.client.post("/api/auth/refresh/", {}, format="json", HTTP_COOKIE=f"nudge_refresh={token}")
+
+    def _logout(self, token):
+        return self.client.post("/api/auth/logout/", HTTP_COOKIE=f"nudge_refresh={token}")
+
+    def _rotate(self, token):
+        response = self._refresh(token)
+        self.assertEqual(response.status_code, 200)
+        return response.cookies["nudge_refresh"].value
+
+    def test_a_rotated_token_is_reused_once_in_its_session(self):
+        a = self._login()
+        self._rotate(a)  # its successor is "lost"
+        reused = self._refresh(a)
+        self.assertEqual(reused.status_code, 200)
+        self.assertEqual(self._refresh(a).status_code, 401)  # not twice
+
+    def test_signing_out_the_successor_closes_the_window_for_the_rotated_token(self):
+        a = self._login()
+        b = self._rotate(a)
+        self._logout(b)
+        self.assertEqual(self._refresh(a).status_code, 401)
+        self.assertEqual(self._refresh(b).status_code, 401)
+
+    def test_a_login_on_another_device_does_not_reopen_a_signed_out_session(self):
+        a = self._login()
+        self._logout(a)
+        self._login()  # same user, another device, a new session
+        self.assertEqual(self._refresh(a).status_code, 401)
+
+    def test_signing_out_kills_a_fork_left_by_the_reuse_window(self):
+        a = self._login()
+        lost = self._rotate(a)  # never reached the browser, still valid
+        c = self._refresh(a).cookies["nudge_refresh"].value  # the reuse
+        self._logout(c)
+        self.assertEqual(self._refresh(lost).status_code, 401)
+
+    def test_a_token_without_a_session_id_has_no_reuse_window(self):
+        # /auth/token/ (password login for API clients) issues plain tokens.
+        token = self.client.post("/api/auth/token/", {"username": "reuse", "password": "pw-reuse-1"}).json()["refresh"]
+        self.client.post("/api/auth/refresh/", {"refresh": token}, format="json")
+        self.client.cookies.clear()  # only the plain token, as an API client holds it
+        self.assertEqual(self.client.post("/api/auth/refresh/", {"refresh": token}, format="json").status_code, 401)
+
+    def test_rotation_keeps_the_session_id(self):
+        from .auth_cookies import SID_CLAIM
+
+        a = self._login()
+        b = self._rotate(a)
+        self.assertEqual(RefreshToken(b, verify=False)[SID_CLAIM], RefreshToken(a, verify=False)[SID_CLAIM])
+
+    def test_cleanup_keeps_a_revoked_session_while_its_tokens_can_live(self):
+        from rest_framework_simplejwt.settings import api_settings
+
+        from .models import RefreshTokenReuse, RevokedRefreshSession
+
+        RevokedRefreshSession.objects.create(sid="recent")
+        RevokedRefreshSession.objects.create(sid="old")
+        RevokedRefreshSession.objects.filter(sid="old").update(
+            revoked_at=now() - api_settings.REFRESH_TOKEN_LIFETIME - timedelta(minutes=1)
+        )
+        RefreshTokenReuse.objects.create(jti="fresh")
+        RefreshTokenReuse.objects.create(jti="stale")
+        RefreshTokenReuse.objects.filter(jti="stale").update(created_at=now() - timedelta(days=2))
+
+        self.assertEqual(cleanup_login_codes(), 2)
+        self.assertEqual(list(RevokedRefreshSession.objects.values_list("sid", flat=True)), ["recent"])
+        self.assertEqual(list(RefreshTokenReuse.objects.values_list("jti", flat=True)), ["fresh"])

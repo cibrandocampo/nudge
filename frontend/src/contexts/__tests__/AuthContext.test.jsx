@@ -2,14 +2,18 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { persistQueryClientSubscribe } from '@tanstack/react-query-persist-client'
 import { renderHook, act, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enqueue, list } from '../../offline/queue'
 import { persister } from '../../query/queryClient'
 import { server } from '../../test/mocks/server'
 import { mockUser } from '../../test/mocks/handlers'
+import { api, getAccessToken, setAccessToken } from '../../api/client'
 import { AuthProvider, useAuth } from '../AuthContext'
 
 const BASE = 'http://localhost/api'
+
+// No refresh cookie: the boot refresh is refused, the device is signed out.
+const noSession = () => server.use(http.post(`${BASE}/auth/refresh/`, () => new HttpResponse(null, { status: 401 })))
 
 // A queued offline write. The global setup empties the queue before each test.
 const queueEntry = (id) => ({
@@ -41,23 +45,162 @@ describe('AuthContext', () => {
     wrapper = createWrapper(qc)
   })
 
+  // The access token is the client module's state.
+  afterEach(() => setAccessToken(null))
+
   // ── /auth/me/ rehydration ───────────────────────────────────────────────
 
-  it('resolves to user=null and loading=false when no token', async () => {
+  // ── Boot: the session comes from the refresh cookie (T082) ──────────────
+
+  it('resolves to user=null and loading=false when there is no session (refresh refused)', async () => {
+    noSession()
     const { result } = renderHook(() => useAuth(), { wrapper })
     await waitFor(() => expect(result.current.loading).toBe(false))
     expect(result.current.user).toBeNull()
   })
 
-  it('fetches user when token is in localStorage', async () => {
-    localStorage.setItem('access_token', 'tok')
+  it('fetches the user once the boot refresh has given it an access token', async () => {
     const { result } = renderHook(() => useAuth(), { wrapper })
     await waitFor(() => expect(result.current.loading).toBe(false))
     expect(result.current.user).toEqual(expect.objectContaining({ username: 'testuser' }))
+    expect(getAccessToken()).toBe('new-access')
+  })
+
+  it('never reports "nobody signed in" while a stale null user is replaced at boot', async () => {
+    // A previous session end persisted me = null; the reload signs in with the
+    // cookie. ProtectedRoute redirects on !loading && !user, so that state
+    // must never show up on the way.
+    qc.setQueryData(['me'], null)
+    const states = []
+    const { result } = renderHook(
+      () => {
+        const auth = useAuth()
+        states.push({ loading: auth.loading, user: auth.user })
+        return auth
+      },
+      { wrapper },
+    )
+    await waitFor(() => expect(result.current.user).toEqual(expect.objectContaining({ username: 'testuser' })))
+    expect(states.filter((s) => !s.loading && !s.user)).toEqual([])
+  })
+
+  it('ends the session when another tab signs out', async () => {
+    const { result } = renderHook(() => useAuth(), { wrapper })
+    await waitFor(() => expect(result.current.user).not.toBeNull())
+
+    act(() => {
+      localStorage.setItem('nudge_signed_out', '1')
+      window.dispatchEvent(new StorageEvent('storage', { key: 'nudge_signed_out', newValue: '1' }))
+    })
+
+    await waitFor(() => expect(result.current.user).toBeNull())
+    expect(getAccessToken()).toBeNull()
+  })
+
+  it('a sign-out during the boot refresh waits for it, then revokes, and the session stays ended', async () => {
+    qc.setQueryData(['me'], { id: 1, username: 'cached-user', email: 'c@x.com' })
+    const order = []
+    let release
+    server.use(
+      http.post(`${BASE}/auth/refresh/`, async () => {
+        await new Promise((resolve) => {
+          release = resolve
+        })
+        order.push('refresh answered')
+        return HttpResponse.json({ access: 'late-access' })
+      }),
+      http.post(`${BASE}/auth/logout/`, () => {
+        order.push('logout')
+        return new HttpResponse(null, { status: 204 })
+      }),
+    )
+    const { result } = renderHook(() => useAuth(), { wrapper })
+    await waitFor(() => expect(release).toBeTypeOf('function'))
+
+    let signingOut
+    act(() => {
+      signingOut = result.current.logout()
+    })
+    // While the refresh is still out, the revocation must wait: sent now it
+    // would revoke the old cookie and let the rotated one outlive the sign-out.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    })
+    expect(order).toEqual([])
+    release()
+    await act(async () => {
+      await signingOut
+    })
+
+    await waitFor(() => expect(order).toEqual(['refresh answered', 'logout']))
+    expect(result.current.user).toBeNull()
+    expect(getAccessToken()).toBeNull()
+    expect(qc.getQueryData(['me'])).toBeUndefined()
+  })
+
+  it('offline with a stale null user, it loads the user from the cache before deciding', async () => {
+    // The refresh cannot go out; /auth/me/ is answered (by the service worker's
+    // cache in the PWA). The stale null must not read as "nobody signed in".
+    qc.setQueryData(['me'], null)
+    server.use(http.post(`${BASE}/auth/refresh/`, () => HttpResponse.error()))
+    const states = []
+    const { result } = renderHook(
+      () => {
+        const auth = useAuth()
+        states.push({ loading: auth.loading, user: auth.user })
+        return auth
+      },
+      { wrapper },
+    )
+    await waitFor(() => expect(result.current.user).toEqual(expect.objectContaining({ username: 'testuser' })))
+    expect(states.filter((s) => !s.loading && !s.user)).toEqual([])
+  })
+
+  it('keeps the persisted user when it starts offline', async () => {
+    qc.setQueryData(['me'], { id: 1, username: 'cached-user', email: 'c@x.com' })
+    server.use(
+      http.post(`${BASE}/auth/refresh/`, () => HttpResponse.error()),
+      http.get(`${BASE}/auth/me/`, () => HttpResponse.error()),
+    )
+    const { result } = renderHook(() => useAuth(), { wrapper })
+    expect(result.current.loading).toBe(false) // shown at once, no waiting on the network
+    await waitFor(() => expect(result.current.user).toEqual(expect.objectContaining({ username: 'cached-user' })))
+  })
+
+  it('drops the user when the server ends the session later', async () => {
+    const { result } = renderHook(() => useAuth(), { wrapper })
+    await waitFor(() => expect(result.current.user).not.toBeNull())
+    noSession()
+    server.use(http.get(`${BASE}/dashboard/`, () => new HttpResponse(null, { status: 401 })))
+    setAccessToken('expired')
+
+    await act(async () => {
+      await api.get('/dashboard/')
+    })
+
+    await waitFor(() => expect(result.current.user).toBeNull())
+  })
+
+  it('after a sign-out, a start does not refresh: it retries the revocation instead', async () => {
+    localStorage.setItem('nudge_signed_out', '1')
+    const calls = []
+    server.use(
+      http.post(`${BASE}/auth/refresh/`, () => {
+        calls.push('refresh')
+        return HttpResponse.json({ access: 'should-not' })
+      }),
+      http.post(`${BASE}/auth/logout/`, () => {
+        calls.push('logout')
+        return new HttpResponse(null, { status: 204 })
+      }),
+    )
+    const { result } = renderHook(() => useAuth(), { wrapper })
+    await waitFor(() => expect(localStorage.getItem('nudge_signed_out')).toBeNull())
+    expect(calls).toEqual(['logout'])
+    expect(result.current.user).toBeNull()
   })
 
   it('remains user=null when fetch fails on mount', async () => {
-    localStorage.setItem('access_token', 'tok')
     server.use(http.get(`${BASE}/auth/me/`, () => HttpResponse.error()))
     const { result } = renderHook(() => useAuth(), { wrapper })
     await waitFor(() => expect(result.current.loading).toBe(false))
@@ -65,7 +208,6 @@ describe('AuthContext', () => {
   })
 
   it('remains user=null and captures the status when /auth/me/ returns a non-ok response', async () => {
-    localStorage.setItem('access_token', 'tok')
     server.use(http.get(`${BASE}/auth/me/`, () => new HttpResponse(null, { status: 401 })))
     const { result } = renderHook(() => useAuth(), { wrapper })
     await waitFor(() => expect(result.current.loading).toBe(false))
@@ -73,16 +215,7 @@ describe('AuthContext', () => {
     expect(qc.getQueryState(['me']).error).toMatchObject({ status: 401 })
   })
 
-  it('hydrates user from cache when /auth/me/ fails offline and token is valid', async () => {
-    localStorage.setItem('access_token', 'tok')
-    qc.setQueryData(['me'], { id: 1, username: 'cached-user', email: 'c@x.com' })
-    server.use(http.get(`${BASE}/auth/me/`, () => HttpResponse.error()))
-    const { result } = renderHook(() => useAuth(), { wrapper })
-    await waitFor(() => expect(result.current.user).toEqual({ id: 1, username: 'cached-user', email: 'c@x.com' }))
-  })
-
   it('stays user=null when offline and no cached me is available', async () => {
-    localStorage.setItem('access_token', 'tok')
     server.use(http.get(`${BASE}/auth/me/`, () => HttpResponse.error()))
     const { result } = renderHook(() => useAuth(), { wrapper })
     await waitFor(() => expect(result.current.loading).toBe(false))
@@ -206,7 +339,9 @@ describe('AuthContext', () => {
 
   // ── loginVerify ─────────────────────────────────────────────────────────
 
-  it('loginVerify writes tokens, caches me, and returns is_new', async () => {
+  it('loginVerify keeps the access token in memory, caches me, and returns is_new', async () => {
+    localStorage.setItem('access_token', 'left-behind')
+    localStorage.setItem('refresh_token', 'left-behind')
     server.use(
       http.post(`${BASE}/auth/login/verify/`, () =>
         HttpResponse.json({ access: 'a-tok', refresh: 'r-tok', is_new: true }),
@@ -220,8 +355,10 @@ describe('AuthContext', () => {
       res = await result.current.loginVerify('x@y.z', { code: '123456' })
     })
     expect(res).toEqual({ is_new: true })
-    expect(localStorage.getItem('access_token')).toBe('a-tok')
-    expect(localStorage.getItem('refresh_token')).toBe('r-tok')
+    // In memory only; the refresh token is the server's cookie (its body copy is ignored).
+    expect(getAccessToken()).toBe('a-tok')
+    expect(localStorage.getItem('access_token')).toBeNull()
+    expect(localStorage.getItem('refresh_token')).toBeNull()
     await waitFor(() => expect(qc.getQueryData(['me'])).toEqual(expect.objectContaining({ email: mockUser.email })))
   })
 
@@ -247,7 +384,6 @@ describe('AuthContext', () => {
   // ── completeProfile ─────────────────────────────────────────────────────
 
   it('completeProfile patches /auth/me/ and refreshes the cache', async () => {
-    localStorage.setItem('access_token', 'tok')
     const updated = { ...mockUser, first_name: 'Ada', last_name: 'Lovelace' }
     let patchedBody = null
     server.use(
@@ -268,7 +404,6 @@ describe('AuthContext', () => {
   })
 
   it('completeProfile rejects with complete_profile_failed and keeps the cached user on a non-2xx', async () => {
-    localStorage.setItem('access_token', 'tok')
     server.use(http.patch(`${BASE}/auth/me/`, () => new HttpResponse(null, { status: 400 })))
     const { result } = renderHook(() => useAuth(), { wrapper })
     await waitFor(() => expect(result.current.user).not.toBeNull())
@@ -283,7 +418,6 @@ describe('AuthContext', () => {
   // ── isNewUser derived flag ──────────────────────────────────────────────
 
   it('isNewUser is false when first/last name are set', async () => {
-    localStorage.setItem('access_token', 'tok')
     server.use(
       http.get(`${BASE}/auth/me/`, () => HttpResponse.json({ ...mockUser, first_name: 'Ada', last_name: 'Lovelace' })),
     )
@@ -295,14 +429,12 @@ describe('AuthContext', () => {
   it('isNewUser is true when first AND last name are absent', async () => {
     // mockUser ships without first_name/last_name — the canonical "fresh
     // signup" shape post-T193.
-    localStorage.setItem('access_token', 'tok')
     const { result } = renderHook(() => useAuth(), { wrapper })
     await waitFor(() => expect(result.current.user).not.toBeNull())
     expect(result.current.isNewUser).toBe(true)
   })
 
   it('isNewUser is false when only one of first/last is set', async () => {
-    localStorage.setItem('access_token', 'tok')
     server.use(
       http.get(`${BASE}/auth/me/`, () => HttpResponse.json({ ...mockUser, first_name: 'Solo', last_name: '' })),
     )
@@ -314,7 +446,6 @@ describe('AuthContext', () => {
   // ── logout ──────────────────────────────────────────────────────────────
 
   it('logout clears storage and user', async () => {
-    localStorage.setItem('access_token', 'tok')
     const { result } = renderHook(() => useAuth(), { wrapper })
     await waitFor(() => expect(result.current.user).not.toBeNull())
 
@@ -323,17 +454,15 @@ describe('AuthContext', () => {
     })
 
     await waitFor(() => expect(result.current.user).toBeNull())
-    expect(localStorage.getItem('access_token')).toBeNull()
+    expect(getAccessToken()).toBeNull()
     expect(localStorage.getItem('refresh_token')).toBeNull()
   })
 
-  it('logout revokes the refresh token it had before clearing it', async () => {
-    localStorage.setItem('access_token', 'tok')
-    localStorage.setItem('refresh_token', 'refresh-1')
-    let body = null
+  it('logout asks the server to revoke the cookie, and forgets the sign-out once it did', async () => {
+    let revoked = 0
     server.use(
-      http.post(`${BASE}/auth/logout/`, async ({ request }) => {
-        body = await request.json()
+      http.post(`${BASE}/auth/logout/`, () => {
+        revoked += 1
         return new HttpResponse(null, { status: 204 })
       }),
     )
@@ -344,13 +473,45 @@ describe('AuthContext', () => {
       await result.current.logout()
     })
 
-    await waitFor(() => expect(body).toEqual({ refresh: 'refresh-1' }))
-    expect(localStorage.getItem('refresh_token')).toBeNull()
+    await waitFor(() => expect(revoked).toBe(1))
+    await waitFor(() => expect(localStorage.getItem('nudge_signed_out')).toBeNull())
+    expect(getAccessToken()).toBeNull()
+  })
+
+  it('revokes under the cross-tab refresh lock, so a refresh in another tab lands first', async () => {
+    const names = []
+    Object.defineProperty(navigator, 'locks', {
+      value: { request: (name, task) => (names.push(name), task()) },
+      configurable: true,
+    })
+    try {
+      const { result } = renderHook(() => useAuth(), { wrapper })
+      await waitFor(() => expect(result.current.user).not.toBeNull())
+      names.length = 0
+      await act(async () => {
+        await result.current.logout()
+      })
+      await waitFor(() => expect(localStorage.getItem('nudge_signed_out')).toBeNull())
+      expect(names).toEqual(['nudge-auth-refresh'])
+    } finally {
+      delete navigator.locks
+    }
+  })
+
+  it('logout keeps the sign-out mark when the server refuses the revocation', async () => {
+    server.use(http.post(`${BASE}/auth/logout/`, () => new HttpResponse(null, { status: 500 })))
+    const { result } = renderHook(() => useAuth(), { wrapper })
+    await waitFor(() => expect(result.current.user).not.toBeNull())
+
+    await act(async () => {
+      await result.current.logout()
+    })
+
+    await waitFor(() => expect(result.current.user).toBeNull())
+    expect(localStorage.getItem('nudge_signed_out')).toBe('1')
   })
 
   it('logout still cleans the device when the revocation cannot be sent', async () => {
-    localStorage.setItem('access_token', 'tok')
-    localStorage.setItem('refresh_token', 'refresh-1')
     await enqueue(queueEntry('k-1'))
     server.use(http.post(`${BASE}/auth/logout/`, () => HttpResponse.error()))
     const { result } = renderHook(() => useAuth(), { wrapper })
@@ -361,12 +522,14 @@ describe('AuthContext', () => {
     })
 
     await waitFor(() => expect(result.current.user).toBeNull())
-    expect(localStorage.getItem('access_token')).toBeNull()
+    expect(getAccessToken()).toBeNull()
+    // The cookie could not be revoked: the mark stays, so the next start retries
+    // the revocation instead of signing the user back in.
+    expect(localStorage.getItem('nudge_signed_out')).toBe('1')
     expect(await list()).toEqual([])
   })
 
   it('logout empties the offline queue', async () => {
-    localStorage.setItem('access_token', 'tok')
     await enqueue(queueEntry('k-1'))
     const { result } = renderHook(() => useAuth(), { wrapper })
     await waitFor(() => expect(result.current.user).not.toBeNull())
@@ -379,7 +542,6 @@ describe('AuthContext', () => {
   })
 
   it('logout leaves no snapshot of the user in the persisted cache', async () => {
-    localStorage.setItem('access_token', 'tok')
     // The app persists through PersistQueryClientProvider; subscribe the
     // same persister to this client so its writes happen here. The
     // persister throttles writes to one per second (a library default the
@@ -413,7 +575,6 @@ describe('AuthContext', () => {
   })
 
   it('logout unregisters the push subscription while still authenticated', async () => {
-    localStorage.setItem('access_token', 'tok')
     const subscription = { endpoint: 'https://push.example.com/sub/9', unsubscribe: vi.fn().mockResolvedValue(true) }
     const { pushManager } = await navigator.serviceWorker.ready
     pushManager.getSubscription.mockResolvedValueOnce(subscription)
@@ -431,12 +592,13 @@ describe('AuthContext', () => {
       await result.current.logout()
     })
 
-    expect(unsubscribeCalls).toEqual([{ auth: 'Bearer tok', body: { endpoint: 'https://push.example.com/sub/9' } }])
+    expect(unsubscribeCalls).toEqual([
+      { auth: 'Bearer new-access', body: { endpoint: 'https://push.example.com/sub/9' } },
+    ])
     expect(subscription.unsubscribe).toHaveBeenCalledTimes(1)
   })
 
   it('logout still signs out when unregistering push fails', async () => {
-    localStorage.setItem('access_token', 'tok')
     const { pushManager } = await navigator.serviceWorker.ready
     pushManager.getSubscription.mockResolvedValueOnce({
       endpoint: 'https://push.example.com/sub/9',
@@ -451,7 +613,7 @@ describe('AuthContext', () => {
     })
 
     expect(result.current.user).toBeNull()
-    expect(localStorage.getItem('access_token')).toBeNull()
+    expect(getAccessToken()).toBeNull()
   })
 
   it('pendingChangesCount reads the number of queued offline writes', async () => {
@@ -466,6 +628,7 @@ describe('AuthContext', () => {
   // ── public API shape ────────────────────────────────────────────────────
 
   it('useAuth exposes the new context shape', async () => {
+    noSession()
     const { result } = renderHook(() => useAuth(), { wrapper })
     await waitFor(() => expect(result.current.loading).toBe(false))
     expect(result.current).toEqual(

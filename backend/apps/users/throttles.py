@@ -2,9 +2,17 @@ from rest_framework.throttling import AnonRateThrottle, SimpleRateThrottle, User
 
 
 class AuthRateThrottle(AnonRateThrottle):
-    """Used by /api/auth/token/ and /api/auth/refresh/."""
+    """Used by /api/auth/token/."""
 
     scope = "auth"
+
+
+class RefreshThrottle(AnonRateThrottle):
+    """Per-IP rate on /api/auth/refresh/. Every page load refreshes through
+    the cookie, and several tabs or devices share one address behind a home
+    router: looser than the login rates, which guard secrets."""
+
+    scope = "refresh"
 
 
 class LoginStartThrottle(AnonRateThrottle):

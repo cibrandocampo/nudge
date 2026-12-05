@@ -128,7 +128,7 @@ const FAKE_SUBSCRIPTION_INIT_SCRIPT = () => {
 
 const pushTestStatus = (page) =>
   page.evaluate(async () => {
-    const token = localStorage.getItem('access_token')
+    const token = await window.e2eToken()
     const r = await fetch('/api/push/test/', {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },

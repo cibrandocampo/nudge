@@ -6,7 +6,7 @@ test.describe('Settings', () => {
     await login(page)
     // Reset language to English so all text assertions work regardless of stored preference
     await page.evaluate(async () => {
-      const token = localStorage.getItem('access_token')
+      const token = await window.e2eToken()
       await fetch('/api/auth/me/', {
         method: 'PATCH',
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },

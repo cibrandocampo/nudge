@@ -3,11 +3,11 @@ import react from '@vitejs/plugin-react'
 
 export default defineConfig({
   plugins: [react()],
-  define: {
-    'import.meta.env.VITE_API_BASE_URL': JSON.stringify('http://localhost/api'),
-  },
   test: {
     environment: 'jsdom',
+    // The app calls its API on its own origin (/api): give the page one, so
+    // the handlers' http://localhost/api matches.
+    environmentOptions: { jsdom: { url: 'http://localhost/' } },
     globals: true,
     setupFiles: 'src/test/setup.js',
     css: {

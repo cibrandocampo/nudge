@@ -13,8 +13,8 @@ not the weakness, and keep the details local.
 
 | Area | What is in place | Where |
 |---|---|---|
-| Access token | SimpleJWT, 2 h lifetime, `Authorization: Bearer` | `SIMPLE_JWT` in `backend/nudge/settings.py`, `frontend/src/api/client.js` |
-| Refresh token | 60 days, rotated on every refresh, the old one blacklisted; logout revokes it | `SIMPLE_JWT`, `apps/users/views.py` (`logout`) |
+| Access token | SimpleJWT, 2 h lifetime, `Authorization: Bearer`; held only in memory, never in storage | `SIMPLE_JWT` in `backend/nudge/settings.py`, `frontend/src/api/client.js` |
+| Refresh token | 60 days, in the `nudge_refresh` cookie (httpOnly, `SameSite=Strict`, path `/api/auth/`, `Secure` per `SESSION_COOKIE_SECURE`, as the admin session and CSRF cookies); rotated on every refresh, the old one blacklisted, with a 10 s reuse window (a token rotated that recently is accepted once more, within its own session, for an active account: every token of a login carries its `sid`); logout revokes the whole session (`RevokedRefreshSession`); the cookie path checks `Origin`; logout also clears the cookie | `SIMPLE_JWT`, `apps/users/auth_cookies.py`, `apps/users/views.py` (`refresh_session`, `logout`) |
 | Login | Email code (`OTP_MAX_ATTEMPTS = 5` per code) or password; password lockout after `LOGIN_LOCKOUT_ATTEMPTS = 5` failures in `LOGIN_LOCKOUT_WINDOW` (15 min), shared by `auth/token/` | `apps/users/services.py`, `apps/users/models.py` (`failed_logins`) |
 | Throttles | Per IP: `login_start` 10/h, `login_verify` 10/min, `auth` 5/min; per destination email: `email_dest` 3/h; per user: `change_password` 5/h (all `9999` under `DEBUG`) | `DEFAULT_THROTTLE_RATES` in `settings.py`, `apps/users/throttles.py` |
 | Sign-up | Disposable email domains blocked (`BLOCK_DISPOSABLE_EMAIL`, on unless `DEBUG`); list synced weekly by a workflow | `apps/users/email_validation.py`, `disposable_email_domains*.txt` |

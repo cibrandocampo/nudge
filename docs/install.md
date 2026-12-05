@@ -65,7 +65,6 @@ break URL parsing.
 ```env
 DJANGO_ALLOWED_HOSTS=nudge.example.com,localhost
 CORS_ALLOWED_ORIGINS=https://nudge.example.com
-VITE_API_BASE_URL=https://nudge.example.com/api
 ```
 
 > `localhost` must stay in `DJANGO_ALLOWED_HOSTS`: the Docker healthcheck talks
@@ -74,6 +73,9 @@ VITE_API_BASE_URL=https://nudge.example.com/api
 
 > Reaching the app by IP during setup, before DNS or the proxy are ready? Add
 > that address too: `DJANGO_ALLOWED_HOSTS=nudge.example.com,localhost,192.168.1.10`.
+> Over plain HTTP the browser does not keep the session cookie (it is `Secure`,
+> like the admin's): you can sign in, but each reload asks you to sign in again
+> until the app is served over HTTPS.
 
 Every other option is documented in [configuration.md](configuration.md).
 

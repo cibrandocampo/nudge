@@ -186,7 +186,7 @@ pip install py-vapid && vapid --gen
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `VITE_API_BASE_URL` | — | Backend API URL without trailing slash (e.g., `https://yourdomain.com/api`) |
+| `VITE_API_BASE_URL` | — | **Deprecated and ignored** since v2.10: the app calls its API on its own origin (`/api`), which the refresh cookie needs. The published image never read it. Safe to delete from `.env` |
 | `VITE_VAPID_PUBLIC_KEY` | — | Same value as `VAPID_PUBLIC_KEY` (exposed to browser) |
 
 ## Offline sync safeguards

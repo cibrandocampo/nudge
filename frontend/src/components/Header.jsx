@@ -1,3 +1,4 @@
+import { getAccessToken, refreshSession } from '../api/client'
 import { useTranslation } from 'react-i18next'
 import { useAuth } from '../contexts/AuthContext'
 import PendingBadge from './PendingBadge'
@@ -9,8 +10,10 @@ export default function Header() {
   const { user } = useAuth()
   const { t } = useTranslation()
 
-  const goToAdmin = () => {
-    const token = localStorage.getItem('access_token')
+  const goToAdmin = async () => {
+    // The access token is held in memory; a fresh page may not have one yet.
+    const token = getAccessToken() ?? (await refreshSession().catch(() => null))
+    if (!token) return
     const form = document.createElement('form')
     form.method = 'POST'
     form.action = '/api/auth/admin-access/'

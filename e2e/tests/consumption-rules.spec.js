@@ -20,7 +20,7 @@ import { SEED, loginAsUser1, resetSeed, goToDashboard, goToStockDetail, markRout
 /** The stock as the API returns it, looked up by name. */
 async function fetchStock(page, name) {
   return page.evaluate(async (stockName) => {
-    const token = localStorage.getItem('access_token')
+    const token = await window.e2eToken()
     const res = await fetch('/api/stock/', { headers: { Authorization: `Bearer ${token}` } })
     const data = await res.json()
     return (data.results ?? data).find((s) => s.name === stockName)

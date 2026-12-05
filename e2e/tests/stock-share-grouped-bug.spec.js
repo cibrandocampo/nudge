@@ -73,7 +73,7 @@ test('shared stock in a group is visible to recipient (grouped-stock bug)', asyn
   // ── 5. Share the stock with user2 via API ─────────────────────────────
   await page.evaluate(
     async ({ sName, contactUsername }) => {
-      const token = localStorage.getItem('access_token')
+      const token = await window.e2eToken()
       const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
 
       const contacts = await fetch('/api/auth/contacts/', { headers }).then((r) => r.json())

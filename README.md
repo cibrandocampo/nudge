@@ -93,7 +93,7 @@ cp .env.example .env
 
 Fill in `.env` — at minimum `DJANGO_SECRET_KEY`, the database and Redis
 passwords, `ADMIN_PASSWORD`, your domain in `DJANGO_ALLOWED_HOSTS` /
-`CORS_ALLOWED_ORIGINS` / `VITE_API_BASE_URL`, and the VAPID key pair if you want
+`CORS_ALLOWED_ORIGINS` / `CSRF_TRUSTED_ORIGINS`, and the VAPID key pair if you want
 push notifications. Then:
 
 ```bash

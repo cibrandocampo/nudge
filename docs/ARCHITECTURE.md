@@ -235,7 +235,7 @@ Every user carries an `auth_method` field — either `'otp'` or `'password'` —
 **Login is a two-step wizard, identical on the frontend regardless of method**:
 
 1. `POST /api/auth/login/start/ { email }` — the backend looks up the user by email and answers with `{ method: 'otp' | 'password' }`. For OTP users (and for self-signups when `ALLOW_SELF_SIGNUP=True`) a 6-digit code is hashed, persisted as a `LoginCode` row, and enqueued for email delivery via Celery. Password users get the method back with no email side-effect.
-2. `POST /api/auth/login/verify/ { email, code | password }` — validates the proof and returns `{ access, refresh, is_new }`. `is_new` is true when the user has no `first_name` / `last_name` yet, signalling that the frontend should render the onboarding step (capture name + last name → `PATCH /api/auth/me/`) before the dashboard.
+2. `POST /api/auth/login/verify/ { email, code | password }` — validates the proof and returns `{ access, is_new }` and sets the refresh token as the `nudge_refresh` cookie (httpOnly, `SameSite=Strict`, path `/api/auth/`). The body still carries `refresh` for one version, for installed PWAs that keep it in `localStorage`. `is_new` is true when the user has no `first_name` / `last_name` yet, signalling that the frontend should render the onboarding step (capture name + last name → `PATCH /api/auth/me/`) before the dashboard.
 
 **OTP codes** are 6 digits, expire in 10 minutes, allow 5 attempts. Only the SHA-256 hash is stored. A daily Celery beat task (`cleanup_login_codes`) sweeps rows past their `expires_at`.
 
@@ -252,7 +252,7 @@ Every user carries an `auth_method` field — either `'otp'` or `'password'` —
 
 **Branding**: outbound emails (welcome + login code) are sent as multipart text/HTML with the Nudge logo embedded as CID. The HTML footer links back to `NUDGE_SITE_URL` (env var); leave it empty to render just "Nudge" without a link. Templates live in `backend/templates/emails/{login_code,welcome_signup}/{en,es,gl}.body.html` and extend a shared `_layout.html`.
 
-**JWT lifetimes**: access tokens last 2 hours, refresh tokens 60 days. Tokens are stored in `localStorage` (acceptable for a self-hosted personal instance). The API client refreshes the access token automatically on 401 and retries the original request. The long refresh window keeps interactive logins infrequent given each one costs an email round-trip for OTP users.
+**JWT lifetimes**: access tokens last 2 hours, refresh tokens 60 days. The access token lives only in the page's memory (`api/client.js`), never in storage; the refresh token is the httpOnly `nudge_refresh` cookie, out of JavaScript's reach. Every start refreshes once through the cookie and loads the user before the session counts as active; offline, the persisted user stays. On a 401 the client refreshes once (one refresh at a time, serialised across tabs with Web Locks) and resends; only a 401 from the refresh ends the session. A sign-out leaves a `nudge_signed_out` mark until the server has revoked the cookie, so one made offline is not undone by the next start. A session still in `localStorage` (before v2.10) is handed over once through the refresh body and removed. The long refresh window keeps interactive logins infrequent given each one costs an email round-trip for OTP users.
 
 **Username phase-out**: the legacy `username` field still exists on `AbstractUser` as an internal identifier (auto-generated on self-signup from the email local-part with a numeric suffix on collision). The frontend never renders it — display name is "first + last" (helper `getDisplayName(user)`), falling back to email when names are absent.
 
@@ -264,9 +264,10 @@ The legacy endpoint `POST /api/auth/token/` (username + password) is kept operat
 |--------|------|-------------|
 | GET | `/api/auth/config/` | Public, unauthenticated. Returns `{ allow_self_signup }` so `/login` can adapt its copy |
 | POST | `/api/auth/login/start/` | Step 1 of the email-OTP / password wizard — returns `{ method }` |
-| POST | `/api/auth/login/verify/` | Step 2 — accepts `{ code }` or `{ password }`, returns `{ access, refresh, is_new }` |
+| POST | `/api/auth/login/verify/` | Step 2 — accepts `{ code }` or `{ password }`, returns `{ access, is_new }` + the refresh cookie (and `refresh` in the body for one version) |
 | POST | `/api/auth/token/` | Legacy username+password login (kept for `admin-access`) |
-| POST | `/api/auth/refresh/` | Refresh JWT |
+| POST | `/api/auth/refresh/` | Rotates the refresh token: `{ access }` + a new cookie. From the cookie (Origin checked) or, for one version, the body (then `refresh` comes back in the body too). A token rotated in the last 10 s (its successor lost on the way, or two tabs at once) is accepted once more within its own session (reuse window, tracked by the `sid` claim every token of a login carries); `401` clears the cookie |
+| POST | `/api/auth/logout/` | Revokes the session: blacklists the refresh token, revokes its `sid` (no token of that login refreshes again) and clears the cookie. Always `204` |
 | GET / PATCH | `/api/auth/me/` | Current user — PATCH accepts `first_name`/`last_name` for onboarding |
 | GET / POST / DELETE | `/api/auth/contacts/` | Contacts — POST adds by exact email match |
 | GET | `/api/dashboard/` | Due + upcoming routines |

@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto'
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { api } from '../../api/client'
+import { api, setAccessToken } from '../../api/client'
 import { mockConflict, mockNetworkError } from '../../test/mocks/handlers'
 import { server } from '../../test/mocks/server'
 import { clear, enqueue, list, remove } from '../queue'
@@ -574,6 +574,45 @@ describe('offline sync worker', () => {
   })
 
   // ── T064: backoff retries + bootstrap cleanup ─────────────────────────────
+
+  // T082: the access token lives in memory only. After a reload the queue
+  // replays with none (or an expired one) and must renew it through the cookie.
+  describe('replay after a reload', () => {
+    afterEach(() => setAccessToken(null))
+
+    it('renews the access token through the refresh cookie and replays the write once', async () => {
+      initSyncWorker(fakeQueryClient())
+      setAccessToken('expired')
+      const auths = []
+      server.use(
+        http.post(`${BASE}/routines/1/log/`, ({ request }) => {
+          auths.push(request.headers.get('Authorization'))
+          return auths.length === 1
+            ? new HttpResponse(null, { status: 401 })
+            : HttpResponse.json({ id: 10 }, { status: 201 })
+        }),
+      )
+      await enqueue(pendingEntry())
+      await processQueue()
+
+      expect(auths).toEqual(['Bearer expired', 'Bearer new-access'])
+      expect(await list()).toHaveLength(0)
+    })
+
+    it('keeps the write for a later retry when the token cannot be renewed right now', async () => {
+      initSyncWorker(fakeQueryClient())
+      server.use(
+        http.post(`${BASE}/routines/1/log/`, () => new HttpResponse(null, { status: 401 })),
+        http.post(`${BASE}/auth/refresh/`, () => new HttpResponse(null, { status: 429 })),
+      )
+      await enqueue(pendingEntry())
+      await processQueue()
+
+      const [entry] = await list()
+      expect(entry.status).toBe('pending')
+      expect(entry.retryCount).toBe(1)
+    })
+  })
 
   describe('retry backoff', () => {
     // After T154, the api client reclassifies 502/503/504 as OfflineError

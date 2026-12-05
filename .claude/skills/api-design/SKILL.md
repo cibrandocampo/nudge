@@ -95,7 +95,12 @@ rows to prove there is no N+1.
   permission is `IsAuthenticated` (`REST_FRAMEWORK` in `settings.py`). Object access through
   filtered querysets and `apps/core/permissions.py` (`IsOwner`).
 - `auth/login/start/` → email code or password; `auth/login/verify/`; `auth/refresh/`;
-  `auth/logout/` revokes the refresh token; `auth/me/` reads and updates the profile.
+  `auth/logout/` revokes the refresh token and clears its cookie; `auth/me/` reads and updates the
+  profile. The refresh token travels in the httpOnly `nudge_refresh` cookie (path `/api/auth/`);
+  `auth/refresh/` answers `{access}`; a token rotated in the last 10 s (its successor lost on
+  the way, or sent by two tabs at once) is accepted once more within its own session (the `sid`
+  claim). `auth/logout/` revokes the whole session (`RevokedRefreshSession`), so no token of it
+  refreshes again, forks included. The body path (`refresh` in and out) stays for one version.
 - Throttles: the scopes in `DEFAULT_THROTTLE_RATES` (`auth`, `login_start`, `login_verify`,
   `email_dest`, `change_password`), raised to `9999/…` under `DEBUG`.
 
