@@ -20,6 +20,7 @@ import { useToast } from '../components/useToast'
 import { useEditMode } from '../hooks/useEditMode'
 import { useConsumeOne } from '../hooks/useConsumeOne'
 import { useServerReachable } from '../hooks/useServerReachable'
+import { afterOverlayClosed } from '../hooks/useOverlay'
 import { useStock, useStockGroups, useStockList } from '../hooks/useStock'
 import { useStockConsumptions } from '../hooks/useEntries'
 import { useCreateStockLot } from '../hooks/mutations/useCreateStockLot'
@@ -238,7 +239,8 @@ export default function StockDetailPage() {
     }
     try {
       await deleteStock.mutateAsync({ stockId, stockName: stock.name, updatedAt: stock.updated_at })
-      navigate('/inventory')
+      // Replace: back must not return to the page of a stock that is gone.
+      afterOverlayClosed(() => navigate('/inventory', { replace: true }))
     } catch (err) {
       showToast({ type: 'error', message: errorToastMessage(err, t) })
     }

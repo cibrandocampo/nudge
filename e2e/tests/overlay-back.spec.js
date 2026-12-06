@@ -4,6 +4,7 @@ import { buildFakeCameraVideo, fakeCameraArgs } from '../fakeCamera.js'
 import {
   SEED,
   chooseFromMoreMenu,
+  createRoutine,
   goToDashboard,
   goToHistory,
   goToInventory,
@@ -102,14 +103,18 @@ test.describe('Android back with an overlay open', () => {
     await expect(page).toHaveURL('/')
   })
 
-  test('a confirmed delete keeps its navigation, and back does not reopen the modal', async ({ page }) => {
+  // A delete takes the deleted page's place in the history (#183): back must
+  // not open the page of something that is gone, nor reopen the modal.
+  test('after deleting a product, back stays on the inventory', async ({ page }) => {
     const name = `Back delete ${Date.now()}`
     await goToInventory(page)
     await page.getByRole('button', { name: '+ New' }).click()
     await page.getByPlaceholder(/ibuprofen/i).fill(name)
     await page.getByRole('button', { name: 'Create' }).click()
     await expect(page).toHaveURL(/\/inventory\/\d+$/)
-    const productUrl = page.url()
+    await goToInventory(page)
+    await page.getByRole('link', { name }).click()
+    await expect(page).toHaveURL(/\/inventory\/\d+$/)
 
     await chooseFromMoreMenu(page, 'menu-delete')
     await dialog(page).getByRole('button', { name: 'Delete stock' }).click()
@@ -117,9 +122,28 @@ test.describe('Android back with an overlay open', () => {
 
     await page.goBack()
 
-    await expect.poll(() => page.url()).toBe(productUrl)
+    await expect(page).toHaveURL('/inventory')
+    await expect(page.getByRole('button', { name: '+ New' })).toBeVisible()
+    await expect(page.getByText('Stock not found.')).toHaveCount(0)
     await expect(dialog(page)).toHaveCount(0)
-    await expect(page.getByText('Stock not found.')).toBeVisible()
+  })
+
+  test('after deleting a routine, back stays on the routines', async ({ page }) => {
+    const name = `Back delete ${Date.now()}`
+    await createRoutine(page, { name })
+    await goToDashboard(page)
+    await page.getByRole('link', { name }).first().click()
+    await expect(page).toHaveURL(/\/routines\/\d+$/)
+
+    await chooseFromMoreMenu(page, 'menu-delete')
+    await dialog(page).getByRole('button', { name: 'Delete' }).click()
+    await expect(page).toHaveURL('/')
+
+    await page.goBack()
+
+    await expect(page).toHaveURL('/')
+    await expect(page.getByText('Routine not found.')).toHaveCount(0)
+    await expect(dialog(page)).toHaveCount(0)
   })
 
   test('reloading with a modal open shows the page, and back then leaves it', async ({ page }) => {

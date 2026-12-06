@@ -1,6 +1,6 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
-import { Route, Routes } from 'react-router-dom'
+import { Route, Routes, useNavigationType } from 'react-router-dom'
 import { clear, enqueue, list } from '../../offline/queue'
 import { mockNetworkError } from '../../test/mocks/handlers'
 import { server } from '../../test/mocks/server'
@@ -23,11 +23,24 @@ async function menuItem(user, name) {
   return screen.getByRole('menuitem', { name })
 }
 
+// How the page was reached: a delete must replace the deleted routine's entry.
+function NavType() {
+  return <span data-testid="nav-type">{useNavigationType()}</span>
+}
+
 function renderDetail(overrides = {}) {
   return renderWithProviders(
     <Routes>
       <Route path="/routines/:id" element={<RoutineDetailPage />} />
-      <Route path="/" element={<div>Home</div>} />
+      <Route
+        path="/"
+        element={
+          <>
+            <div>Home</div>
+            <NavType />
+          </>
+        }
+      />
     </Routes>,
     { initialEntries: ['/routines/1'], ...overrides },
   )
@@ -206,6 +219,8 @@ describe('RoutineDetailPage', () => {
     expect(screen.getByText(/Delete "Take vitamins"/)).toBeInTheDocument()
     await user.click(screen.getAllByText('Delete').find((btn) => btn.closest('[role="dialog"]')))
     await waitFor(() => expect(screen.getByText('Home')).toBeInTheDocument())
+    expect(screen.getByTestId('nav-type')).toHaveTextContent('REPLACE')
+    expect(screen.getByTestId('nav-type')).toHaveTextContent('REPLACE')
   })
 
   it('Cancel in the delete confirmation keeps the routine', async () => {
