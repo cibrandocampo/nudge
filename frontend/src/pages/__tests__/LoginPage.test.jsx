@@ -1,5 +1,6 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { mockFinePointer, renderWithProviders } from '../../test/helpers'
+import { Route, Routes } from 'react-router-dom'
 import LoginPage from '../LoginPage'
 
 const mockNavigate = vi.fn()
@@ -24,7 +25,9 @@ describe('LoginPage — wizard (T196)', () => {
     const loginStart = vi.fn().mockResolvedValue({ method: 'password' })
     const verifyErr = Object.assign(new Error('login_verify_failed'), { status: 400 })
     const loginVerify = vi.fn().mockRejectedValue(verifyErr)
-    const { user } = renderWithProviders(<LoginPage />, { auth: { loginStart, loginVerify, isNewUser: false } })
+    const { user } = renderWithProviders(<LoginPage />, {
+      auth: { user: null, loginStart, loginVerify, isNewUser: false },
+    })
     await user.type(screen.getByPlaceholderText('Email'), 'admin@example.com')
     await user.click(screen.getByText('Continue'))
     const password = await screen.findByPlaceholderText('Password')
@@ -38,7 +41,7 @@ describe('LoginPage — wizard (T196)', () => {
 
   it('does not mark the field as wrong on a rate limit', async () => {
     const loginStart = vi.fn().mockRejectedValue(Object.assign(new Error('limited'), { status: 429 }))
-    const { user } = renderWithProviders(<LoginPage />, { auth: { loginStart, isNewUser: false } })
+    const { user } = renderWithProviders(<LoginPage />, { auth: { user: null, loginStart, isNewUser: false } })
     await user.type(screen.getByPlaceholderText('Email'), 'admin@example.com')
 
     await user.click(screen.getByText('Continue'))
@@ -48,20 +51,22 @@ describe('LoginPage — wizard (T196)', () => {
   })
 
   it('does not open the keyboard by itself on a touch screen', () => {
-    renderWithProviders(<LoginPage />, { auth: { isNewUser: false } })
+    renderWithProviders(<LoginPage />, { auth: { user: null, isNewUser: false } })
     expect(screen.getByPlaceholderText('Email')).not.toHaveFocus()
   })
 
   it('focuses the email with a mouse', () => {
     mockFinePointer()
-    renderWithProviders(<LoginPage />, { auth: { isNewUser: false } })
+    renderWithProviders(<LoginPage />, { auth: { user: null, isNewUser: false } })
     expect(screen.getByPlaceholderText('Email')).toHaveFocus()
   })
 
   it('OTP login of an existing user navigates to /', async () => {
     const loginStart = vi.fn().mockResolvedValue({ method: 'otp' })
     const loginVerify = vi.fn().mockResolvedValue({ is_new: false })
-    const { user } = renderWithProviders(<LoginPage />, { auth: { loginStart, loginVerify, isNewUser: false } })
+    const { user } = renderWithProviders(<LoginPage />, {
+      auth: { user: null, loginStart, loginVerify, isNewUser: false },
+    })
 
     await user.type(screen.getByPlaceholderText('Email'), 'user@example.com')
     await user.click(screen.getByText('Continue'))
@@ -81,7 +86,7 @@ describe('LoginPage — wizard (T196)', () => {
     const loginVerify = vi.fn().mockResolvedValue({ is_new: true })
     const completeProfile = vi.fn().mockResolvedValue(undefined)
     const { user } = renderWithProviders(<LoginPage />, {
-      auth: { loginStart, loginVerify, completeProfile, isNewUser: false },
+      auth: { user: null, loginStart, loginVerify, completeProfile, isNewUser: false },
     })
 
     await user.type(screen.getByPlaceholderText('Email'), 'fresh@example.com')
@@ -106,7 +111,9 @@ describe('LoginPage — wizard (T196)', () => {
   it('Password login of a non-new user navigates to /', async () => {
     const loginStart = vi.fn().mockResolvedValue({ method: 'password' })
     const loginVerify = vi.fn().mockResolvedValue({ is_new: false })
-    const { user } = renderWithProviders(<LoginPage />, { auth: { loginStart, loginVerify, isNewUser: false } })
+    const { user } = renderWithProviders(<LoginPage />, {
+      auth: { user: null, loginStart, loginVerify, isNewUser: false },
+    })
 
     await user.type(screen.getByPlaceholderText('Email'), 'admin@example.com')
     await user.click(screen.getByText('Continue'))
@@ -123,7 +130,7 @@ describe('LoginPage — wizard (T196)', () => {
 
   it('shows user_not_found error and stays on the email step', async () => {
     const loginStart = vi.fn().mockRejectedValue(new Error('user_not_found'))
-    const { user } = renderWithProviders(<LoginPage />, { auth: { loginStart, isNewUser: false } })
+    const { user } = renderWithProviders(<LoginPage />, { auth: { user: null, loginStart, isNewUser: false } })
 
     await user.type(screen.getByPlaceholderText('Email'), 'ghost@example.com')
     await user.click(screen.getByText('Continue'))
@@ -138,7 +145,7 @@ describe('LoginPage — wizard (T196)', () => {
     const err = new Error('login_start_failed')
     err.status = 429
     const loginStart = vi.fn().mockRejectedValue(err)
-    const { user } = renderWithProviders(<LoginPage />, { auth: { loginStart, isNewUser: false } })
+    const { user } = renderWithProviders(<LoginPage />, { auth: { user: null, loginStart, isNewUser: false } })
 
     await user.type(screen.getByPlaceholderText('Email'), 'u@x.com')
     await user.click(screen.getByText('Continue'))
@@ -151,7 +158,9 @@ describe('LoginPage — wizard (T196)', () => {
     const verifyErr = new Error('login_verify_failed')
     verifyErr.status = 400
     const loginVerify = vi.fn().mockRejectedValue(verifyErr)
-    const { user } = renderWithProviders(<LoginPage />, { auth: { loginStart, loginVerify, isNewUser: false } })
+    const { user } = renderWithProviders(<LoginPage />, {
+      auth: { user: null, loginStart, loginVerify, isNewUser: false },
+    })
 
     await user.type(screen.getByPlaceholderText('Email'), 'u@x.com')
     await user.click(screen.getByText('Continue'))
@@ -169,7 +178,7 @@ describe('LoginPage — wizard (T196)', () => {
 
   it('"Back" from the OTP step returns to the email step and clears state', async () => {
     const loginStart = vi.fn().mockResolvedValue({ method: 'otp' })
-    const { user } = renderWithProviders(<LoginPage />, { auth: { loginStart, isNewUser: false } })
+    const { user } = renderWithProviders(<LoginPage />, { auth: { user: null, loginStart, isNewUser: false } })
 
     await user.type(screen.getByPlaceholderText('Email'), 'u@x.com')
     await user.click(screen.getByText('Continue'))
@@ -188,7 +197,7 @@ describe('LoginPage — wizard (T196)', () => {
 
   it('Resend button is disabled while the cooldown is ticking', async () => {
     const loginStart = vi.fn().mockResolvedValue({ method: 'otp' })
-    const { user } = renderWithProviders(<LoginPage />, { auth: { loginStart, isNewUser: false } })
+    const { user } = renderWithProviders(<LoginPage />, { auth: { user: null, loginStart, isNewUser: false } })
 
     await user.type(screen.getByPlaceholderText('Email'), 'u@x.com')
     await user.click(screen.getByText('Continue'))
@@ -208,7 +217,7 @@ describe('LoginPage — wizard (T196)', () => {
   // ── Onboarding gate jump-in ──────────────────────────────────────────────
 
   it('Jumps straight to the name step when mounted with isNewUser=true', () => {
-    renderWithProviders(<LoginPage />, { auth: { isNewUser: true } })
+    renderWithProviders(<LoginPage />, { auth: { user: null, isNewUser: true } })
     expect(screen.getByText('Welcome to Nudge!')).toBeInTheDocument()
     expect(screen.queryByPlaceholderText('Email')).not.toBeInTheDocument()
   })
@@ -218,7 +227,9 @@ describe('LoginPage — wizard (T196)', () => {
   it('Auto-submits the OTP as soon as the 6th digit is entered (no click needed)', async () => {
     const loginStart = vi.fn().mockResolvedValue({ method: 'otp' })
     const loginVerify = vi.fn().mockResolvedValue({ is_new: false })
-    const { user } = renderWithProviders(<LoginPage />, { auth: { loginStart, loginVerify, isNewUser: false } })
+    const { user } = renderWithProviders(<LoginPage />, {
+      auth: { user: null, loginStart, loginVerify, isNewUser: false },
+    })
 
     await user.type(screen.getByPlaceholderText('Email'), 'auto@example.com')
     await user.click(screen.getByText('Continue'))
@@ -236,7 +247,9 @@ describe('LoginPage — wizard (T196)', () => {
   it('Auto-submit only fires once per attempt (typing past 6 chars is impossible)', async () => {
     const loginStart = vi.fn().mockResolvedValue({ method: 'otp' })
     const loginVerify = vi.fn().mockResolvedValue({ is_new: false })
-    const { user } = renderWithProviders(<LoginPage />, { auth: { loginStart, loginVerify, isNewUser: false } })
+    const { user } = renderWithProviders(<LoginPage />, {
+      auth: { user: null, loginStart, loginVerify, isNewUser: false },
+    })
 
     await user.type(screen.getByPlaceholderText('Email'), 'auto@example.com')
     await user.click(screen.getByText('Continue'))
@@ -253,20 +266,20 @@ describe('LoginPage — wizard (T196)', () => {
   // ── Email-step copy reflects ALLOW_SELF_SIGNUP ──────────────────────────
 
   it('Shows "Sign in or create an account" when self-signup is enabled', () => {
-    renderWithProviders(<LoginPage />, { auth: { allowSelfSignup: true } })
+    renderWithProviders(<LoginPage />, { auth: { user: null, allowSelfSignup: true } })
     expect(screen.getByRole('heading', { level: 1, name: 'Sign in or create an account' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Sign in' })).not.toBeInTheDocument()
   })
 
   it('Shows "Sign in" when self-signup is disabled', () => {
-    renderWithProviders(<LoginPage />, { auth: { allowSelfSignup: false } })
+    renderWithProviders(<LoginPage />, { auth: { user: null, allowSelfSignup: false } })
     // The first screen has its h1 (#169).
     expect(screen.getByRole('heading', { level: 1, name: 'Sign in' })).toBeInTheDocument()
     expect(screen.queryByText('Sign in or create an account')).not.toBeInTheDocument()
   })
 
   it('shows no title until the auth config has loaded, yet keeps a hidden h1', () => {
-    renderWithProviders(<LoginPage />, { auth: { allowSelfSignup: null } })
+    renderWithProviders(<LoginPage />, { auth: { user: null, allowSelfSignup: null } })
     // Neither visible title yet: they would flicker. The screen still has its
     // h1 for assistive tech (#169), hidden from sight.
     const heading = screen.getByRole('heading', { level: 1, name: 'Sign in' })
@@ -278,7 +291,7 @@ describe('LoginPage — wizard (T196)', () => {
 
   it('Rejects empty name submissions on the name step', async () => {
     const completeProfile = vi.fn()
-    const { user } = renderWithProviders(<LoginPage />, { auth: { completeProfile, isNewUser: true } })
+    const { user } = renderWithProviders(<LoginPage />, { auth: { user: null, completeProfile, isNewUser: true } })
 
     // Submit-button disabled when fields are blank; type whitespace and
     // confirm the client-side guard fires.
@@ -295,7 +308,7 @@ describe('LoginPage — wizard (T196)', () => {
     // future Enter-key paths). Asserts the error appears AND the auth
     // call is never made.
     const completeProfile = vi.fn()
-    renderWithProviders(<LoginPage />, { auth: { completeProfile, isNewUser: true } })
+    renderWithProviders(<LoginPage />, { auth: { user: null, completeProfile, isNewUser: true } })
     const firstName = screen.getByPlaceholderText('First name')
     fireEvent.submit(firstName.closest('form'))
     expect(screen.getByRole('alert')).toHaveTextContent('First and last name are required.')
@@ -304,7 +317,7 @@ describe('LoginPage — wizard (T196)', () => {
 
   it('shows the generic error when completeProfile rejects', async () => {
     const completeProfile = vi.fn().mockRejectedValue(new Error('boom'))
-    const { user } = renderWithProviders(<LoginPage />, { auth: { completeProfile, isNewUser: true } })
+    const { user } = renderWithProviders(<LoginPage />, { auth: { user: null, completeProfile, isNewUser: true } })
     await user.type(screen.getByPlaceholderText('First name'), 'Ada')
     await user.type(screen.getByPlaceholderText('Last name'), 'Lovelace')
     await user.click(screen.getByRole('button', { name: 'Continue' }))
@@ -316,7 +329,7 @@ describe('LoginPage — wizard (T196)', () => {
 
   it('falls back to the generic error when loginStart rejects without a known shape', async () => {
     const loginStart = vi.fn().mockRejectedValue(new Error('unexpected'))
-    const { user } = renderWithProviders(<LoginPage />, { auth: { loginStart, isNewUser: false } })
+    const { user } = renderWithProviders(<LoginPage />, { auth: { user: null, loginStart, isNewUser: false } })
 
     await user.type(screen.getByPlaceholderText('Email'), 'u@x.com')
     await user.click(screen.getByText('Continue'))
@@ -332,7 +345,9 @@ describe('LoginPage — wizard (T196)', () => {
     // when the code length is < 6.
     const loginStart = vi.fn().mockResolvedValue({ method: 'otp' })
     const loginVerify = vi.fn().mockResolvedValue({ is_new: false })
-    const { user } = renderWithProviders(<LoginPage />, { auth: { loginStart, loginVerify, isNewUser: false } })
+    const { user } = renderWithProviders(<LoginPage />, {
+      auth: { user: null, loginStart, loginVerify, isNewUser: false },
+    })
 
     await user.type(screen.getByPlaceholderText('Email'), 'u@x.com')
     await user.click(screen.getByText('Continue'))
@@ -350,7 +365,9 @@ describe('LoginPage — wizard (T196)', () => {
     const verifyErr = new Error('login_verify_failed')
     verifyErr.status = 400
     const loginVerify = vi.fn().mockRejectedValue(verifyErr)
-    const { user } = renderWithProviders(<LoginPage />, { auth: { loginStart, loginVerify, isNewUser: false } })
+    const { user } = renderWithProviders(<LoginPage />, {
+      auth: { user: null, loginStart, loginVerify, isNewUser: false },
+    })
 
     await user.type(screen.getByPlaceholderText('Email'), 'admin@example.com')
     await user.click(screen.getByText('Continue'))
@@ -368,7 +385,9 @@ describe('LoginPage — wizard (T196)', () => {
     const verifyErr = new Error('login_verify_failed')
     verifyErr.status = 429
     const loginVerify = vi.fn().mockRejectedValue(verifyErr)
-    const { user } = renderWithProviders(<LoginPage />, { auth: { loginStart, loginVerify, isNewUser: false } })
+    const { user } = renderWithProviders(<LoginPage />, {
+      auth: { user: null, loginStart, loginVerify, isNewUser: false },
+    })
 
     await user.type(screen.getByPlaceholderText('Email'), 'admin@example.com')
     await user.click(screen.getByText('Continue'))
@@ -378,6 +397,29 @@ describe('LoginPage — wizard (T196)', () => {
     await user.click(screen.getByText('Sign in'))
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Too many attempts. Try again later.')
+  })
+
+  // ── Already signed in (#185) ─────────────────────────────────────────────
+
+  const atLogin = (auth) =>
+    renderWithProviders(
+      <Routes>
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/" element={<p>Home</p>} />
+      </Routes>,
+      { auth, initialEntries: ['/login'] },
+    )
+
+  it('sends a signed-in user home', () => {
+    atLogin({ isNewUser: false })
+    expect(screen.getByText('Home')).toBeInTheDocument()
+    expect(screen.queryByPlaceholderText('Email')).not.toBeInTheDocument()
+  })
+
+  it('keeps a signed-in user without a name on the name step', () => {
+    atLogin({ isNewUser: true })
+    expect(screen.queryByText('Home')).not.toBeInTheDocument()
+    expect(screen.getByPlaceholderText('First name')).toBeInTheDocument()
   })
 
   // Note: handleResend (lines 134–145 in LoginPage.jsx) stays uncovered
