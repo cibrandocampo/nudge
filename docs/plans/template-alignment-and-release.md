@@ -249,6 +249,14 @@ failure becomes a GitHub issue; the user decides which ones block the release.
 - the tag;
 - the GitHub release.
 
+**4c and 4d implemented** (2026-12-06). The phone pass turned up fixes that shipped before the tag:
+#186, #188 (swipe vibration, the due strip), #189 (Back after a delete, #183), #190 (where the
+national code is printed), #191 (session id on tokens from before 4b, #179), #192 (`/login` while
+signed in, #185) and #193 (no empty dashboard headings, #184). Lot rows of uneven height stay open
+as #194. Release documentation in #195: README, the site, `docs/upgrade.md`, and the screenshots
+regenerated on a set-up device, plus one scene (`pending-actions.png`) that shows the notice of what
+a device still needs. Tagged `v2.10.0` on `a610483` and published as a GitHub release.
+
 ## Scope
 
 ### What is included
