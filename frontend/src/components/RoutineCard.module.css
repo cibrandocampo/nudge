@@ -195,10 +195,11 @@
   }
 
   .row[data-phase='rest'][data-status='due']:not([data-dragging='true']):not(:has(.check:focus-visible)) .actionLayer {
+    /* Solid, like the green and red strips. The warning dot keeps its ring
+       (its shape for WCAG 1.4.1); here the clip left only a 1 px dark line
+       on the outer edge, which read as a red fringe on the phone. The strip
+       repeats the dot; the dot and its text carry the status. */
     background: var(--c-warning);
-    /* Same ring as the warning dot: the clip leaves its left, top and bottom
-       edges, an outlined strip next to the solid green and red ones. */
-    box-shadow: inset 0 0 0 1px var(--c-warning-ring);
   }
 
   .row[data-phase='rest'][data-status='overdue']:not([data-dragging='true']):not(:has(.check:focus-visible))
