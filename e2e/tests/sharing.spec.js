@@ -33,58 +33,46 @@ test.describe('Sharing — Routines', () => {
   })
 
   test('share routine via API and verify the edit form reflects it', async ({ page }) => {
-    // Create a routine
-    await page.getByRole('link', { name: '+ New routine' }).click()
+    // Created and shared through the API, so the app holds no copy of the
+    // routine: the edit form can only fill from the server's answer. Created
+    // in the app, its cached copy (fresh for 30 s, shared with nobody) could
+    // open the modal before the refetch landed.
     const routineName = `Shared routine ${Date.now()}`
-    await page.getByPlaceholder(/change water filter/i).fill(routineName)
-    await page.getByRole('button', { name: 'Save' }).click()
-    await page.waitForURL(/\/routines\/\d+$/)
-
-    const routineId = page.url().match(/\/routines\/(\d+)$/)[1]
-
-    // Share via API — RoutineCard has no Share trigger; sharing is edited
-    // from the routine form, so setting via API + re-opening the form is
-    // the equivalent end-to-end round-trip.
-    await page.evaluate(
-      async ({ rid, contactUsername }) => {
+    const routineId = await page.evaluate(
+      async ({ name, contactEmail }) => {
         const token = await window.e2eToken()
         const headers = {
           Authorization: `Bearer ${token}`,
           'Content-Type': 'application/json',
         }
-        const contactsRes = await fetch('/api/auth/contacts/', { headers })
-        const contacts = await contactsRes.json()
-        const contact = contacts.find((c) => c.email === contactUsername)
-        if (!contact) throw new Error(`Contact ${contactUsername} not found`)
-
-        await fetch(`/api/routines/${rid}/`, {
-          method: 'PATCH',
+        const contacts = await (await fetch('/api/auth/contacts/', { headers })).json()
+        const contact = contacts.find((c) => c.email === contactEmail)
+        if (!contact) throw new Error(`Contact ${contactEmail} not found`)
+        const res = await fetch('/api/routines/', {
+          method: 'POST',
           headers,
-          body: JSON.stringify({ shared_with: [contact.id] }),
+          body: JSON.stringify({ name, interval_hours: 24, shared_with: [contact.id] }),
         })
+        if (!res.ok) throw new Error(`POST /api/routines/ -> ${res.status}: ${await res.text()}`)
+        return (await res.json()).id
       },
-      { rid: routineId, contactUsername: USER2.email },
+      { name: routineName, contactEmail: USER2.email },
     )
 
-    // Dashboard: the card should carry the passive shared badge.
-    await page.goto('/')
-    const card = page.getByTestId('routine-card').filter({ hasText: routineName })
-    await expect(card).toBeVisible()
-    await expect(card.getByTestId('shared-badge')).toBeVisible()
-
-    // Open the routine's edit form — the ShareModal should show USER2
-    // as already selected. The form starts from the cached routine (shared
-    // with nobody) and takes the fresh one when it arrives: wait for it, or
-    // the modal can open on the cached list.
-    const fresh = page.waitForResponse(
-      (r) => r.url().endsWith(`/api/routines/${routineId}/`) && r.request().method() === 'GET' && r.ok(),
-    )
+    // The edit form: the name shows once the server's routine has filled it,
+    // and the ShareModal then shows USER2 as already selected.
     await page.goto(`/routines/${routineId}/edit`)
-    await fresh
+    await expect(page.getByPlaceholder(/change water filter/i)).toHaveValue(routineName)
     await page.getByRole('button', { name: 'Share with…', exact: true }).click()
     const dialog = page.getByRole('dialog')
     await expect(dialog).toBeVisible()
     await expect(dialog.locator('li').filter({ hasText: USER2.name })).toHaveClass(/itemSelected/)
+
+    // Dashboard: the card carries the passive shared badge.
+    await page.goto('/')
+    const card = page.getByTestId('routine-card').filter({ hasText: routineName })
+    await expect(card).toBeVisible()
+    await expect(card.getByTestId('shared-badge')).toBeVisible()
   })
 
   test('shared routine visible to second user', async ({ page, browser }) => {
