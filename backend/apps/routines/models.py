@@ -145,11 +145,12 @@ class Stock(models.Model):
         Reserve counts as half a quarter: there is something left, less than a
         quarter. Only meaningful for a container stock.
 
-        Prefetch-aware like `quantity_available`: with `lots` and
-        `open_containers` prefetched it costs no query.
+        Prefetch-aware like `quantity_available`: with `lots` prefetched and the
+        unfinished bottles prefetched into `_unfinished_containers` (the stock
+        viewset does both) it costs no query.
         """
-        if "open_containers" in self.__dict__.get("_prefetched_objects_cache", {}):
-            levels = [c.level for c in self.open_containers.all() if c.finished_at is None]
+        if hasattr(self, "_unfinished_containers"):
+            levels = [c.level for c in self._unfinished_containers]
         else:
             levels = self.open_containers.filter(finished_at__isnull=True).values_list("level", flat=True)
         open_quarters = sum((Decimal(level) if level else Decimal("0.5")) for level in levels)

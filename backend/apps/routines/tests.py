@@ -9,6 +9,7 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, connection, transaction
 from django.db.migrations.executor import MigrationExecutor
+from django.db.models import Prefetch
 from django.test import TestCase, TransactionTestCase, override_settings
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
@@ -5230,7 +5231,9 @@ class QueryBudgetTests(APITestCase):
     # 7 → 8 in T094: the `pins` prefetch backing `is_pinned`. One query for the
     # whole page, not one per row — `UserStockPinTest` pins several stocks and
     # asserts the total is unchanged.
-    BUDGET_STOCK_LIST = 8
+    # 8 → 10 in T236: the `open_containers` and `level_readings` prefetches of
+    # container stocks. One query each for the whole page, whatever the kind.
+    BUDGET_STOCK_LIST = 10
     BUDGET_DASHBOARD = 4
     BUDGET_ENTRIES_LIST = 2
     BUDGET_STOCK_CONSUMPTIONS_LIST = 2
@@ -6878,7 +6881,239 @@ class ContainerActionsTest(APITestCase):
         OpenContainer.objects.create(stock=self.stock, opened_on=date.today(), level=3)
         OpenContainer.objects.create(stock=self.stock, opened_on=date.today(), level=0)
         OpenContainer.objects.create(stock=self.stock, opened_on=date.today(), level=4, finished_at=timezone.now())
-        stock = Stock.objects.prefetch_related("lots", "open_containers").get(pk=self.stock.pk)
+        unfinished = Prefetch(
+            "open_containers",
+            queryset=OpenContainer.objects.filter(finished_at__isnull=True),
+            to_attr="_unfinished_containers",
+        )
+        stock = Stock.objects.prefetch_related("lots", unfinished).get(pk=self.stock.pk)
         with self.assertNumQueries(0):
             self.assertEqual(stock.remaining_quarters(), Decimal("7.5"))
         self.assertEqual(Stock.objects.get(pk=self.stock.pk).remaining_quarters(), Decimal("7.5"))
+
+
+# ── Container stocks: what is left, estimate, severities (T236) ─────────────
+
+
+class ContainerEstimateAndSeverityTest(APITestCase):
+    def setUp(self):
+        self.user = make_user()
+        self.client.force_authenticate(user=self.user)
+        self.stock = Stock.objects.create(user=self.user, name="Syrup", kind=Stock.Kind.CONTAINER)
+
+    def _bottle(self, level=4, **kwargs):
+        return OpenContainer.objects.create(stock=self.stock, opened_on=date.today(), level=level, **kwargs)
+
+    def _reading(self, days_ago, quarters, by=None):
+        return LevelReading.objects.create(
+            stock=self.stock,
+            remaining_quarters=quarters,
+            recorded_by=by or self.user,
+            recorded_at=timezone.now() - timedelta(days=days_ago),
+        )
+
+    def _get(self):
+        response = self.client.get(f"/api/stock/{self.stock.id}/")
+        self.assertEqual(response.status_code, 200)
+        return response.json()
+
+    def test_the_stock_lists_its_open_bottles_with_discard_by(self):
+        self.stock.use_within_days = 28
+        self.stock.save()
+        self._bottle(level=3, label="Home")
+        self._bottle(level=1, finished_at=timezone.now())
+        data = self._get()
+        self.assertEqual(len(data["open_containers"]), 1)
+        bottle = data["open_containers"][0]
+        self.assertEqual((bottle["label"], bottle["level"]), ("Home", 3))
+        self.assertEqual(bottle["discard_by"], (date.today() + timedelta(days=28)).isoformat())
+        self.assertEqual(data["remaining_quarters"], 3.0)
+
+    def test_a_units_stock_has_no_remaining_quarters(self):
+        units = make_stock(self.user)
+        data = self.client.get(f"/api/stock/{units.id}/").json()
+        self.assertIsNone(data["remaining_quarters"])
+        self.assertEqual(data["open_containers"], [])
+
+    def test_one_reading_gives_no_estimate(self):
+        self._bottle()
+        self._reading(5, 4)
+        data = self._get()
+        self.assertIsNone(data["estimated_depletion_date"])
+        self.assertFalse(data["depletion_is_estimated"])
+
+    def test_readings_one_day_apart_give_no_estimate(self):
+        self._bottle(level=3)
+        self._reading(1, 4)
+        self._reading(0, 3)
+        self.assertIsNone(self._get()["estimated_depletion_date"])
+
+    def test_the_estimate_follows_the_drop(self):
+        make_lot(self.stock, quantity=1)
+        self._bottle(level=2)
+        # 4 quarters dropped over 8 days → half a quarter a day; 6 left → 12 days.
+        self._reading(8, 10)
+        self._reading(4, 8)
+        self._reading(0, 6)
+        data = self._get()
+        self.assertEqual(data["estimated_depletion_date"], (date.today() + timedelta(days=12)).isoformat())
+        self.assertTrue(data["depletion_is_estimated"])
+        self.assertEqual(data["daily_consumption_own"], 0.12)
+        self.assertIsNone(data["daily_consumption_shared"])
+
+    def test_an_opening_is_not_a_drop(self):
+        self._bottle(level=2)
+        # 4 → 2 is a drop of 2; 2 → 6 is an increase (an opening's undo, a bottle
+        # back among the sealed ones) and is ignored; 6 → 2 is a drop of 4.
+        self._reading(10, 4)
+        self._reading(6, 2)
+        self._reading(3, 6)
+        self._reading(0, 2)
+        # Drops: 2 + 4 = 6 over 10 days → 0.6 a day; 2 left → 3 days.
+        self.assertEqual(self._get()["estimated_depletion_date"], (date.today() + timedelta(days=3)).isoformat())
+
+    def test_readings_without_a_drop_give_no_estimate(self):
+        self._bottle()
+        self._reading(6, 4)
+        self._reading(0, 4)
+        self.assertIsNone(self._get()["estimated_depletion_date"])
+
+    def test_a_guests_drops_count_as_shared(self):
+        guest = make_user(username="guest")
+        self._bottle(level=2)
+        self._reading(4, 4)
+        self._reading(2, 3)
+        self._reading(0, 2, by=guest)
+        data = self._get()
+        self.assertEqual(data["daily_consumption_own"], 0.06)
+        self.assertEqual(data["daily_consumption_shared"], 0.06)
+
+    def test_readings_outside_the_window_are_ignored(self):
+        self._bottle(level=2)
+        self._reading(200, 8)
+        self._reading(1, 2)
+        self.assertIsNone(self._get()["estimated_depletion_date"])
+
+    def test_nothing_left_is_critical(self):
+        self.assertEqual(self._get()["stock_severity"], "critical")
+
+    def test_a_finished_bottle_does_not_count(self):
+        self._bottle(level=4, finished_at=timezone.now())
+        self.assertEqual(self._get()["stock_severity"], "critical")
+
+    def test_reserve_with_no_sealed_bottle_is_low(self):
+        self._bottle(level=0)
+        self._bottle(level=0)
+        self.assertEqual(self._get()["stock_severity"], "low")
+
+    def test_reserve_with_a_sealed_bottle_is_ok(self):
+        make_lot(self.stock, quantity=1)
+        self._bottle(level=0)
+        self.assertEqual(self._get()["stock_severity"], "ok")
+
+    def test_one_bottle_not_on_reserve_is_ok(self):
+        self._bottle(level=0)
+        self._bottle(level=2)
+        self.assertEqual(self._get()["stock_severity"], "ok")
+
+    def test_sealed_bottles_without_an_estimate_are_ok(self):
+        make_lot(self.stock, quantity=1)
+        self.assertEqual(self._get()["stock_severity"], "ok")
+
+    @override_settings(STOCK_SEVERITY_CRITICAL_DAYS=3, STOCK_SEVERITY_WARNING_DAYS=10)
+    def test_the_estimate_drives_the_severity(self):
+        self._bottle(level=2)
+        self._reading(10, 12)
+        self._reading(0, 2)
+        # 10 quarters in 10 days → 1 a day; 2 left → 2 days: critical.
+        self.assertEqual(self._get()["stock_severity"], "critical")
+
+    @override_settings(STOCK_SEVERITY_CRITICAL_DAYS=3, STOCK_SEVERITY_WARNING_DAYS=10)
+    def test_an_estimate_inside_the_warning_days_is_low(self):
+        self._bottle(level=4)
+        self._reading(8, 12)
+        self._reading(0, 4)
+        # 8 quarters in 8 days → 1 a day; 4 left → 4 days: low.
+        self.assertEqual(self._get()["stock_severity"], "low")
+
+    def test_the_kind_stays_locked_with_only_a_finished_bottle(self):
+        stock = Stock.objects.create(user=self.user, name="Old drops", kind=Stock.Kind.CONTAINER)
+        OpenContainer.objects.create(stock=stock, opened_on=date.today(), finished_at=timezone.now())
+        response = self.client.patch(f"/api/stock/{stock.id}/", {"kind": "units"}, format="json")
+        self.assertEqual(response.status_code, 400)
+
+    def test_discard_by_past_is_reached(self):
+        self.stock.use_within_days = 28
+        self.stock.save()
+        OpenContainer.objects.create(stock=self.stock, opened_on=date.today() - timedelta(days=30))
+        self.assertEqual(self._get()["expiry_severity"], "reached")
+
+    def test_discard_by_soon_is_soon(self):
+        self.stock.use_within_days = 28
+        self.stock.save()
+        OpenContainer.objects.create(stock=self.stock, opened_on=date.today() - timedelta(days=20))
+        self.assertEqual(self._get()["expiry_severity"], "soon")
+
+    def test_discard_by_far_is_ok(self):
+        self.stock.use_within_days = 180
+        self.stock.save()
+        self._bottle()
+        self.assertEqual(self._get()["expiry_severity"], "ok")
+
+    def test_the_printed_expiry_wins_when_earlier(self):
+        self.stock.use_within_days = 180
+        self.stock.save()
+        self._bottle(expiry_date=date.today())
+        self.assertEqual(self._get()["expiry_severity"], "reached")
+
+    def test_a_finished_bottle_past_discard_by_is_ignored(self):
+        self.stock.use_within_days = 28
+        self.stock.save()
+        OpenContainer.objects.create(
+            stock=self.stock, opened_on=date.today() - timedelta(days=60), finished_at=timezone.now()
+        )
+        self.assertEqual(self._get()["expiry_severity"], "ok")
+
+    def test_the_list_adds_no_query_per_container_stock(self):
+        def list_queries():
+            with CaptureQueriesContext(connection) as ctx:
+                self.assertEqual(self.client.get("/api/stock/").status_code, 200)
+            return len(ctx.captured_queries)
+
+        self._bottle(level=3)
+        self._reading(4, 6)
+        self._reading(0, 3)
+        one = list_queries()
+        for n in range(3):
+            stock = Stock.objects.create(
+                user=self.user, name=f"Drops {n}", kind=Stock.Kind.CONTAINER, use_within_days=30
+            )
+            make_lot(stock, quantity=1)
+            OpenContainer.objects.create(stock=stock, opened_on=date.today(), level=2)
+            OpenContainer.objects.create(stock=stock, opened_on=date.today(), level=1)
+            LevelReading.objects.create(
+                stock=stock, remaining_quarters=8, recorded_at=timezone.now() - timedelta(days=5)
+            )
+            LevelReading.objects.create(stock=stock, remaining_quarters=7, recorded_at=timezone.now())
+        self.assertEqual(list_queries(), one)
+
+    def test_a_container_routine_needs_no_lot_choice(self):
+        make_lot(self.stock, quantity=1, lot_number="A", expiry_date=date.today() + timedelta(days=30))
+        make_lot(self.stock, quantity=1, lot_number="B", expiry_date=date.today() + timedelta(days=60))
+        routine = Routine.objects.create(user=self.user, name="Syrup", interval_hours=24, stock=self.stock)
+        data = self.client.get(f"/api/routines/{routine.id}/").json()
+        self.assertEqual(data["stock_kind"], "container")
+        self.assertFalse(data["requires_lot_selection"])
+
+    def test_a_units_routine_still_asks_for_its_lot(self):
+        units = make_stock(self.user)
+        make_lot(units, quantity=1, lot_number="A", expiry_date=date.today() + timedelta(days=30))
+        make_lot(units, quantity=1, lot_number="B", expiry_date=date.today() + timedelta(days=60))
+        routine = Routine.objects.create(user=self.user, name="Pills", interval_hours=24, stock=units)
+        data = self.client.get(f"/api/routines/{routine.id}/").json()
+        self.assertEqual(data["stock_kind"], "units")
+        self.assertTrue(data["requires_lot_selection"])
+
+    def test_a_routine_without_stock_has_no_kind(self):
+        routine = Routine.objects.create(user=self.user, name="Walk", interval_hours=24)
+        self.assertIsNone(self.client.get(f"/api/routines/{routine.id}/").json()["stock_kind"])

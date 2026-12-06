@@ -22,6 +22,7 @@ from apps.regulatory.models import MedicineLeaflet, Presentation
 from apps.regulatory.serializers import MedicineLeafletSerializer, RegulatoryDetailSerializer
 
 from .models import (
+    LevelReading,
     OpenContainer,
     Routine,
     RoutineEntry,
@@ -81,6 +82,20 @@ class StockViewSet(OptimisticLockingMixin, viewsets.ModelViewSet):
             queryset=StockConsumption.objects.filter(client_created_at__gte=consumptions_window_start),
             to_attr="recent_consumptions",
         )
+        # Container stocks: the open bottles (finished ones are history) and the
+        # level readings of the estimate window.
+        # `to_attr`, not the relation's own cache: `stock.open_containers` must keep
+        # meaning every bottle (finished ones too) wherever the stock is used.
+        open_containers = Prefetch(
+            "open_containers",
+            queryset=OpenContainer.objects.filter(finished_at__isnull=True),
+            to_attr="_unfinished_containers",
+        )
+        recent_readings = Prefetch(
+            "level_readings",
+            queryset=LevelReading.objects.filter(recorded_at__gte=consumptions_window_start).order_by("recorded_at"),
+            to_attr="recent_readings",
+        )
         return (
             Stock.objects.filter(Q(user=self.request.user) | Q(shared_with=self.request.user))
             .distinct()
@@ -93,6 +108,8 @@ class StockViewSet(OptimisticLockingMixin, viewsets.ModelViewSet):
                 "shared_with",
                 active_routines,
                 recent_consumptions,
+                open_containers,
+                recent_readings,
                 Prefetch(
                     "group_overrides",
                     queryset=UserStockGroup.objects.select_related("group")
