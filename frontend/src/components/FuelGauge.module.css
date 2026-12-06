@@ -28,8 +28,18 @@
 
 .md {
   container-type: inline-size;
-  gap: 0.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
   width: 100%;
+}
+
+.segments {
+  gap: 0.25rem;
 }
 
 .md .segment {
@@ -47,10 +57,10 @@
     background var(--transition),
     border-color var(--transition);
 }
-.md .segment:first-of-type {
+.md .segment:first-child {
   border-radius: var(--radius-lg) var(--radius-sm) var(--radius-sm) var(--radius-lg);
 }
-.md .segment:last-of-type {
+.md .segment:last-child {
   border-radius: var(--radius-sm) var(--radius-lg) var(--radius-lg) var(--radius-sm);
 }
 .md .segment.filled {
@@ -80,27 +90,29 @@
   text-align: center;
 }
 
+/* The end segments draw a symbol, not a word: Reserve the fuel pump of a
+   car's reserve light, Full nothing (it is the end of the scale below). Their
+   words stay as the radios' accessible names. */
+.md .segment:first-child .text,
+.md .segment:last-child .text {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .reserveIcon {
-  display: none;
   flex-shrink: 0;
 }
 
-/* Too narrow for the end words ("Reserve", "Full" in large text): Reserve
-   shows the fuel-pump icon of a car's reserve light, Full is the last segment;
-   both keep their words as accessible names. */
-@container (max-width: 20rem) {
-  .md .segment:first-of-type .text,
-  .md .segment:last-of-type .text {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-  .md .segment:first-of-type .reserveIcon {
-    display: block;
-  }
+.scale {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: var(--fs-xs);
+  color: var(--c-text-2);
 }
 
 @media (prefers-reduced-motion: reduce) {

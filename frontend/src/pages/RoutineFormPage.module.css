@@ -21,55 +21,6 @@
 /* Primary button grows to fill the footer; Cancel keeps the common
    min-width of `.formSecondaryBtn`. Both are 44 px tall (`buttons.btn`).
  */
-/* Notifications — mode picker (2 stacked cards, radio inside) */
-.modeOptions {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-}
-.modeOption {
-  display: flex;
-  flex-direction: column;
-  gap: 0.1rem;
-  padding: 0.6rem 0.75rem;
-  border: 1px solid var(--c-outline);
-  border-radius: var(--radius);
-  cursor: pointer;
-  background: var(--c-bg);
-}
-.modeOption:hover {
-  background: var(--c-bg-elev);
-}
-/* Radio is the source of truth (a11y + tests) but visually hidden: the
- * selected card is filled, mirroring the [1][2][4][8] number buttons. */
-.modeOption input[type='radio'] {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  opacity: 0;
-  pointer-events: none;
-}
-.modeLabel {
-  font-weight: 600;
-  font-size: var(--fs-md);
-}
-.modeHint {
-  font-size: var(--fs-sm);
-  color: var(--c-text-3);
-}
-.modeOptionActive,
-.modeOptionActive:hover {
-  border-color: var(--c-primary);
-  background: var(--c-primary);
-}
-.modeOptionActive .modeLabel {
-  color: var(--c-on-primary);
-}
-.modeOptionActive .modeHint {
-  color: var(--c-on-primary);
-  opacity: 0.8;
-}
-
 /* Notifications — interval as a compact sentence: "Every [1][2][4][8] hours"
  * where the numbers are small single-select buttons (hidden radios). */
 .intervalSentence {

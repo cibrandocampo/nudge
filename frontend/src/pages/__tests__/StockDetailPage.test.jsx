@@ -2027,3 +2027,180 @@ describe('StockDetailPage — medicine information section (T113)', () => {
     await waitFor(() => expect(state.detailGets).toBe(2))
   }, 15000)
 })
+
+describe('StockDetailPage — container stocks', () => {
+  const bottles = [
+    {
+      id: 11,
+      label: 'Home',
+      level: 3,
+      opened_on: '2026-12-01',
+      discard_by: null,
+      lot_number: '',
+      expiry_date: null,
+      updated_at: '2026-12-01T10:00:00Z',
+    },
+  ]
+  const container = (over = {}) => ({
+    ...stock,
+    kind: 'container',
+    quantity_available: 10,
+    open_containers: bottles,
+    ...over,
+  })
+
+  const offerSummary = (offer) => ({
+    source: 'aemps',
+    code: '753608',
+    display_name: 'AEMPS (CIMA)',
+    attribution: 'AEMPS — CIMA',
+    language: 'es',
+    official_name: 'Water filter',
+    fetch_status: 'ok',
+    fetched_at: '2026-11-10T01:00:00Z',
+    marketed: true,
+    status: 'authorised',
+    supply_severity: null,
+    name_offer_pending: false,
+    container_offer: offer,
+  })
+
+  const serve = (over) => {
+    const state = { stock: over, answers: [] }
+    server.use(
+      http.get(`${BASE}/stock/1/`, () => HttpResponse.json(state.stock)),
+      http.get(`${BASE}/stock-consumptions/`, () => HttpResponse.json({ results: [] })),
+      http.get(`${BASE}/stock-groups/`, () => HttpResponse.json({ results: [] })),
+      http.get(`${BASE}/stock/1/regulatory/`, () => HttpResponse.json({})),
+      http.post(`${BASE}/stock/1/container-offer/`, async ({ request }) => {
+        const answer = await request.json()
+        state.answers.push(answer)
+        state.stock = { ...state.stock, regulatory: { ...state.stock.regulatory, container_offer: null } }
+        return HttpResponse.json(state.stock)
+      }),
+    )
+    return state
+  }
+
+  beforeEach(() => {
+    reachableRef.current = true
+  })
+
+  it('shows the open bottles and no «Consume 1»', async () => {
+    serve(container())
+    renderDetail()
+    expect(await screen.findByRole('heading', { level: 2, name: 'Open bottles' })).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: 'How much is left in Home' })).toBeInTheDocument()
+    expect(screen.queryByTestId('consume-one')).not.toBeInTheDocument()
+  })
+
+  it('the header counts sealed bottles, from `quantity` when that is all it has', async () => {
+    serve(container({ quantity_available: undefined, quantity: 3 }))
+    renderDetail()
+    expect(await screen.findByText('3 sealed')).toBeInTheDocument()
+  })
+
+  it('the header shows none sealed when the stock knows no count', async () => {
+    serve(container({ quantity_available: undefined, quantity: undefined }))
+    renderDetail()
+    expect(await screen.findByText('0 sealed')).toBeInTheDocument()
+  })
+
+  it('a units stock has no bottles section', async () => {
+    serve(stock)
+    renderDetail()
+    expect(await screen.findByTestId('consume-one')).toBeInTheDocument()
+    expect(screen.queryByTestId('open-containers')).not.toBeInTheDocument()
+  })
+
+  const offer = {
+    suggested_kind: 'container',
+    form: 'COLIRIO EN SOLUCIÓN',
+    use_within_days: 28,
+    no_limit: false,
+    text: 'No utilizar durante más de 4 semanas después de la primera apertura.',
+  }
+
+  it('asks the agency’s suggestion and sends the confirmed values', async () => {
+    const state = serve({ ...stock, lots: [], regulatory: offerSummary(offer) })
+    const { user } = renderDetail()
+    expect(await screen.findByRole('dialog', { name: 'Information from AEMPS (CIMA)' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Confirm' }))
+    await waitFor(() => expect(state.answers).toEqual([{ accept: true, kind: 'container', use_within_days: 28 }]))
+    await waitFor(() => expect(screen.queryByTestId('container-offer')).not.toBeInTheDocument())
+  })
+
+  it('a stock that already has lots and is counted in units is not asked: the offer is cleared', async () => {
+    // Created with a batch right after linking: the kind is locked, and a
+    // units stock has no period to set, so the question would be empty.
+    const state = serve({ ...stock, regulatory: offerSummary(offer) })
+    renderDetail()
+    await waitFor(() => expect(state.answers).toEqual([{ accept: false }]))
+    expect(screen.queryByTestId('container-offer')).not.toBeInTheDocument()
+  })
+
+  it('clearing an empty offer that fails is harmless', async () => {
+    serve({ ...stock, regulatory: offerSummary(offer) })
+    server.use(http.post(`${BASE}/stock/1/container-offer/`, () => HttpResponse.json({}, { status: 500 })))
+    renderDetail()
+    await screen.findByRole('heading', { level: 1, name: 'Water filter' })
+    expect(screen.queryByTestId('container-offer')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('toast-error')).not.toBeInTheDocument()
+  })
+
+  it('a bottle with lots is still asked its period', async () => {
+    serve(container({ regulatory: offerSummary(offer) }))
+    renderDetail()
+    expect(await screen.findByTestId('container-offer')).toBeInTheDocument()
+    expect(screen.queryByRole('checkbox', { name: /says it is a/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('spinbutton', { name: 'Amount' })).toHaveValue(4)
+  })
+
+  it('"Keep as it is" declines', async () => {
+    const state = serve({ ...stock, lots: [], regulatory: offerSummary(offer) })
+    const { user } = renderDetail()
+    await user.click(await screen.findByRole('button', { name: 'Keep as it is' }))
+    await waitFor(() => expect(state.answers).toEqual([{ accept: false }]))
+  })
+
+  it('closing postpones it for this visit', async () => {
+    serve({ ...stock, lots: [], regulatory: offerSummary(offer) })
+    const { user } = renderDetail()
+    await screen.findByTestId('container-offer')
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByTestId('container-offer')).not.toBeInTheDocument())
+  })
+
+  it('is not asked while offline', async () => {
+    reachableRef.current = false
+    serve({ ...stock, lots: [], regulatory: offerSummary(offer) })
+    renderDetail()
+    await screen.findByRole('heading', { level: 1, name: 'Water filter' })
+    expect(screen.queryByTestId('container-offer')).not.toBeInTheDocument()
+  })
+
+  it('a refused answer postpones it and says why', async () => {
+    serve({ ...stock, lots: [], regulatory: offerSummary(offer) })
+    server.use(http.post(`${BASE}/stock/1/container-offer/`, () => HttpResponse.json({}, { status: 500 })))
+    const { user } = renderDetail()
+    await user.click(await screen.findByRole('button', { name: 'Confirm' }))
+    expect(await screen.findByTestId('toast-error')).toBeInTheDocument()
+    expect(screen.queryByTestId('container-offer')).not.toBeInTheDocument()
+  })
+
+  it('a dropped connection postpones it silently', async () => {
+    serve({ ...stock, lots: [], regulatory: offerSummary(offer) })
+    server.use(mockNetworkError('post', '/stock/1/container-offer/'))
+    const { user } = renderDetail()
+    await user.click(await screen.findByRole('button', { name: 'Confirm' }))
+    await waitFor(() => expect(screen.queryByTestId('container-offer')).not.toBeInTheDocument())
+    expect(screen.queryByTestId('toast-error')).not.toBeInTheDocument()
+  })
+
+  it('a guest is never asked', async () => {
+    serve({ ...stock, is_owner: false, lots: [], regulatory: offerSummary(offer) })
+    renderDetail()
+    await screen.findByRole('heading', { level: 1, name: 'Water filter' })
+    expect(screen.queryByTestId('container-offer')).not.toBeInTheDocument()
+  })
+})

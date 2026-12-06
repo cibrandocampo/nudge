@@ -1,0 +1,90 @@
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.bottles {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.bottle {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-lg);
+  background: var(--c-surface);
+}
+
+.bottleHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 0.6rem;
+  row-gap: 0.15rem;
+}
+
+.bottleName {
+  font-weight: 600;
+  font-size: var(--fs-md);
+  color: var(--c-text);
+  overflow-wrap: anywhere;
+}
+
+.meta {
+  font-size: var(--fs-sm);
+  color: var(--c-text-2);
+}
+
+.discard {
+  font-weight: 600;
+}
+
+/* The gauge takes the row; "Empty" sits after it, or under it when the row
+   is too narrow for both. */
+.bottleControls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.bottleControls > fieldset {
+  flex: 1 1 14rem;
+}
+.emptyBtn {
+  flex: 0 0 auto;
+}
+
+.openBtn {
+  align-self: flex-start;
+  flex-wrap: wrap;
+}
+
+.sealed {
+  font-weight: 400;
+  color: var(--c-text-2);
+}
+
+.none {
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--c-text-2);
+}
+
+.askBody {
+  margin: 0 0 1rem;
+  color: var(--c-text-2);
+}
+
+.openForm {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}

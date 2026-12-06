@@ -114,6 +114,10 @@ describe('StockFormPage — create', () => {
       gtin: '',
       national_code: '',
       default_lot_quantity: null,
+      // Counted in units unless chosen otherwise; no period after opening.
+      kind: 'units',
+      use_within_days: null,
+      use_within_set: false,
     })
     expect(lotCalls).toBe(0)
   })
@@ -602,6 +606,7 @@ describe('StockFormPage — edit', () => {
       gtin: '',
       national_code: '',
       default_lot_quantity: null,
+      kind: 'units',
     })
   })
 
@@ -1196,5 +1201,122 @@ describe('StockFormPage — partial cached data', () => {
     expect(name).toHaveValue('')
     await user.click(screen.getByRole('button', { name: 'Save' }))
     expect(await screen.findByText(/name is required/i)).toBeInTheDocument()
+  })
+})
+
+describe('StockFormPage — how it is counted (container stocks)', () => {
+  const captureCreate = () => {
+    const captured = { body: null }
+    server.use(
+      http.post(`${BASE}/stock/`, async ({ request }) => {
+        captured.body = await request.json()
+        return HttpResponse.json({ id: 42, ...captured.body, shared_with: [] }, { status: 201 })
+      }),
+    )
+    return captured
+  }
+
+  it('creates a bottle with its period after opening', async () => {
+    mockGroups()
+    mockContacts()
+    const created = captureCreate()
+    const { user } = renderCreate()
+    await user.type(screen.getByPlaceholderText('e.g. Ibuprofen 400mg'), 'Emadine')
+    expect(screen.getByRole('radio', { name: 'In units' })).toBeChecked()
+    expect(screen.queryByRole('spinbutton', { name: 'Amount' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('radio', { name: 'By bottle or tube' }))
+    await user.type(screen.getByRole('spinbutton', { name: 'Amount' }), '4')
+    await user.click(screen.getByRole('button', { name: 'Create' }))
+    await waitFor(() => expect(created.body).not.toBeNull())
+    expect(created.body).toMatchObject({ kind: 'container', use_within_days: 28, use_within_set: true })
+  })
+
+  it('creates a bottle with no limit after opening', async () => {
+    mockGroups()
+    mockContacts()
+    const created = captureCreate()
+    const { user } = renderCreate()
+    await user.type(screen.getByPlaceholderText('e.g. Ibuprofen 400mg'), 'Primperan')
+    await user.click(screen.getByRole('radio', { name: 'By bottle or tube' }))
+    await user.click(screen.getByRole('checkbox', { name: 'No limit: until the expiry date' }))
+    await user.click(screen.getByRole('button', { name: 'Create' }))
+    await waitFor(() => expect(created.body).not.toBeNull())
+    expect(created.body).toMatchObject({ kind: 'container', use_within_days: null, use_within_set: true })
+  })
+
+  it('edits a stored bottle: the period shows as stored and is sent back', async () => {
+    mockStock({
+      id: 1,
+      name: 'Avancort',
+      kind: 'container',
+      use_within_days: 60,
+      use_within_set: true,
+      lots: [],
+      open_containers: [],
+      shared_with: [],
+      updated_at: '2026-04-22T10:00:00Z',
+    })
+    mockGroups()
+    mockContacts()
+    let patchBody = null
+    server.use(
+      http.patch(`${BASE}/stock/1/`, async ({ request }) => {
+        patchBody = await request.json()
+        return HttpResponse.json({ id: 1, ...patchBody })
+      }),
+    )
+    const { user } = renderEdit()
+    await screen.findByDisplayValue('Avancort')
+    expect(screen.getByRole('spinbutton', { name: 'Amount' })).toHaveValue(2)
+    expect(screen.getByRole('combobox', { name: 'Unit' })).toHaveValue('months')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(patchBody).not.toBeNull())
+    expect(patchBody).toMatchObject({ kind: 'container', use_within_days: 60, use_within_set: true })
+  })
+
+  it('with lots, the kind is locked and not sent', async () => {
+    mockStock({
+      id: 1,
+      name: 'Vitamin D',
+      kind: 'units',
+      lots: [{ id: 1, quantity: 3 }],
+      shared_with: [],
+      updated_at: '2026-04-22T10:00:00Z',
+    })
+    mockGroups()
+    mockContacts()
+    let patchBody = null
+    server.use(
+      http.patch(`${BASE}/stock/1/`, async ({ request }) => {
+        patchBody = await request.json()
+        return HttpResponse.json({ id: 1, ...patchBody })
+      }),
+    )
+    const { user } = renderEdit()
+    await screen.findByDisplayValue('Vitamin D')
+    expect(screen.getByRole('radio', { name: 'By bottle or tube' })).toBeDisabled()
+    expect(screen.getByText(/can no longer change/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(patchBody).not.toBeNull())
+    expect(patchBody).not.toHaveProperty('kind')
+  })
+
+  it('a kind the server refuses shows why on the field', async () => {
+    mockStock({
+      id: 1,
+      name: 'Vitamin D',
+      kind: 'units',
+      lots: [],
+      shared_with: [],
+      updated_at: '2026-04-22T10:00:00Z',
+    })
+    mockGroups()
+    mockContacts()
+    server.use(http.patch(`${BASE}/stock/1/`, () => HttpResponse.json({ kind: ['locked'] }, { status: 400 })))
+    const { user } = renderEdit()
+    await screen.findByDisplayValue('Vitamin D')
+    await user.click(screen.getByRole('radio', { name: 'By bottle or tube' }))
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    expect(await screen.findByText(/can no longer change/)).toBeInTheDocument()
   })
 })

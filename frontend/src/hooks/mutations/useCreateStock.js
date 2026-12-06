@@ -1,11 +1,12 @@
 import { useQueryClient } from '@tanstack/react-query'
+import { periodBody } from '../../utils/containers'
 import { useOfflineMutation } from '../useOfflineMutation'
 
 export function useCreateStock() {
   const qc = useQueryClient()
   return useOfflineMutation({
     queueable: false,
-    request: ({ name, myGroups, gtin, nationalCode, defaultLotQuantity }) => ({
+    request: ({ name, myGroups, gtin, nationalCode, defaultLotQuantity, kind, useWithin }) => ({
       method: 'POST',
       path: '/stock/',
       body: {
@@ -16,6 +17,10 @@ export function useCreateStock() {
         gtin: gtin ?? '',
         national_code: nationalCode ?? '',
         default_lot_quantity: defaultLotQuantity ?? null,
+        // Counted in units unless said otherwise; a bottle may carry its
+        // period after opening (`periodBody`).
+        kind: kind ?? 'units',
+        ...periodBody(useWithin),
       },
     }),
     onSuccess: (data) => {

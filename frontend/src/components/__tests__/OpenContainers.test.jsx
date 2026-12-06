@@ -1,0 +1,323 @@
+import 'fake-indexeddb/auto'
+import { QueryClient } from '@tanstack/react-query'
+import { screen, waitFor, within } from '@testing-library/react'
+import { http, HttpResponse } from 'msw'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { server } from '../../test/mocks/server'
+import { mockNetworkError } from '../../test/mocks/handlers'
+import { renderWithProviders } from '../../test/helpers'
+import { clear } from '../../offline/queue'
+import OpenContainers from '../OpenContainers'
+import { useStock } from '../../hooks/useStock'
+
+const BASE = 'http://localhost/api'
+
+function daysFromNow(n) {
+  const d = new Date()
+  d.setDate(d.getDate() + n)
+  return d.toISOString().slice(0, 10)
+}
+
+const bottle = (id, extra = {}) => ({
+  id,
+  label: '',
+  level: 3,
+  opened_on: '2026-12-01',
+  discard_by: null,
+  lot_number: '',
+  expiry_date: null,
+  updated_at: '2026-12-01T10:00:00Z',
+  ...extra,
+})
+
+const baseStock = (extra = {}) => ({
+  id: 7,
+  name: 'Eye drops',
+  kind: 'container',
+  quantity: 1,
+  quantity_available: 1,
+  lots: [{ id: 50, quantity: 1, expiry_date: daysFromNow(200), lot_number: 'A1' }],
+  open_containers: [bottle(11, { label: 'Home' })],
+  remaining_quarters: 7,
+  ...extra,
+})
+
+// As a page uses it: the stock comes from its cache, so every change made in
+// the list (optimistic or the server's answer) shows on screen.
+function Live({ id }) {
+  const { data } = useStock(id)
+  return data ? <OpenContainers stock={data} /> : null
+}
+
+function renderList(stock = baseStock()) {
+  server.use(http.get(`${BASE}/stock/${stock.id}/`, () => HttpResponse.json(stock)))
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity }, mutations: { retry: false } },
+  })
+  queryClient.setQueryData(['stock', stock.id], stock)
+  return renderWithProviders(<Live id={stock.id} />, { queryClient })
+}
+
+beforeEach(async () => {
+  await clear()
+  localStorage.setItem('access_token', 'test-token')
+})
+
+afterEach(async () => {
+  await clear()
+  localStorage.clear()
+})
+
+describe('OpenContainers', () => {
+  it('lists each open bottle by label, with its opening day and gauge', () => {
+    renderList(baseStock({ open_containers: [bottle(11, { label: 'Home' }), bottle(12, { level: 0 })] }))
+    const rows = screen.getAllByTestId('open-container')
+    expect(rows).toHaveLength(2)
+    expect(within(rows[0]).getByText('Home')).toBeInTheDocument()
+    expect(within(rows[0]).getByText(/^Opened /)).toBeInTheDocument()
+    expect(within(rows[0]).getByRole('group', { name: 'How much is left in Home' })).toBeInTheDocument()
+    // Without a label, the opening day names the bottle.
+    expect(within(rows[1]).getByRole('group', { name: /How much is left in Opened / })).toBeInTheDocument()
+  })
+
+  it('tints the discard-by date like a lot expiry', () => {
+    renderList(
+      baseStock({
+        open_containers: [
+          bottle(11, { discard_by: daysFromNow(-1) }),
+          bottle(12, { discard_by: daysFromNow(10) }),
+          bottle(13, { discard_by: daysFromNow(90) }),
+        ],
+      }),
+    )
+    const rows = screen.getAllByTestId('open-container')
+    expect(rows.map((row) => row.dataset.severity)).toEqual(['reached', 'soon', 'none'])
+    expect(within(rows[0]).getByText(/^Discard by /)).toBeInTheDocument()
+  })
+
+  it('says so when nothing is open and nothing is sealed', () => {
+    renderList(baseStock({ open_containers: [], quantity: 0, quantity_available: 0, lots: [] }))
+    expect(screen.getByText('No bottle open.')).toBeInTheDocument()
+    expect(screen.getByText('No sealed bottle left.')).toBeInTheDocument()
+    expect(screen.queryByTestId('open-container-button')).not.toBeInTheDocument()
+  })
+
+  it('sets a level from the gauge, with the bottle as precondition', async () => {
+    let request
+    server.use(
+      http.patch(`${BASE}/stock/7/containers/11/`, async ({ request: req }) => {
+        request = { body: await req.json(), since: req.headers.get('If-Unmodified-Since') }
+        return HttpResponse.json(baseStock({ open_containers: [bottle(11, { label: 'Home', level: 1 })] }))
+      }),
+    )
+    const { user } = renderList()
+    await user.click(screen.getByRole('radio', { name: '¼' }))
+    await waitFor(() => expect(request?.body.level).toBe(1))
+    expect(request.since).toBe(new Date('2026-12-01T10:00:00Z').toUTCString())
+  })
+
+  it('shows an error when a level change is refused', async () => {
+    server.use(http.patch(`${BASE}/stock/7/containers/11/`, () => HttpResponse.json({}, { status: 409 })))
+    const { user } = renderList()
+    await user.click(screen.getByRole('radio', { name: '½' }))
+    expect(await screen.findByTestId('toast-error')).toBeInTheDocument()
+  })
+
+  it('opens a bottle with a label and offers Undo', async () => {
+    let body
+    let undone = false
+    server.use(
+      http.post(`${BASE}/stock/7/containers/`, async ({ request }) => {
+        body = await request.json()
+        return HttpResponse.json({ ...baseStock(), consumption_id: 99, container_id: 12 }, { status: 201 })
+      }),
+      http.delete(`${BASE}/stock-consumptions/99/`, () => {
+        undone = true
+        return new HttpResponse(null, { status: 204 })
+      }),
+    )
+    const { user } = renderList()
+    await user.click(screen.getByTestId('open-container-button'))
+    await user.type(screen.getByRole('textbox', { name: /Name/ }), 'Bag')
+    await user.click(screen.getByRole('button', { name: 'Open' }))
+    await waitFor(() => expect(body?.label).toBe('Bag'))
+    expect(await screen.findByText('Bottle of Eye drops opened')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(undone).toBe(true))
+  })
+
+  it('opening offline queues it and says when it will happen', async () => {
+    server.use(mockNetworkError('post', '/stock/7/containers/'))
+    const { user } = renderList()
+    await user.click(screen.getByTestId('open-container-button'))
+    await user.click(screen.getByRole('button', { name: 'Open' }))
+    expect(await screen.findByText(/will be opened when you are back online/)).toBeInTheDocument()
+  })
+
+  it('asks which lot when there is a choice', async () => {
+    let body
+    server.use(
+      http.post(`${BASE}/stock/7/containers/`, async ({ request }) => {
+        body = await request.json()
+        return HttpResponse.json({ ...baseStock(), consumption_id: 99 }, { status: 201 })
+      }),
+    )
+    const stock = baseStock({
+      quantity: 2,
+      quantity_available: 2,
+      lots: [
+        { id: 50, quantity: 1, expiry_date: daysFromNow(30), lot_number: 'A1' },
+        { id: 51, quantity: 1, expiry_date: daysFromNow(300), lot_number: 'B2' },
+      ],
+    })
+    const { user } = renderList(stock)
+    await user.click(screen.getByTestId('open-container-button'))
+    await user.click(screen.getByRole('button', { name: 'Open' }))
+    expect(await screen.findByText('Which bottle?')).toBeInTheDocument()
+    await user.click(screen.getByRole('radio', { name: /B2/ }))
+    await user.click(screen.getByRole('button', { name: 'Open' }))
+    await waitFor(() => expect(body?.lot_selections).toEqual([{ lot_id: 51, quantity: 1 }]))
+  })
+
+  it('shows an error when opening is refused, and the lot picker can be cancelled', async () => {
+    server.use(
+      http.post(`${BASE}/stock/7/containers/`, () =>
+        HttpResponse.json({ code: 'insufficient_stock', required: 1, available: 0 }, { status: 422 }),
+      ),
+    )
+    const stock = baseStock({
+      quantity: 2,
+      quantity_available: 2,
+      lots: [
+        { id: 50, quantity: 1, expiry_date: daysFromNow(30), lot_number: 'A1' },
+        { id: 51, quantity: 1, expiry_date: daysFromNow(300), lot_number: 'B2' },
+      ],
+    })
+    const { user } = renderList(stock)
+    await user.click(screen.getByTestId('open-container-button'))
+    await user.click(screen.getByRole('button', { name: 'Open' }))
+    await user.click(await screen.findByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByText('Which bottle?')).not.toBeInTheDocument()
+
+    await user.click(screen.getByTestId('open-container-button'))
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('textbox', { name: /Name/ })).not.toBeInTheDocument()
+  })
+
+  it('a refused opening shows the reason', async () => {
+    server.use(
+      http.post(`${BASE}/stock/7/containers/`, () =>
+        HttpResponse.json({ code: 'insufficient_stock', required: 1, available: 0 }, { status: 422 }),
+      ),
+    )
+    const { user } = renderList()
+    await user.click(screen.getByTestId('open-container-button'))
+    await user.click(screen.getByRole('button', { name: 'Open' }))
+    expect(await screen.findByTestId('toast-error')).toBeInTheDocument()
+  })
+
+  it('emptying with sealed bottles left asks to open another', async () => {
+    let opened = false
+    server.use(
+      http.post(`${BASE}/stock/7/containers/11/empty/`, () => HttpResponse.json(baseStock({ open_containers: [] }))),
+      http.post(`${BASE}/stock/7/containers/`, () => {
+        opened = true
+        return HttpResponse.json({ ...baseStock(), consumption_id: 5 }, { status: 201 })
+      }),
+    )
+    const { user } = renderList()
+    await user.click(screen.getByRole('button', { name: 'Home is empty' }))
+    expect(await screen.findByText('Eye drops is finished')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Yes, today' }))
+    await waitFor(() => expect(opened).toBe(true))
+  })
+
+  it('"Not yet" leaves the sealed bottles closed', async () => {
+    server.use(
+      http.post(`${BASE}/stock/7/containers/11/empty/`, () => HttpResponse.json(baseStock({ open_containers: [] }))),
+    )
+    const { user } = renderList()
+    await user.click(screen.getByRole('button', { name: 'Home is empty' }))
+    await user.click(await screen.findByRole('button', { name: 'Not yet' }))
+    expect(screen.queryByText('Eye drops is finished')).not.toBeInTheDocument()
+  })
+
+  it('emptying the last bottle with nothing sealed asks nothing', async () => {
+    server.use(
+      http.post(`${BASE}/stock/7/containers/11/empty/`, () =>
+        HttpResponse.json(baseStock({ open_containers: [], quantity: 0, quantity_available: 0 })),
+      ),
+    )
+    const { user } = renderList(baseStock({ quantity: 0, quantity_available: 0, lots: [] }))
+    await user.click(screen.getByRole('button', { name: 'Home is empty' }))
+    await waitFor(() => expect(screen.getByText('No bottle open.')).toBeInTheDocument())
+    expect(screen.queryByText('Eye drops is finished')).not.toBeInTheDocument()
+  })
+
+  it('a refused "empty" shows an error', async () => {
+    server.use(http.post(`${BASE}/stock/7/containers/11/empty/`, () => HttpResponse.json({}, { status: 404 })))
+    const { user } = renderList()
+    await user.click(screen.getByRole('button', { name: 'Home is empty' }))
+    expect(await screen.findByTestId('toast-error')).toBeInTheDocument()
+  })
+
+  it('with nothing open, offers to open one, counting from `quantity` when that is all it has', () => {
+    renderList({ id: 7, name: 'Syrup', kind: 'container', quantity: 2, lots: [] })
+    expect(screen.getByText('No bottle open.')).toBeInTheDocument()
+    expect(screen.getByTestId('open-container-button')).toHaveTextContent('Open a bottle')
+    expect(screen.getByTestId('open-container-button')).toHaveTextContent('2 sealed')
+  })
+
+  it('Escape closes the naming form and the "open another?" question', async () => {
+    server.use(
+      http.post(`${BASE}/stock/7/containers/11/empty/`, () => HttpResponse.json(baseStock({ open_containers: [] }))),
+    )
+    const { user } = renderList()
+    await user.click(screen.getByTestId('open-container-button'))
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('textbox', { name: /Name/ })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Home is empty' }))
+    await screen.findByText('Eye drops is finished')
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByText('Eye drops is finished')).not.toBeInTheDocument())
+  })
+
+  it('a stock that knows no count has nothing sealed', () => {
+    renderList({ id: 7, name: 'Syrup', kind: 'container', lots: [] })
+    expect(screen.getByText('No sealed bottle left.')).toBeInTheDocument()
+  })
+
+  it('an answer without a consumption id gets no Undo', async () => {
+    server.use(http.post(`${BASE}/stock/7/containers/`, () => HttpResponse.json(baseStock(), { status: 201 })))
+    const { user } = renderList()
+    await user.click(screen.getByTestId('open-container-button'))
+    await user.click(screen.getByRole('button', { name: 'Open' }))
+    expect(await screen.findByText('Bottle of Eye drops opened')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument()
+  })
+
+  it('the lot picker stays while the opening is in flight', async () => {
+    server.use(http.post(`${BASE}/stock/7/containers/`, () => new Promise(() => {})))
+    const stock = baseStock({
+      quantity: 2,
+      quantity_available: 2,
+      lots: [
+        { id: 50, quantity: 1, expiry_date: daysFromNow(30), lot_number: 'A1' },
+        { id: 51, quantity: 1, expiry_date: daysFromNow(300), lot_number: 'B2' },
+      ],
+    })
+    const { user } = renderList(stock)
+    await user.click(screen.getByTestId('open-container-button'))
+    await user.click(screen.getByRole('button', { name: 'Open' }))
+    await user.click(await screen.findByRole('radio', { name: /A1/ }))
+    await user.click(screen.getByRole('button', { name: 'Open' }))
+    await user.keyboard('{Escape}')
+    expect(screen.getByText('Which bottle?')).toBeInTheDocument()
+  })
+
+  it('a pending bottle cannot be set or emptied yet', () => {
+    renderList(baseStock({ open_containers: [bottle('pending-1', { pending: true, level: 4 })] }))
+    expect(screen.getByRole('group', { name: /How much is left/ })).toBeDisabled()
+    expect(screen.getByRole('button', { name: /is empty/ })).toBeDisabled()
+  })
+})

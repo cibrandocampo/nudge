@@ -28,6 +28,7 @@ import forms from '../styles/forms.module.css'
 import layout from '../styles/layout.module.css'
 import s from './RoutineFormPage.module.css'
 import BackLink from '../components/BackLink'
+import OptionCards from '../components/OptionCards'
 
 function toLocalDateTimeString(date) {
   const y = date.getFullYear()
@@ -82,6 +83,7 @@ export default function RoutineFormPage() {
   const reachable = useServerReachable()
 
   const [form, setForm] = useState(EMPTY)
+  const selectedStock = stocks.find((st) => String(st.id) === String(form.stock))
   const [usesStock, setUsesStock] = useState(false)
   const [sharedWith, setSharedWith] = useState([])
   const [lastDoneEnabled, setLastDoneEnabled] = useState(false)
@@ -211,7 +213,8 @@ export default function RoutineFormPage() {
       reminder_interval_minutes: form.reminder_interval_minutes,
       respect_quiet_hours: form.respect_quiet_hours,
       stock: usesStock && form.stock ? Number(form.stock) : null,
-      stock_usage: parseIntSafe(form.stock_usage, 1),
+      // A bottle has no units per dose (the field is hidden): always 1.
+      stock_usage: selectedStock?.kind === 'container' ? 1 : parseIntSafe(form.stock_usage, 1),
       shared_with: sharedWith,
       is_active: true,
     }
@@ -475,15 +478,23 @@ export default function RoutineFormPage() {
                     ))}
                   </select>
                 </FormField>
-                <FormField label={t('routine.form.unitsPerLog')}>
-                  <input
-                    className={cx(forms.input, s.inputStock)}
-                    type="number"
-                    min={1}
-                    value={form.stock_usage}
-                    onChange={field('stock_usage')}
-                  />
-                </FormField>
+                {/* A dose from a bottle has no size: completing the routine takes
+                    nothing off the stock, the user says how full the bottle is. */}
+                {selectedStock?.kind === 'container' ? (
+                  <p className={forms.helpText} data-testid="container-usage-note">
+                    {t('routine.form.containerNoUsage')}
+                  </p>
+                ) : (
+                  <FormField label={t('routine.form.unitsPerLog')}>
+                    <input
+                      className={cx(forms.input, s.inputStock)}
+                      type="number"
+                      min={1}
+                      value={form.stock_usage}
+                      onChange={field('stock_usage')}
+                    />
+                  </FormField>
+                )}
               </>
             )}
           </section>
@@ -526,30 +537,21 @@ export default function RoutineFormPage() {
               repeat-interval picker + quiet-hours toggle. */}
           <section className={forms.formSection}>
             <FormField label={t('routine.form.reminderMode')}>
-              <div className={s.modeOptions} role="radiogroup" aria-label={t('routine.form.reminderMode')}>
-                {['daily', 'intensive'].map((mode) => (
-                  <label key={mode} className={cx(s.modeOption, form.reminder_mode === mode && s.modeOptionActive)}>
-                    <input
-                      type="radio"
-                      name="reminder_mode"
-                      value={mode}
-                      checked={form.reminder_mode === mode}
-                      // The label wraps the input + a title span + a hint span, so the
-                      // implicit accessible name would concatenate both spans. Pin it
-                      // explicitly to the title so `getByRole('radio', { name: 'Daily' })`
-                      // works in tests without leaking hint copy into the a11y tree.
-                      aria-label={t(`routine.form.mode_${mode}`)}
-                      // Preservation: only `reminder_mode` changes here.
-                      // `reminder_interval_minutes` and `respect_quiet_hours`
-                      // stay as the user left them, so toggling daily↔intensive
-                      // doesn't reset the sub-block.
-                      onChange={() => setForm((f) => ({ ...f, reminder_mode: mode }))}
-                    />
-                    <span className={s.modeLabel}>{t(`routine.form.mode_${mode}`)}</span>
-                    <span className={s.modeHint}>{t(`routine.form.mode_${mode}_hint`)}</span>
-                  </label>
-                ))}
-              </div>
+              <OptionCards
+                name="reminder_mode"
+                label={t('routine.form.reminderMode')}
+                value={form.reminder_mode}
+                options={['daily', 'intensive'].map((mode) => ({
+                  value: mode,
+                  label: t(`routine.form.mode_${mode}`),
+                  hint: t(`routine.form.mode_${mode}_hint`),
+                }))}
+                // Preservation: only `reminder_mode` changes here.
+                // `reminder_interval_minutes` and `respect_quiet_hours` stay as
+                // the user left them, so toggling daily↔intensive doesn't reset
+                // the sub-block.
+                onChange={(mode) => setForm((f) => ({ ...f, reminder_mode: mode }))}
+              />
             </FormField>
 
             {form.reminder_mode === 'intensive' && (
