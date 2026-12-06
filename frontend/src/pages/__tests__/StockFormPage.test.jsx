@@ -1032,6 +1032,19 @@ describe('StockFormPage — national code (T112)', () => {
     expect(body.national_code).toBe('728514.4')
   })
 
+  it('explains where the CN is printed, until a product code fills it', async () => {
+    const { user } = renderCreate()
+    const where = screen.getByText('Where is it?')
+    const body = screen.getByText(/Six digits, a dot and one more digit/)
+    expect(body).not.toBeVisible()
+
+    await user.click(where)
+    expect(body).toBeVisible()
+
+    await user.type(screen.getByPlaceholderText('14 digits from the barcode'), NTIN)
+    expect(screen.queryByText('Where is it?')).not.toBeInTheDocument()
+  })
+
   it('shows the CN derived from an NTIN, read-only, and does not send it', async () => {
     let body = null
     mockCreate((b) => (body = b))

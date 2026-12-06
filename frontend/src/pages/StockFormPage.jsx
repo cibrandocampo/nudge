@@ -349,6 +349,17 @@ export default function StockFormPage() {
                       </span>
                     )}
                   </div>
+                  {/* Many boxes have no Datamatrix to scan: say what the code looks like
+                      and where it is printed. Not needed once a scan has filled it. */}
+                  {!derivedCn && (
+                    <details className={s.cnHelp}>
+                      <summary>
+                        <Icon name="info" size="sm" />
+                        {t('stockForm.nationalCodeWhere')}
+                      </summary>
+                      <p>{t('stockForm.nationalCodeWhereBody')}</p>
+                    </details>
+                  )}
                 </FormField>
 
                 <FormField label={t('stockForm.defaultLotQuantityLabel')} error={errors.default_lot_quantity}>
