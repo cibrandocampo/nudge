@@ -359,6 +359,8 @@
   "stockForm.nationalCodePlaceholder": "728514.4",
   "stockForm.nationalCodeHelp": "tal como aparece en la caja (C.N.)",
   "stockForm.nationalCodeDerived": "tomado del código de producto",
+  "stockForm.nationalCodeWhere": "¿Dónde está?",
+  "stockForm.nationalCodeWhereBody": "Seis cifras, un punto y una cifra más (p. ej. 672294.7), impreso en la caja, a menudo junto a «C.N.». Identifica el medicamento en el registro de la AEMPS (CIMA): con él Nudge muestra el prospecto y avisa de problemas de suministro. Si la caja tiene un código cuadrado (Datamatrix), al escanearlo se rellena solo.",
   "stockForm.errorNationalCode": "No es un código nacional válido para este producto",
   "stockForm.errorGtin": "No es un GTIN válido: 14 dígitos con dígito de control correcto.",
   "stockForm.defaultLotQuantityLabel": "Cantidad por defecto del lote",
