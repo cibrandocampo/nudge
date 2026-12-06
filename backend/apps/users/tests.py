@@ -2058,6 +2058,22 @@ class RefreshReuseWindowTest(APITestCase):
         self.client.cookies.clear()  # only the plain token, as an API client holds it
         self.assertEqual(self.client.post("/api/auth/refresh/", {"refresh": token}, format="json").status_code, 401)
 
+    def test_a_token_without_a_session_id_gets_one_on_its_first_refresh(self):
+        # Sessions from before v2.10 (an installed PWA's localStorage) and API
+        # clients' plain tokens: once rotated, the reuse window covers them too.
+        from .auth_cookies import SID_CLAIM
+
+        plain = self.client.post("/api/auth/token/", {"username": "reuse", "password": "pw-reuse-1"}).json()["refresh"]
+        self.client.cookies.clear()
+        response = self.client.post("/api/auth/refresh/", {"refresh": plain}, format="json")
+        self.assertEqual(response.status_code, 200)
+        b = response.json()["refresh"]
+        self.assertTrue(RefreshToken(b, verify=False).get(SID_CLAIM))
+
+        c = self._rotate(b)  # its answer is "lost"
+        self.assertEqual(RefreshToken(c, verify=False)[SID_CLAIM], RefreshToken(b, verify=False)[SID_CLAIM])
+        self.assertEqual(self._refresh(b).status_code, 200)
+
     def test_rotation_keeps_the_session_id(self):
         from .auth_cookies import SID_CLAIM
 

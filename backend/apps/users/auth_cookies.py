@@ -86,6 +86,16 @@ def new_session_token(user, sid=None):
     return token
 
 
+def with_session_id(token):
+    """The rotated `token`, with a session id if it had none: a token from before
+    v2.10 (an installed PWA's localStorage) or an API client's plain one. From
+    its first refresh on, the reuse window and a sign-out cover its session.
+    The jti is unchanged, so the rotation's bookkeeping still holds."""
+    if not token.get(SID_CLAIM):
+        token[SID_CLAIM] = uuid.uuid4().hex
+    return token
+
+
 def _payload(token):
     try:
         return token_backend.decode(token, verify=True)
