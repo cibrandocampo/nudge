@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { useSwipeAction } from '../hooks/useSwipeAction'
 import { toMonthly } from '../utils/consumption'
 import cx from '../utils/cx'
+import { ARMED_TICK_MS } from '../utils/haptics'
 import { stockRowReasons, stockStatus } from '../utils/stockAlerts'
 import { borderTokensFromStock } from '../utils/stockSeverity'
 import { formatShortDate, getLocale } from '../utils/time'
@@ -80,7 +81,7 @@ export default function StockRow({ stock, consuming, flashing, onConsume }) {
   // A short buzz on reaching the stop, where supported (Android).
   const wasArmedRef = useRef(false)
   useEffect(() => {
-    if (swipe.armed && !wasArmedRef.current && !swipe.reducedMotion) navigator.vibrate?.(10)
+    if (swipe.armed && !wasArmedRef.current && !swipe.reducedMotion) navigator.vibrate?.(ARMED_TICK_MS)
     wasArmedRef.current = swipe.armed
   }, [swipe.armed, swipe.reducedMotion])
 

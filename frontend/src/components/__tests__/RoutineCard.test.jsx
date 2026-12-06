@@ -2,7 +2,7 @@ import { QueryClient } from '@tanstack/react-query'
 import { act, fireEvent, screen } from '@testing-library/react'
 import { Route, Routes } from 'react-router-dom'
 import { renderWithProviders } from '../../test/helpers'
-import { REFUSED_PATTERN } from '../../utils/haptics'
+import { ARMED_TICK_MS, REFUSED_PATTERN } from '../../utils/haptics'
 import RoutineCard, { COLLAPSE_MS, EXIT_MS } from '../RoutineCard'
 
 function clientWithStock(stock) {
@@ -238,7 +238,7 @@ describe('RoutineCard', () => {
     renderCard()
     swipeRight(cardLink(), 160)
     expect(navigator.vibrate).toHaveBeenCalledTimes(1)
-    expect(navigator.vibrate).toHaveBeenCalledWith(10)
+    expect(navigator.vibrate).toHaveBeenCalledWith(ARMED_TICK_MS)
     // Disarming stays silent; arming again within the same drag buzzes again.
     fireEvent.pointerMove(cardLink(), { pointerId: 1, clientX: 80, clientY: 0 })
     expect(navigator.vibrate).toHaveBeenCalledTimes(1)

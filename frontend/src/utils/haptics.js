@@ -1,6 +1,12 @@
 /**
+ * One tick when a swipe reaches its stop. 10 ms was below what a Galaxy S23's
+ * motor makes felt; 40 ms is a clear tap, still well apart from the refusal.
+ */
+export const ARMED_TICK_MS = 40
+
+/**
  * Three short-short-long buzzes: «that could not be done». Unmistakable next to
- * the single 10 ms tick of a swipe reaching its stop, so someone taking their
+ * the single tick of a swipe reaching its stop, so someone taking their
  * medication notices the refusal without looking at the screen.
  */
 export const REFUSED_PATTERN = [70, 60, 70, 60, 160]

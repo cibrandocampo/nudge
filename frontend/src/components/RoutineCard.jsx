@@ -5,7 +5,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { formatRelativeTime, formatAbsoluteDate } from '../utils/time'
 import cx from '../utils/cx'
 import { findCachedStock } from '../utils/lotsForSelection'
-import { vibrateRefused } from '../utils/haptics'
+import { ARMED_TICK_MS, vibrateRefused } from '../utils/haptics'
 import { iconClassForStock } from '../utils/stockSeverity'
 import { useSwipeAction } from '../hooks/useSwipeAction'
 import Icon from './Icon'
@@ -198,7 +198,7 @@ export default function RoutineCard({ routine, onMarkDone, completing, highlight
   // Only on arming: disarming stays silent.
   const wasArmedRef = useRef(false)
   useEffect(() => {
-    if (swipe.armed && !wasArmedRef.current) navigator.vibrate?.(10)
+    if (swipe.armed && !wasArmedRef.current) navigator.vibrate?.(ARMED_TICK_MS)
     wasArmedRef.current = swipe.armed
   }, [swipe.armed])
 
