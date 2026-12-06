@@ -97,7 +97,7 @@ Medicine (regulatory)
     period.
   - A stock linked to a medicine whose form suggests a different kind, or whose use-within is not yet
     confirmed, gets `container_offer_pending`.
-  - The product page shows a card in the same style as the "use the official name?" offer: "CIMA says
+  - The product page asks once, with the same prompt as the "use the official name?" offer (`StockValuesConfirmModal`, `StockDetailPage.jsx:254`): "CIMA says
     this is an eye drop. Track it by bottles? After opening: *"…the sentence…"* → 4 weeks. [Confirm]
     [Change]".
   - Existing linked stocks get the offer once, at the next sync.
@@ -136,7 +136,7 @@ can consume today), and only the owner answers the offer or changes the kind.
   button, the inventory swipe and the product page.
 - **Toast**: today it takes one `action` (Toast.jsx). It will take up to two, so Undo and "How much is
   left?" fit side by side, wrapping under the message at 320 px.
-- **Product page**: a section "Open bottles" above the lots, and the CIMA offer card.
+- **Product page**: a section "Open bottles" above the lots, and the CIMA offer prompt.
 - **Stock form**: the kind ("Counted in units" / "A bottle or a tube: syrup, drops, spray, cream…"),
   and for a container "Use within … after opening" (days, weeks or months, or "No limit").
 - **Routine form**: the quantity per dose is hidden for a container stock.
@@ -150,7 +150,7 @@ can consume today), and only the owner answers the offer or changes the kind.
 - The `container` kind, open bottles with a level and an optional label, readings, Empty with the
   "Open another?" question.
 - The estimate and severities for container stocks; discard-by in the expiry severity and the alerts.
-- CIMA: the form and section 6.3 stored per medicine, the parser, the offer card, the offer for
+- CIMA: the form and section 6.3 stored per medicine, the parser, the offer prompt, the offer for
   existing linked stocks.
 - The gauge, the sheet, the two-button toast, the form, product page and inventory changes, en/es/gl.
 - Seed: a container stock with two open bottles (one labelled) and readings, and a CIMA-linked one.
@@ -185,7 +185,7 @@ can consume today), and only the owner answers the offer or changes the kind.
    `remaining_quarters`, estimate, stock and expiry severity.
 3. Regulatory: form and section 6.3 stored, parser with the recorded texts, the offer and its endpoint.
 4. Frontend foundations: `FuelGauge`, two-button toast, offline mutations.
-5. Frontend screens: stock form, product page (open bottles, offer card), `ContainerSheet`, inventory
+5. Frontend screens: stock form, product page (open bottles, offer prompt), `ContainerSheet`, inventory
    row and swipe, routine toast, alerts.
 6. Seed, E2E specs, a11y scenes, screenshots, docs.
 
@@ -262,7 +262,7 @@ Alternatives rejected:
 
 What the refuting changed:
 
-- The kind and use-within moved from the form to an offer card.
+- The kind and use-within moved from the form to an offer prompt on the product page.
 - Opening became a consumption, so Undo and the history come for free.
 - The routine log's refusal is skipped for container stocks.
 
