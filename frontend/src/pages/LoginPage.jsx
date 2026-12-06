@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Navigate, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useAuth } from '../contexts/AuthContext'
 import PasswordInput from '../components/PasswordInput'
@@ -17,7 +17,7 @@ const RESEND_COOLDOWN_SECONDS = 30
 // a protected route — `isNewUser` then jumps the wizard straight to
 // step 3 on mount.
 export default function LoginPage() {
-  const { loginStart, loginVerify, completeProfile, isNewUser, allowSelfSignup } = useAuth()
+  const { user, loginStart, loginVerify, completeProfile, isNewUser, allowSelfSignup } = useAuth()
   const navigate = useNavigate()
   const { t } = useTranslation()
 
@@ -172,6 +172,10 @@ export default function LoginPage() {
       setLoading(false)
     }
   }
+
+  // Already signed in (a bookmark, an old tab, an installed app reopened here):
+  // straight home. A new user without a name stays, for the name step.
+  if (user && !isNewUser) return <Navigate to="/" replace />
 
   return (
     <div className={s.page}>

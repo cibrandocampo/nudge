@@ -73,8 +73,14 @@ test.describe('Sharing — Routines', () => {
     await expect(card.getByTestId('shared-badge')).toBeVisible()
 
     // Open the routine's edit form — the ShareModal should show USER2
-    // as already selected.
+    // as already selected. The form starts from the cached routine (shared
+    // with nobody) and takes the fresh one when it arrives: wait for it, or
+    // the modal can open on the cached list.
+    const fresh = page.waitForResponse(
+      (r) => r.url().endsWith(`/api/routines/${routineId}/`) && r.request().method() === 'GET' && r.ok(),
+    )
     await page.goto(`/routines/${routineId}/edit`)
+    await fresh
     await page.getByRole('button', { name: 'Share with…', exact: true }).click()
     const dialog = page.getByRole('dialog')
     await expect(dialog).toBeVisible()
