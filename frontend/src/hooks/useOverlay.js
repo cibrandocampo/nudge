@@ -83,6 +83,16 @@ function closeIfLeft(history, overlay) {
   overlay.close()
 }
 
+/**
+ * Runs `navigate` once the «back» of an overlay closed in place has landed: sent
+ * before it, the navigation would act on the overlay's entry, and the late «back»
+ * would then undo it. A page that closes its modal and then leaves calls this.
+ */
+export function afterOverlayClosed(navigate) {
+  if (popInFlight) queuedPushes.push(navigate)
+  else navigate()
+}
+
 /** Empties the stack. The list outlives a test's render, so tests reset it. */
 export function resetOverlays() {
   stack = []

@@ -15,6 +15,7 @@ import { useToast } from '../components/useToast'
 import { useQueueEntries } from '../hooks/useQueueEntries'
 import { useRoutine, useRoutineEntries } from '../hooks/useRoutines'
 import { useServerReachable } from '../hooks/useServerReachable'
+import { afterOverlayClosed } from '../hooks/useOverlay'
 import { useStockList } from '../hooks/useStock'
 import { useDeleteRoutine } from '../hooks/mutations/useDeleteRoutine'
 import { useLogRoutine } from '../hooks/mutations/useLogRoutine'
@@ -148,15 +149,17 @@ export default function RoutineDetailPage() {
   }
 
   const confirmDelete = async () => {
+    // Closed first, so its history entry is gone before the page is left.
+    setShowDeleteConfirm(false)
     try {
       await deleteMutation.mutateAsync({
         routineId: Number(id),
         routineName: routine.name,
         updatedAt: routine.updated_at,
       })
-      navigate('/')
+      // Replace: back must not return to the page of a routine that is gone.
+      afterOverlayClosed(() => navigate('/', { replace: true }))
     } catch (err) {
-      setShowDeleteConfirm(false)
       showToast({ type: 'error', message: errorToastMessage(err, t) })
     }
   }
