@@ -27,6 +27,7 @@ from .auth_cookies import (
     revoke_session,
     session_revoked,
     set_refresh_cookie,
+    with_session_id,
 )
 from .email_validation import is_disposable_email
 from .models import User
@@ -228,8 +229,8 @@ def refresh_session(request):
         clear_refresh_cookie(response)
         return response
 
-    rotated = serializer.validated_data
-    return _session_response(RefreshToken(rotated["refresh"]), via_cookie)
+    refresh = with_session_id(RefreshToken(serializer.validated_data["refresh"]))
+    return _session_response(refresh, via_cookie)
 
 
 def _session_response(refresh, via_cookie):
