@@ -636,5 +636,15 @@
   "notice.syncErrors_other": "{{count}} changes could not be saved · Review",
   "dashboard.emptyAction": "Create routine",
   "inventory.emptyAction": "Add product",
-  "history.clearFilters": "Clear filters"
+  "history.clearFilters": "Clear filters",
+  "container.level.0": "Reserve",
+  "container.level.1": "¼",
+  "container.level.2": "½",
+  "container.level.3": "¾",
+  "container.level.4": "Full",
+  "container.levelAria": "Level: {{level}}",
+  "container.levelLegend": "How much is left",
+  "offline.label.openContainer": "Open a bottle of {{name}}",
+  "offline.label.setContainerLevel": "{{name}}: {{level}} left",
+  "offline.label.emptyContainer": "Finish a bottle of {{name}}"
 }

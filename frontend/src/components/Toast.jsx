@@ -48,10 +48,13 @@ export function ToastProvider({ children }) {
   )
 
   const showToast = useCallback(
-    ({ type = 'info', message, duration = DEFAULT_DURATION, action = null }) => {
+    ({ type = 'info', message, duration = DEFAULT_DURATION, action = null, actions = null }) => {
       idCounter += 1
       const id = idCounter
-      setToasts((prev) => [...prev, { id, type, message, action, duration }])
+      // `actions` (at most two, e.g. Undo and "How much is left?") or the
+      // single `action` most callers pass: one list either way.
+      const list = (actions ?? (action ? [action] : [])).filter(Boolean).slice(0, 2)
+      setToasts((prev) => [...prev, { id, type, message, actions: list, duration }])
       // `duration: 0` means "keep it open until the user acts" — used by the
       // sync-errors toast (T065) so it can't scroll off-screen before the
       // user notices.
@@ -105,17 +108,22 @@ export function ToastProvider({ children }) {
             >
               <Icon className={s.icon} size={18} aria-hidden="true" />
               <span className={s.message}>{toast.message}</span>
-              {toast.action && (
-                <button
-                  type="button"
-                  className={s.action}
-                  onClick={() => {
-                    toast.action.onClick?.()
-                    dismissToast(toast.id)
-                  }}
-                >
-                  {toast.action.label}
-                </button>
+              {toast.actions.length > 0 && (
+                <span className={s.actions}>
+                  {toast.actions.map((action, index) => (
+                    <button
+                      key={index}
+                      type="button"
+                      className={s.action}
+                      onClick={() => {
+                        action.onClick?.()
+                        dismissToast(toast.id)
+                      }}
+                    >
+                      {action.label}
+                    </button>
+                  ))}
+                </span>
               )}
               <button
                 type="button"

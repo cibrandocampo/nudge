@@ -92,6 +92,62 @@ describe('Toast', () => {
     expect(screen.queryByText('with action')).not.toBeInTheDocument()
   })
 
+  it('shows two actions side by side and runs the one clicked', () => {
+    function TwoActions({ onUndo, onLevel }) {
+      const { showToast } = useToast()
+      return (
+        <button
+          type="button"
+          onClick={() =>
+            showToast({
+              type: 'success',
+              message: 'two actions',
+              actions: [
+                { label: 'Undo', onClick: onUndo },
+                { label: 'How much is left?', onClick: onLevel },
+              ],
+            })
+          }
+        >
+          fire
+        </button>
+      )
+    }
+    const onUndo = vi.fn()
+    const onLevel = vi.fn()
+    render(<TwoActions onUndo={onUndo} onLevel={onLevel} />, { wrapper: Wrapper })
+    fireEvent.click(screen.getByRole('button', { name: 'fire' }))
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'How much is left?' }))
+    expect(onLevel).toHaveBeenCalledTimes(1)
+    expect(onUndo).not.toHaveBeenCalled()
+    expect(screen.queryByText('two actions')).not.toBeInTheDocument()
+  })
+
+  it('keeps at most two actions and skips empty ones', () => {
+    function ManyActions() {
+      const { showToast } = useToast()
+      return (
+        <button
+          type="button"
+          onClick={() =>
+            showToast({
+              message: 'many',
+              actions: [null, { label: 'A' }, { label: 'B' }, { label: 'C' }],
+            })
+          }
+        >
+          fire
+        </button>
+      )
+    }
+    render(<ManyActions />, { wrapper: Wrapper })
+    fireEvent.click(screen.getByRole('button', { name: 'fire' }))
+    expect(screen.getByRole('button', { name: 'A' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'B' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'C' })).not.toBeInTheDocument()
+  })
+
   it('tolerates an action without an onClick callback', () => {
     function ActionTrigger() {
       const { showToast } = useToast()

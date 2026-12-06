@@ -636,5 +636,15 @@
   "notice.syncErrors_other": "{{count}} cambios non se puideron gardar · Revisar",
   "dashboard.emptyAction": "Crear rutina",
   "inventory.emptyAction": "Engadir produto",
-  "history.clearFilters": "Quitar filtros"
+  "history.clearFilters": "Quitar filtros",
+  "container.level.0": "Reserva",
+  "container.level.1": "¼",
+  "container.level.2": "½",
+  "container.level.3": "¾",
+  "container.level.4": "Cheo",
+  "container.levelAria": "Nivel: {{level}}",
+  "container.levelLegend": "Canto queda",
+  "offline.label.openContainer": "Abrir un envase de {{name}}",
+  "offline.label.setContainerLevel": "{{name}}: queda {{level}}",
+  "offline.label.emptyContainer": "Rematar un envase de {{name}}"
 }

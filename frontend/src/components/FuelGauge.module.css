@@ -1,0 +1,135 @@
+/* A fuel gauge: five segments, Reserve on the left, Full on the right.
+   Filled up to the level with the primary colour; Reserve alone is the
+   warning colour (the reserve light). */
+.gauge {
+  display: flex;
+  align-items: stretch;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.segment {
+  flex: 1 1 0;
+  background: var(--c-surface);
+  border: 1px solid var(--c-outline);
+}
+.segment.filled {
+  background: var(--c-primary);
+  border-color: var(--c-primary);
+}
+.segment.reserveFilled {
+  background: var(--c-warning);
+  border-color: var(--c-warning-text);
+}
+
+/* ── Interactive ──────────────────────────────────────────────────────────── */
+
+.md {
+  container-type: inline-size;
+  gap: 0.25rem;
+  width: 100%;
+}
+
+.md .segment {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.75rem;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  color: var(--c-text);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  transition:
+    background var(--transition),
+    border-color var(--transition);
+}
+.md .segment:first-of-type {
+  border-radius: var(--radius-lg) var(--radius-sm) var(--radius-sm) var(--radius-lg);
+}
+.md .segment:last-of-type {
+  border-radius: var(--radius-sm) var(--radius-lg) var(--radius-lg) var(--radius-sm);
+}
+.md .segment.filled {
+  color: var(--c-on-primary);
+}
+.md .segment.reserveFilled {
+  color: var(--c-brand-text);
+}
+.md .segment:has(input:checked) {
+  box-shadow: inset 0 -0.2rem 0 var(--c-on-primary);
+}
+.md .segment.reserveFilled:has(input:checked) {
+  box-shadow: inset 0 -0.2rem 0 var(--c-brand-text);
+}
+.md .segment:has(input:focus-visible) {
+  outline: 2px solid var(--c-primary);
+  outline-offset: 2px;
+}
+.md:disabled .segment {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.text {
+  padding: 0 0.15rem;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
+.reserveIcon {
+  display: none;
+  flex-shrink: 0;
+}
+
+/* Too narrow for the end words ("Reserve", "Full" in large text): Reserve
+   shows the fuel-pump icon of a car's reserve light, Full is the last segment;
+   both keep their words as accessible names. */
+@container (max-width: 20rem) {
+  .md .segment:first-of-type .text,
+  .md .segment:last-of-type .text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .md .segment:first-of-type .reserveIcon {
+    display: block;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .md .segment {
+    transition: none;
+  }
+}
+
+/* ── Read-only, for lists ─────────────────────────────────────────────────── */
+
+.sm {
+  gap: 0.125rem;
+  width: 2.5rem;
+  height: 0.75rem;
+  flex-shrink: 0;
+}
+.sm .segment {
+  border-radius: 1px;
+}
+.sm .segment:first-child {
+  border-radius: var(--radius-sm) 1px 1px var(--radius-sm);
+}
+.sm .segment:last-child {
+  border-radius: 1px var(--radius-sm) var(--radius-sm) 1px;
+}
+
+@media (forced-colors: active) {
+  .segment.filled,
+  .segment.reserveFilled {
+    background: CanvasText;
+  }
+}

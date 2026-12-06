@@ -1,4 +1,4 @@
-import { formatAbsoluteDate, formatRelativeTime, formatShortDate, formatTimeAgo } from '../time'
+import { formatAbsoluteDate, formatRelativeTime, formatShortDate, formatTimeAgo, localIsoDate } from '../time'
 
 describe('formatAbsoluteDate', () => {
   it('returns dash for null', () => {
@@ -169,5 +169,16 @@ describe('formatTimeAgo', () => {
 
   it('accepts an ISO string', () => {
     expect(formatTimeAgo(new Date(ago(10 * 60_000)).toISOString())).toBe('10 min ago')
+  })
+})
+
+describe('localIsoDate', () => {
+  it('uses the local calendar day, padded', () => {
+    expect(localIsoDate(new Date(2026, 0, 5, 23, 59))).toBe('2026-01-05')
+    expect(localIsoDate(new Date(2026, 11, 31, 0, 1))).toBe('2026-12-31')
+  })
+
+  it('defaults to today', () => {
+    expect(localIsoDate()).toBe(localIsoDate(new Date()))
   })
 })

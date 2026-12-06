@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { __clearRollbacksForTests, applyRollback, hasRollback, registerRollback } from '../rollbacks'
 
 describe('registerRollbackHooks side-effect importer', () => {
-  it('populates the registry with all 11 hook rollback types', async () => {
+  it('populates the registry with all 14 hook rollback types', async () => {
     __clearRollbacksForTests()
     // Importing the module triggers each hook's `registerRollback(...)`
     // call at module load time. Without this entry point, a discard
@@ -21,6 +21,9 @@ describe('registerRollbackHooks side-effect importer', () => {
       'deleteStockLot',
       'updateEntry',
       'updateConsumption',
+      'openContainer',
+      'setContainerLevel',
+      'emptyContainer',
     ]) {
       expect(hasRollback(type)).toBe(true)
     }
