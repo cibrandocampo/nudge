@@ -359,6 +359,8 @@
   "stockForm.nationalCodePlaceholder": "728514.4",
   "stockForm.nationalCodeHelp": "as printed on the box (C.N.)",
   "stockForm.nationalCodeDerived": "taken from the product code",
+  "stockForm.nationalCodeWhere": "Where is it?",
+  "stockForm.nationalCodeWhereBody": "Six digits, a dot and one more digit (e.g. 672294.7), printed on the box, often next to «C.N.». It identifies the medicine in the register of the Spanish medicines agency (CIMA): with it Nudge shows the leaflet and warns of supply problems. If the box has a square code (Datamatrix), scanning it fills this in.",
   "stockForm.errorNationalCode": "Not a valid national code for this product",
   "stockForm.errorGtin": "That is not a valid GTIN: 14 digits with a valid check digit.",
   "stockForm.defaultLotQuantityLabel": "Default quantity per lot",
