@@ -1,0 +1,129 @@
+{
+  "nregistro": "40257",
+  "nombre": "PRIMPERAN 1mg /ml SOLUCION ORAL",
+  "pactivos": "METOCLOPRAMIDA HIDROCLORURO",
+  "labtitular": "Vi.Rel Pharma S.R.L.",
+  "labcomercializador": "Vi.Rel Pharma S.R.L.",
+  "cpresc": "Medicamento Sujeto A Prescripción Médica",
+  "estado": {
+    "aut": -160448400000
+  },
+  "comerc": true,
+  "receta": true,
+  "generico": false,
+  "conduc": false,
+  "triangulo": false,
+  "huerfano": false,
+  "biosimilar": false,
+  "nosustituible": {
+    "id": 0,
+    "nombre": "N/A"
+  },
+  "psum": false,
+  "notas": true,
+  "materialesInf": false,
+  "ema": false,
+  "docs": [
+    {
+      "tipo": 1,
+      "url": "https://cima.aemps.es/cima/pdfs/ft/40257/FT_40257.pdf",
+      "urlHtml": "https://cima.aemps.es/cima/dochtml/ft/40257/FT_40257.html",
+      "secc": true,
+      "fecha": 1782425184000
+    },
+    {
+      "tipo": 2,
+      "url": "https://cima.aemps.es/cima/pdfs/p/40257/P_40257.pdf",
+      "urlHtml": "https://cima.aemps.es/cima/dochtml/p/40257/P_40257.html",
+      "secc": true,
+      "fecha": 1782425199000
+    }
+  ],
+  "atcs": [
+    {
+      "codigo": "A03F",
+      "nombre": "PROPULSIVOS",
+      "nivel": 3
+    },
+    {
+      "codigo": "A03FA",
+      "nombre": "Propulsivos",
+      "nivel": 4
+    },
+    {
+      "codigo": "A03FA01",
+      "nombre": "Metoclopramida",
+      "nivel": 5
+    }
+  ],
+  "principiosActivos": [
+    {
+      "id": 1958,
+      "codigo": "1958CH",
+      "nombre": "METOCLOPRAMIDA HIDROCLORURO",
+      "cantidad": "100",
+      "unidad": "mg",
+      "orden": 1
+    }
+  ],
+  "excipientes": [
+    {
+      "id": 2338,
+      "nombre": "CICLAMATO DE SODIO",
+      "cantidad": "200",
+      "unidad": "mg",
+      "orden": 1
+    },
+    {
+      "id": 7316,
+      "nombre": "SACARINA SODICA",
+      "cantidad": "100",
+      "unidad": "mg",
+      "orden": 3
+    },
+    {
+      "id": 214,
+      "nombre": "PARAHIDROXIBENZOATO DE METILO (E-218)",
+      "cantidad": "130",
+      "unidad": "mg",
+      "orden": 6
+    },
+    {
+      "id": 276,
+      "nombre": "PARAHIDROXIBENZOATO DE PROPILO (E-216)",
+      "cantidad": "20",
+      "unidad": "mg",
+      "orden": 7
+    }
+  ],
+  "viasAdministracion": [
+    {
+      "id": 48,
+      "nombre": "VÍA ORAL"
+    }
+  ],
+  "presentaciones": [
+    {
+      "cn": "704398",
+      "nombre": "PRIMPERAN 1mg /ml SOLUCION ORAL , 1 frasco de 200 ml ",
+      "estado": {
+        "aut": 1416783600000
+      },
+      "comerc": true,
+      "psum": false
+    }
+  ],
+  "formaFarmaceutica": {
+    "id": 5,
+    "nombre": "SOLUCIÓN ORAL"
+  },
+  "formaFarmaceuticaSimplificada": {
+    "id": 93,
+    "nombre": "SOLUCIÓN/SUSPENSIÓN ORAL"
+  },
+  "vtm": {
+    "id": 56549003,
+    "nombre": "metoclopramida"
+  },
+  "dosis": "100 mg metoclopramida/100 ml"
+}

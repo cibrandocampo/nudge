@@ -105,6 +105,15 @@ class ContainerUpdateSerializer(serializers.Serializer):
         return validate_client_created_at(value)
 
 
+class ContainerOfferAnswerSerializer(serializers.Serializer):
+    """The owner's answer to the CIMA container offer: the values they confirm."""
+
+    accept = serializers.BooleanField()
+    kind = serializers.ChoiceField(choices=Stock.Kind.choices, required=False)
+    use_within_days = serializers.IntegerField(min_value=1, required=False, allow_null=True)
+    no_limit = serializers.BooleanField(required=False, default=False)
+
+
 class ContainerEmptySerializer(serializers.Serializer):
     """Input of finishing a bottle: only when it happened."""
 

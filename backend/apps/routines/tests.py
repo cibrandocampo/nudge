@@ -7117,3 +7117,148 @@ class ContainerEstimateAndSeverityTest(APITestCase):
     def test_a_routine_without_stock_has_no_kind(self):
         routine = Routine.objects.create(user=self.user, name="Walk", interval_hours=24)
         self.assertIsNone(self.client.get(f"/api/routines/{routine.id}/").json()["stock_kind"])
+
+
+# ── The CIMA container offer (T237) ─────────────────────────────────────────
+
+
+class ContainerOfferApiTest(APITestCase):
+    def setUp(self):
+        from apps.regulatory.models import Medicine, Presentation
+
+        self.user = make_user()
+        self.client.force_authenticate(user=self.user)
+        medicine = Medicine.objects.create(
+            source="aemps",
+            code="98095001",
+            name="EMADINE 0,5 MG/ML COLIRIO EN SOLUCION",
+            form="COLIRIO EN SOLUCIÓN",
+            form_simplified="COLIRIO",
+            shelf_life_text="No utilizar EMADINE durante más de 4 semanas después de la primera apertura del envase.",
+            use_within_days_suggested=28,
+            fetched_at=timezone.now(),
+        )
+        presentation = Presentation.objects.create(source="aemps", code="753608", medicine=medicine)
+        self.stock = Stock.objects.create(
+            user=self.user,
+            name="Emadine",
+            national_code="753608",
+            national_code_source="aemps",
+            presentation=presentation,
+            container_offer_pending=True,
+        )
+
+    def _answer(self, **body):
+        return self.client.post(f"/api/stock/{self.stock.id}/container-offer/", body, format="json")
+
+    def test_the_owner_sees_the_suggestion_with_the_agencys_sentence(self):
+        offer = self.client.get(f"/api/stock/{self.stock.id}/").json()["regulatory"]["container_offer"]
+        self.assertEqual(
+            offer,
+            {
+                "suggested_kind": "container",
+                "form": "COLIRIO EN SOLUCIÓN",
+                "use_within_days": 28,
+                "no_limit": False,
+                "text": "No utilizar EMADINE durante más de 4 semanas después de la primera apertura del envase.",
+            },
+        )
+
+    def test_a_guest_does_not_see_it(self):
+        guest = make_user(username="guest")
+        self.user.contacts.add(guest)
+        self.stock.shared_with.add(guest)
+        self.client.force_authenticate(user=guest)
+        self.assertIsNone(self.client.get(f"/api/stock/{self.stock.id}/").json()["regulatory"]["container_offer"])
+
+    def test_nothing_pending_shows_nothing(self):
+        Stock.objects.filter(pk=self.stock.pk).update(container_offer_pending=False)
+        self.assertIsNone(self.client.get(f"/api/stock/{self.stock.id}/").json()["regulatory"]["container_offer"])
+
+    def test_accepting_with_an_edited_period(self):
+        response = self._answer(accept=True, kind="container", use_within_days=21)
+        self.assertEqual(response.status_code, 200)
+        self.stock.refresh_from_db()
+        self.assertEqual(
+            (
+                self.stock.kind,
+                self.stock.use_within_days,
+                self.stock.use_within_set,
+                self.stock.container_offer_pending,
+            ),
+            ("container", 21, True, False),
+        )
+
+    def test_accepting_no_limit(self):
+        self._answer(accept=True, kind="container", no_limit=True)
+        self.stock.refresh_from_db()
+        self.assertEqual((self.stock.use_within_days, self.stock.use_within_set), (None, True))
+
+    def test_accepting_without_a_period_leaves_it_unconfirmed(self):
+        self._answer(accept=True, kind="container")
+        self.stock.refresh_from_db()
+        self.assertEqual((self.stock.kind, self.stock.use_within_set), ("container", False))
+
+    def test_a_locked_kind_is_kept_and_the_period_still_applies(self):
+        make_lot(self.stock, quantity=1)
+        self._answer(accept=True, kind="container", use_within_days=28)
+        self.stock.refresh_from_db()
+        self.assertEqual((self.stock.kind, self.stock.use_within_days), ("units", 28))
+
+    def test_declining_clears_it_without_touching_updated_at(self):
+        before = Stock.objects.get(pk=self.stock.pk).updated_at
+        response = self._answer(accept=False)
+        self.assertEqual(response.status_code, 200)
+        self.stock.refresh_from_db()
+        self.assertFalse(self.stock.container_offer_pending)
+        self.assertEqual(self.stock.updated_at, before)
+        self.assertEqual(self.stock.kind, "units")
+
+    def test_a_guest_cannot_answer(self):
+        guest = make_user(username="guest")
+        self.user.contacts.add(guest)
+        self.stock.shared_with.add(guest)
+        self.client.force_authenticate(user=guest)
+        self.assertEqual(self._answer(accept=True).status_code, 403)
+
+    def test_an_answer_without_accept_is_refused(self):
+        self.assertEqual(self._answer(kind="container").status_code, 400)
+        self.assertEqual(self._answer(accept=True, use_within_days=0).status_code, 400)
+
+
+class MedicineFormMigrationTest(TransactionTestCase):
+    """regulatory 0007 fills the form from the stored raw answer."""
+
+    before = [("regulatory", "0006_medicine_form_and_shelf_life")]
+    after = [("regulatory", "0007_medicine_form_from_raw")]
+
+    def tearDown(self):
+        executor = MigrationExecutor(connection)
+        executor.loader.build_graph()
+        executor.migrate(executor.loader.graph.leaf_nodes())
+
+    def test_forms_are_read_from_raw(self):
+        executor = MigrationExecutor(connection)
+        executor.migrate(self.before)
+        apps = MigrationExecutor(connection).loader.project_state(self.before).apps
+        OldMedicine = apps.get_model("regulatory", "Medicine")
+        raw = {
+            "formaFarmaceutica": {"nombre": " COLIRIO EN SOLUCIÓN "},
+            "formaFarmaceuticaSimplificada": {"nombre": "COLIRIO"},
+        }
+        drops = OldMedicine.objects.create(source="aemps", code="1", name="Drops", raw=raw, fetched_at=timezone.now())
+        bare = OldMedicine.objects.create(source="aemps", code="2", name="Bare", raw={}, fetched_at=timezone.now())
+        MigrationExecutor(connection).migrate(self.after)
+        apps = MigrationExecutor(connection).loader.project_state(self.after).apps
+        Medicine = apps.get_model("regulatory", "Medicine")
+        self.assertEqual(
+            (Medicine.objects.get(pk=drops.pk).form, Medicine.objects.get(pk=drops.pk).form_simplified),
+            ("COLIRIO EN SOLUCIÓN", "COLIRIO"),
+        )
+        self.assertEqual(Medicine.objects.get(pk=bare.pk).form, "")
+        self.assertIsNone(Medicine.objects.get(pk=drops.pk).shelf_life_fetched_at)
+
+    def test_accepting_is_an_edit_of_the_stock(self):
+        before = Stock.objects.get(pk=self.stock.pk).updated_at
+        self._answer(accept=True, kind="container", use_within_days=28)
+        self.assertGreater(Stock.objects.get(pk=self.stock.pk).updated_at, before)

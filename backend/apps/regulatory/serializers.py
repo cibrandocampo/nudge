@@ -39,6 +39,7 @@ class RegulatorySummarySerializer(serializers.Serializer):
     affects_driving = serializers.SerializerMethodField()
     supply_severity = serializers.CharField(source="presentation.supply_severity", allow_null=True)
     name_offer_pending = serializers.SerializerMethodField()
+    container_offer = serializers.SerializerMethodField()
 
     def _constant(self, stock, name):
         client = _client(stock.presentation)
@@ -70,6 +71,27 @@ class RegulatorySummarySerializer(serializers.Serializer):
         request = self.context.get("request")
         is_owner = request is None or stock.user_id == request.user.pk
         return bool(stock.name_offer_pending and is_owner)
+
+    def get_container_offer(self, stock):
+        """The pending "track it by bottles? use within …?" suggestion, for the owner only.
+
+        ``text`` is the agency's own sentence, shown so the owner can check the
+        period read from it. Null when nothing is pending or the viewer is a guest.
+        """
+        request = self.context.get("request")
+        is_owner = request is None or stock.user_id == request.user.pk
+        medicine = stock.presentation.medicine
+        client = _client(stock.presentation)
+        if not (stock.container_offer_pending and is_owner and medicine and client):
+            return None
+        container = client.is_container_form(medicine.form_simplified, medicine.form)
+        return {
+            "suggested_kind": "container" if container else "units",
+            "form": medicine.form,
+            "use_within_days": medicine.use_within_days_suggested,
+            "no_limit": medicine.use_within_no_limit,
+            "text": medicine.shelf_life_text,
+        }
 
 
 class SupplyProblemSerializer(serializers.ModelSerializer):

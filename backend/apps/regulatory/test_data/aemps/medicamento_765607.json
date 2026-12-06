@@ -1,0 +1,129 @@
+{
+  "nregistro": "89779",
+  "nombre": "AVANCORT 27,5 MICROGRAMOS/PULVERIZACION SUSPENSION PARA PULVERIZACION NASAL",
+  "pactivos": "FLUTICASONA FUROATO",
+  "labtitular": "Laboratorios Cinfa S.A.",
+  "labcomercializador": "Laboratorios Cinfa S.A.",
+  "cpresc": "Medicamento Sujeto A Prescripción Médica",
+  "estado": {
+    "aut": 1724259481000
+  },
+  "comerc": true,
+  "receta": true,
+  "generico": false,
+  "conduc": false,
+  "triangulo": false,
+  "huerfano": false,
+  "biosimilar": false,
+  "nosustituible": {
+    "id": 0,
+    "nombre": "N/A"
+  },
+  "psum": false,
+  "notas": false,
+  "materialesInf": false,
+  "ema": false,
+  "docs": [
+    {
+      "tipo": 1,
+      "url": "https://cima.aemps.es/cima/pdfs/ft/89779/FT_89779.pdf",
+      "urlHtml": "https://cima.aemps.es/cima/dochtml/ft/89779/FT_89779.html",
+      "secc": true,
+      "fecha": 1746570715000
+    },
+    {
+      "tipo": 2,
+      "url": "https://cima.aemps.es/cima/pdfs/p/89779/P_89779.pdf",
+      "urlHtml": "https://cima.aemps.es/cima/dochtml/p/89779/P_89779.html",
+      "secc": true,
+      "fecha": 1746570730000
+    }
+  ],
+  "atcs": [
+    {
+      "codigo": "R01A",
+      "nombre": "DESCONGESTIVOS Y OTROS PREPARADOS NASALES PARA USO TOPICO",
+      "nivel": 3
+    },
+    {
+      "codigo": "R01AD",
+      "nombre": "Corticosteroides",
+      "nivel": 4
+    },
+    {
+      "codigo": "R01AD12",
+      "nombre": "Fluticasona, furoato de",
+      "nivel": 5
+    }
+  ],
+  "principiosActivos": [
+    {
+      "id": 2582,
+      "codigo": "2582OF",
+      "nombre": "FLUTICASONA FUROATO",
+      "cantidad": "27,5",
+      "unidad": "µg",
+      "orden": 1
+    }
+  ],
+  "excipientes": [
+    {
+      "id": 6792,
+      "nombre": "POLISORBATO 80",
+      "cantidad": "13,75",
+      "unidad": "µg",
+      "orden": 1
+    },
+    {
+      "id": 3165,
+      "nombre": "EDETATO DE DISODIO",
+      "cantidad": "8,25",
+      "unidad": "µg",
+      "orden": 3
+    },
+    {
+      "id": 1166,
+      "nombre": "CLORURO DE BENZALCONIO SOLUCION AL 50%",
+      "cantidad": "16,5",
+      "unidad": "µg",
+      "orden": 4
+    },
+    {
+      "id": 4774,
+      "nombre": "GLUCOSA",
+      "cantidad": "2750,0",
+      "unidad": "µg",
+      "orden": 5
+    }
+  ],
+  "viasAdministracion": [
+    {
+      "id": 45,
+      "nombre": "VÍA NASAL"
+    }
+  ],
+  "presentaciones": [
+    {
+      "cn": "765607",
+      "nombre": "AVANCORT 27,5 MICROGRAMOS/PULVERIZACION SUSPENSION PARA PULVERIZACION NASAL, 1 frasco de 15 ml (120 pulverizaciones)",
+      "estado": {
+        "aut": 1724259481000
+      },
+      "comerc": true,
+      "psum": false
+    }
+  ],
+  "formaFarmaceutica": {
+    "id": 161,
+    "nombre": "SUSPENSIÓN PARA PULVERIZACIÓN NASAL"
+  },
+  "formaFarmaceuticaSimplificada": {
+    "id": 53,
+    "nombre": "PRODUCTO USO NASAL"
+  },
+  "vtm": {
+    "id": 108632003,
+    "nombre": "fluticasona"
+  },
+  "dosis": "27,5 MICROGRAMOS/PULVERIZACIÓN"
+}

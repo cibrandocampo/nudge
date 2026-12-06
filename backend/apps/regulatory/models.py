@@ -52,6 +52,17 @@ class Medicine(models.Model):
     affects_driving = models.BooleanField(
         null=True, blank=True, help_text="Whether it can affect the ability to drive; null = the agency does not say."
     )
+    # The pharmaceutical form, as the agency names it: it suggests whether a
+    # stock is counted in units or by container (docs/plans/container-stocks.md).
+    form = models.CharField(max_length=200, blank=True)
+    form_simplified = models.CharField(max_length=200, blank=True)
+    # The shelf-life section of the summary of product characteristics (CIMA:
+    # 6.3), as plain text, and the period after opening read from it. The
+    # parsed values are only a suggestion the owner confirms.
+    shelf_life_text = models.TextField(blank=True)
+    use_within_days_suggested = models.PositiveIntegerField(null=True, blank=True)
+    use_within_no_limit = models.BooleanField(default=False)
+    shelf_life_fetched_at = models.DateTimeField(null=True, blank=True, help_text="Null = never looked for.")
     raw = models.JSONField(default=dict, blank=True)
     fetched_at = models.DateTimeField()
 

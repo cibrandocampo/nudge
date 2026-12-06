@@ -1,0 +1,125 @@
+{
+  "nregistro": "98095001",
+  "nombre": "EMADINE 0,5 MG/ML COLIRIO EN SOLUCION",
+  "pactivos": "EMEDASTINA DIFUMARATO",
+  "labtitular": "Immedica Pharma Ab",
+  "labcomercializador": "Immedica Pharma Ab",
+  "cpresc": "Medicamento Sujeto A Prescripción Médica",
+  "estado": {
+    "aut": 946854000000
+  },
+  "comerc": true,
+  "receta": true,
+  "generico": false,
+  "conduc": false,
+  "triangulo": false,
+  "huerfano": false,
+  "biosimilar": false,
+  "nosustituible": {
+    "id": 0,
+    "nombre": "N/A"
+  },
+  "psum": false,
+  "notas": false,
+  "materialesInf": false,
+  "ema": true,
+  "docs": [
+    {
+      "tipo": 1,
+      "url": "https://cima.aemps.es/cima/pdfs/ft/98095001/FT_98095001.pdf",
+      "urlHtml": "https://cima.aemps.es/cima/dochtml/ft/98095001/FT_98095001.html",
+      "secc": true
+    },
+    {
+      "tipo": 2,
+      "url": "https://cima.aemps.es/cima/pdfs/p/98095001/P_98095001.pdf",
+      "urlHtml": "https://cima.aemps.es/cima/dochtml/p/98095001/P_98095001.html",
+      "secc": true
+    },
+    {
+      "tipo": 3,
+      "url": "https://cima.aemps.es/cima/pdfs/ipe/98095001/IPE_98095001.pdf",
+      "secc": false
+    }
+  ],
+  "atcs": [
+    {
+      "codigo": "S01G",
+      "nombre": "DESCONGESTIVOS Y ANTIALERGICOS",
+      "nivel": 3
+    },
+    {
+      "codigo": "S01GX",
+      "nombre": "Otros antialergicos",
+      "nivel": 4
+    },
+    {
+      "codigo": "S01GX06",
+      "nombre": "Emedastina",
+      "nivel": 5
+    }
+  ],
+  "principiosActivos": [
+    {
+      "id": 1121,
+      "codigo": "1121UX",
+      "nombre": "EMEDASTINA DIFUMARATO",
+      "cantidad": "0,5",
+      "unidad": "mg",
+      "orden": 1
+    }
+  ],
+  "excipientes": [
+    {
+      "id": 2453,
+      "nombre": "BENZALCONIO, CLORURO DE",
+      "cantidad": "0",
+      "unidad": "Cantidad suficiente",
+      "orden": 3
+    },
+    {
+      "id": 2479,
+      "nombre": "CLORURO DE SODIO",
+      "cantidad": "0",
+      "unidad": "Cantidad suficiente",
+      "orden": 4
+    },
+    {
+      "id": 4991,
+      "nombre": "HIDROXIDO DE SODIO (E 524)",
+      "cantidad": "0",
+      "unidad": "Cantidad suficiente",
+      "orden": 5
+    }
+  ],
+  "viasAdministracion": [
+    {
+      "id": 47,
+      "nombre": "VÍA OFTÁLMICA"
+    }
+  ],
+  "presentaciones": [
+    {
+      "cn": "753608",
+      "nombre": "EMADINE 0,5 MG/ML COLIRIO EN SOLUCION , 1 frasco de 5 ml",
+      "estado": {
+        "aut": 946854000000
+      },
+      "comerc": true,
+      "psum": false
+    }
+  ],
+  "formaFarmaceutica": {
+    "id": 130,
+    "nombre": "COLIRIO EN SOLUCIÓN"
+  },
+  "formaFarmaceuticaSimplificada": {
+    "id": 8,
+    "nombre": "COLIRIO"
+  },
+  "vtm": {
+    "id": 108846000,
+    "nombre": "emedastina"
+  },
+  "dosis": "Desconocida"
+}

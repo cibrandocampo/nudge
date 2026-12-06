@@ -38,6 +38,7 @@ from .models import (
 from .serializers import (
     ConsumeInputSerializer,
     ContainerEmptySerializer,
+    ContainerOfferAnswerSerializer,
     ContainerUpdateSerializer,
     LogInputSerializer,
     OpenContainerInputSerializer,
@@ -127,7 +128,14 @@ class StockViewSet(OptimisticLockingMixin, viewsets.ModelViewSet):
         )
 
     def get_permissions(self):
-        if self.action in ("update", "partial_update", "destroy", "regulatory_refresh", "regulatory_name_offer"):
+        if self.action in (
+            "update",
+            "partial_update",
+            "destroy",
+            "regulatory_refresh",
+            "regulatory_name_offer",
+            "regulatory_container_offer",
+        ):
             return [IsAuthenticated(), IsOwner()]
         return super().get_permissions()
 
@@ -453,6 +461,37 @@ class StockViewSet(OptimisticLockingMixin, viewsets.ModelViewSet):
         if leaflet is None:
             return Response({"code": "leaflet_pending"}, status=status.HTTP_404_NOT_FOUND)
         return Response(MedicineLeafletSerializer(leaflet).data)
+
+    @action(detail=True, methods=["post"], url_path="container-offer")
+    def regulatory_container_offer(self, request, pk=None):
+        """The owner's answer to "track it by bottles? use within …?".
+
+        Accepting applies the values the owner sends, which may differ from the
+        suggestion (they can edit the period); a kind the stock can no longer
+        change (it has history) is kept and only the period applies. Declining
+        clears the question without bumping ``updated_at``.
+        """
+        stock = self.get_object()
+        input_serializer = ContainerOfferAnswerSerializer(data=request.data)
+        input_serializer.is_valid(raise_exception=True)
+        data = input_serializer.validated_data
+        if not data["accept"]:
+            Stock.objects.filter(pk=stock.pk).update(container_offer_pending=False)
+            return self._stock_response(stock)
+
+        fields = ["container_offer_pending", "updated_at"]
+        if "kind" in data and data["kind"] != stock.kind and not stock.has_history():
+            stock.kind = data["kind"]
+            fields.append("kind")
+        if data.get("no_limit"):
+            stock.use_within_days, stock.use_within_set = None, True
+            fields += ["use_within_days", "use_within_set"]
+        elif data.get("use_within_days") is not None:
+            stock.use_within_days, stock.use_within_set = data["use_within_days"], True
+            fields += ["use_within_days", "use_within_set"]
+        stock.container_offer_pending = False
+        stock.save(update_fields=fields)
+        return self._stock_response(stock)
 
     @action(detail=True, methods=["post"], url_path="regulatory/name-offer")
     def regulatory_name_offer(self, request, pk=None):
