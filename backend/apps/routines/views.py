@@ -1,5 +1,6 @@
 import logging
-from datetime import timedelta
+from datetime import date, timedelta
+from zoneinfo import ZoneInfo
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
@@ -12,7 +13,7 @@ from rest_framework.exceptions import NotFound, PermissionDenied, ValidationErro
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from apps.core.mixins import OptimisticLockingMixin
+from apps.core.mixins import HEADER_NAME, OptimisticLockingMixin, parse_http_date
 from apps.core.permissions import IsOwner
 from apps.notifications.models import NotificationState
 from apps.notifications.push import notify_routine_shared, notify_stock_shared
@@ -21,6 +22,7 @@ from apps.regulatory.models import MedicineLeaflet, Presentation
 from apps.regulatory.serializers import MedicineLeafletSerializer, RegulatoryDetailSerializer
 
 from .models import (
+    OpenContainer,
     Routine,
     RoutineEntry,
     Stock,
@@ -34,7 +36,10 @@ from .models import (
 )
 from .serializers import (
     ConsumeInputSerializer,
+    ContainerEmptySerializer,
+    ContainerUpdateSerializer,
     LogInputSerializer,
+    OpenContainerInputSerializer,
     RoutineEntrySerializer,
     RoutineSerializer,
     StockConsumptionSerializer,
@@ -268,6 +273,119 @@ class StockViewSet(OptimisticLockingMixin, viewsets.ModelViewSet):
         # Additive: clients keep reading the stock; the id is what Undo needs.
         return Response({**self.get_serializer(stock).data, "consumption_id": consumption.id})
 
+    # ── Container stocks: open bottles and their level ──────────────────────
+    # Owner and guests alike, like `consume`: whoever shares the bottle can say
+    # how full it is. Every change writes a `LevelReading` for the estimate.
+
+    def _stock_response(self, stock, status_code=status.HTTP_200_OK, **extra):
+        # Through the viewer's queryset, like `consume`: per-viewer fields stay real.
+        stock = self.get_queryset().get(pk=stock.pk)
+        return Response({**self.get_serializer(stock).data, **extra}, status=status_code)
+
+    def _open_container(self, stock, cid):
+        # Locked: two "empty" or level requests racing (a double tap, a replayed
+        # queue entry) must not both act on the same state. Callers are atomic.
+        container = stock.open_containers.select_for_update().filter(pk=cid).first()
+        if container is None:
+            raise NotFound
+        return container
+
+    @action(detail=True, methods=["post"], url_path="containers")
+    def open_container(self, request, pk=None):
+        """Open a bottle: one sealed unit leaves the lots and becomes an open bottle at Full.
+
+        The unit is taken through `consume_lots` and recorded as a
+        `StockConsumption`, so the consumption order applies (never an expired
+        lot) and the existing Undo of that consumption closes the bottle again.
+        """
+        stock = self.get_object()
+        if stock.kind != Stock.Kind.CONTAINER:
+            return Response({"code": "not_a_container"}, status=status.HTTP_400_BAD_REQUEST)
+        input_serializer = OpenContainerInputSerializer(data=request.data)
+        input_serializer.is_valid(raise_exception=True)
+        data = input_serializer.validated_data
+        at = data.get("client_created_at") or timezone.now()
+
+        with transaction.atomic():
+            consumed_lots = stock.consume_lots(1, data.get("lot_selections"))
+            consumption = StockConsumption.objects.create(
+                stock=stock,
+                consumed_by=request.user,
+                quantity=1,
+                consumed_lots=consumed_lots,
+                client_created_at=at,
+            )
+            lot = consumed_lots[0]
+            container = OpenContainer.objects.create(
+                stock=stock,
+                label=data["label"],
+                opened_on=at.astimezone(ZoneInfo(request.user.timezone)).date(),
+                lot_number=lot["lot_number"] or "",
+                expiry_date=date.fromisoformat(lot["expiry_date"]) if lot["expiry_date"] else None,
+                consumption=consumption,
+                opened_by=request.user,
+            )
+            stock.record_level(request.user, at)
+            stock.save(update_fields=["updated_at"])
+
+        logger.info("Stock %r: bottle opened (user %s).", stock.name, request.user.username)
+        return self._stock_response(
+            stock, status.HTTP_201_CREATED, consumption_id=consumption.id, container_id=container.id
+        )
+
+    @action(detail=True, methods=["patch"], url_path=r"containers/(?P<cid>[0-9]+)")
+    def update_container(self, request, pk=None, cid=None):
+        """Set a bottle's level and/or label.
+
+        `If-Unmodified-Since` is checked against the bottle's own `updated_at`,
+        so a stale offline edit of a shared bottle becomes a 412 carrying the
+        current stock, not a silent overwrite.
+        """
+        stock = self.get_object()
+        input_serializer = ContainerUpdateSerializer(data=request.data)
+        input_serializer.is_valid(raise_exception=True)
+        data = input_serializer.validated_data
+
+        with transaction.atomic():
+            container = self._open_container(stock, cid)
+            header = request.headers.get(HEADER_NAME)
+            if header:
+                since = parse_http_date(header)
+                if since is None:
+                    return Response({"error": "Invalid If-Unmodified-Since header"}, status=status.HTTP_400_BAD_REQUEST)
+                if container.updated_at.replace(microsecond=0) > since.replace(microsecond=0):
+                    return self._optimistic_lock_conflict_response(stock)
+            if container.finished_at is not None:
+                return Response({"code": "container_finished"}, status=status.HTTP_409_CONFLICT)
+            level_changed = "level" in data and data["level"] != container.level
+            for field in ("level", "label"):
+                if field in data:
+                    setattr(container, field, data[field])
+            container.save()
+            if level_changed:
+                stock.record_level(request.user, data.get("client_created_at"))
+            stock.save(update_fields=["updated_at"])
+
+        return self._stock_response(stock, container_id=container.id)
+
+    @action(detail=True, methods=["post"], url_path=r"containers/(?P<cid>[0-9]+)/empty")
+    def empty_container(self, request, pk=None, cid=None):
+        """Finish a bottle. Idempotent: a bottle already finished answers the stock as it is."""
+        stock = self.get_object()
+        input_serializer = ContainerEmptySerializer(data=request.data)
+        input_serializer.is_valid(raise_exception=True)
+        at = input_serializer.validated_data.get("client_created_at") or timezone.now()
+
+        with transaction.atomic():
+            container = self._open_container(stock, cid)
+            if container.finished_at is None:
+                container.finished_at = at
+                container.save(update_fields=["finished_at", "updated_at"])
+                stock.record_level(request.user, at)
+                stock.save(update_fields=["updated_at"])
+                logger.info("Stock %r: bottle finished (user %s).", stock.name, request.user.username)
+        return self._stock_response(stock, container_id=container.id)
+
     @action(detail=True, methods=["get"], url_path="regulatory")
     def regulatory(self, request, pk=None):
         """Everything known about the stock's medicine. Owner and guests alike."""
@@ -487,8 +605,11 @@ class RoutineViewSet(OptimisticLockingMixin, viewsets.ModelViewSet):
         # recorded as "consumed" while no stock actually existed — an
         # audit hole that also let `pain_relief` (seeded with 0-qty
         # Ibuprofen) be marked done without blocking in the UI. Expired
-        # units do not count: they are never consumed (T124).
-        if routine.stock:
+        # units do not count: they are never consumed (T124). A container stock
+        # is never refused: a dose from a bottle takes nothing off the lots, the
+        # user says how full the bottle is instead (docs/plans/container-stocks.md).
+        consumes = routine.stock is not None and routine.stock.kind != Stock.Kind.CONTAINER
+        if consumes:
             available = routine.stock.quantity_available
             if available < routine.stock_usage:
                 return Response(
@@ -513,7 +634,7 @@ class RoutineViewSet(OptimisticLockingMixin, viewsets.ModelViewSet):
             # Invalidate cached last_entry so subsequent calls see the new entry
             routine._last_entry_cache = entry
 
-            if routine.stock:
+            if consumes:
                 consumed_lots = routine.stock.consume_lots(routine.stock_usage, lot_selections)
                 entry.consumed_lots = consumed_lots
                 entry.save(update_fields=["consumed_lots"])
@@ -588,6 +709,9 @@ class StockConsumptionViewSet(
                 raise NotFound
             restore_consumed_lots(instance.stock, consumption.consumed_lots)
             consumption.delete()
+            if instance.stock.kind == Stock.Kind.CONTAINER:
+                # The opened bottle went with the consumption (CASCADE).
+                instance.stock.record_level(self.request.user)
             instance.stock.save(update_fields=["updated_at"])
 
         logger.info(

@@ -1,4 +1,5 @@
 from datetime import date, timedelta
+from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 from django.conf import settings
@@ -136,6 +137,35 @@ class Stock(models.Model):
             or self.open_containers.exists()
             or self.consumptions.exists()
             or RoutineEntry.objects.filter(routine__stock=self).exists()
+        )
+
+    def remaining_quarters(self):
+        """What is left, in quarters of a bottle: sealed × 4 plus the open bottles' levels.
+
+        Reserve counts as half a quarter: there is something left, less than a
+        quarter. Only meaningful for a container stock.
+
+        Prefetch-aware like `quantity_available`: with `lots` and
+        `open_containers` prefetched it costs no query.
+        """
+        if "open_containers" in self.__dict__.get("_prefetched_objects_cache", {}):
+            levels = [c.level for c in self.open_containers.all() if c.finished_at is None]
+        else:
+            levels = self.open_containers.filter(finished_at__isnull=True).values_list("level", flat=True)
+        open_quarters = sum((Decimal(level) if level else Decimal("0.5")) for level in levels)
+        return Decimal(self.quantity_available * 4) + open_quarters
+
+    def record_level(self, user, at=None):
+        """Write a `LevelReading` of what is left now, for the run-out estimate.
+
+        Read from a fresh row: the instance may carry lots prefetched before the
+        change being recorded.
+        """
+        return LevelReading.objects.create(
+            stock=self,
+            remaining_quarters=Stock.objects.get(pk=self.pk).remaining_quarters(),
+            recorded_by=user,
+            recorded_at=at or timezone.now(),
         )
 
     @property

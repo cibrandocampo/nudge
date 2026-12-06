@@ -11,7 +11,7 @@ from apps.core.mixins import SharedWithMixin
 from apps.regulatory.clients import aemps
 from apps.regulatory.serializers import RegulatorySummarySerializer
 
-from .models import Routine, RoutineEntry, Stock, StockConsumption, StockGroup, StockLot
+from .models import OpenContainer, Routine, RoutineEntry, Stock, StockConsumption, StockGroup, StockLot
 
 User = get_user_model()
 
@@ -82,6 +82,32 @@ class ConsumeInputSerializer(LogInputSerializer):
     """Input of `StockViewSet.consume`: the log input plus the quantity to take."""
 
     quantity = serializers.IntegerField(min_value=1, default=1)
+
+
+class OpenContainerInputSerializer(LogInputSerializer):
+    """Input of opening a bottle: the log input plus an optional label."""
+
+    label = serializers.CharField(max_length=40, required=False, allow_blank=True, default="")
+
+
+class ContainerUpdateSerializer(serializers.Serializer):
+    """Input of a bottle edit: its level and/or its label."""
+
+    level = serializers.ChoiceField(choices=OpenContainer.Level.choices, required=False)
+    label = serializers.CharField(max_length=40, required=False, allow_blank=True)
+    client_created_at = serializers.DateTimeField(required=False, allow_null=True)
+
+    def validate_client_created_at(self, value):
+        return validate_client_created_at(value)
+
+
+class ContainerEmptySerializer(serializers.Serializer):
+    """Input of finishing a bottle: only when it happened."""
+
+    client_created_at = serializers.DateTimeField(required=False, allow_null=True)
+
+    def validate_client_created_at(self, value):
+        return validate_client_created_at(value)
 
 
 class StockLotSerializer(FlexFieldsModelSerializer):
