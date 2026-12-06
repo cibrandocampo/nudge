@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import Routine, RoutineEntry, Stock, StockConsumption, StockGroup, StockLot
+from .models import LevelReading, OpenContainer, Routine, RoutineEntry, Stock, StockConsumption, StockGroup, StockLot
 
 
 class RoutineEntryInline(admin.TabularInline):
@@ -33,16 +33,24 @@ class StockConsumptionInline(admin.TabularInline):
     ordering = ["-created_at"]
 
 
+class OpenContainerInline(admin.TabularInline):
+    model = OpenContainer
+    extra = 0
+    fields = ["label", "opened_on", "level", "lot_number", "expiry_date", "finished_at"]
+    readonly_fields = ["finished_at"]
+    ordering = ["opened_on", "created_at"]
+
+
 @admin.register(Stock)
 class StockAdmin(admin.ModelAdmin):
-    list_display = ["name", "user", "group", "gtin", "total_quantity", "updated_at"]
-    list_filter = ["user", "group"]
+    list_display = ["name", "user", "group", "gtin", "kind", "total_quantity", "updated_at"]
+    list_filter = ["user", "group", "kind"]
     # A GTIN is exactly what an admin arrives with when chasing "which stock is
     # this box", so it is worth searching by.
     search_fields = ["name", "gtin"]
     readonly_fields = ["updated_at"]
     filter_horizontal = ["shared_with"]
-    inlines = [StockLotInline, StockConsumptionInline]
+    inlines = [StockLotInline, OpenContainerInline, StockConsumptionInline]
 
     @admin.display(description="Total quantity")
     def total_quantity(self, obj):
@@ -73,3 +81,18 @@ class RoutineEntryAdmin(admin.ModelAdmin):
     list_filter = ["routine__user", "routine"]
     search_fields = ["routine__name", "notes"]
     readonly_fields = ["created_at"]
+
+
+@admin.register(OpenContainer)
+class OpenContainerAdmin(admin.ModelAdmin):
+    list_display = ["stock", "label", "opened_on", "level", "finished_at"]
+    list_filter = ["stock__user", "finished_at"]
+    search_fields = ["stock__name", "label"]
+    readonly_fields = ["created_at", "updated_at"]
+
+
+@admin.register(LevelReading)
+class LevelReadingAdmin(admin.ModelAdmin):
+    list_display = ["stock", "remaining_quarters", "recorded_by", "recorded_at"]
+    list_filter = ["stock__user", "stock"]
+    search_fields = ["stock__name"]

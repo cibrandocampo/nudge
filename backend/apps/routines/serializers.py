@@ -242,6 +242,10 @@ class StockSerializer(SharedWithMixin, FlexFieldsModelSerializer):
             "national_code",
             "national_code_source",
             "regulatory",
+            "kind",
+            "use_within_days",
+            "use_within_set",
+            "container_offer_pending",
             "updated_at",
         ]
         read_only_fields = [
@@ -271,6 +275,7 @@ class StockSerializer(SharedWithMixin, FlexFieldsModelSerializer):
             "user_timezone",
             "national_code_source",
             "regulatory",
+            "container_offer_pending",
             "updated_at",
         ]
 
@@ -297,6 +302,28 @@ class StockSerializer(SharedWithMixin, FlexFieldsModelSerializer):
             raise serializers.ValidationError("Invalid stock group.")
         return value
 
+    def _validate_kind(self, attrs):
+        """Lock the kind once the stock has history; sending a period confirms it.
+
+        Units and bottles cannot be converted into each other, so a stock with
+        lots, open bottles, consumptions or routine entries keeps its kind (400
+        `kind_locked`). A `use_within_days` sent without `use_within_set` is a
+        confirmed period; `use_within_set: false` clears the period.
+        """
+        if self.instance is not None and "kind" in attrs and attrs["kind"] != self.instance.kind:
+            if self.instance.has_history():
+                raise serializers.ValidationError(
+                    {
+                        "kind": serializers.ErrorDetail(
+                            "The kind cannot change once the stock has history.", code="kind_locked"
+                        )
+                    }
+                )
+        if attrs.get("use_within_set") is False:
+            attrs["use_within_days"] = None
+        elif attrs.get("use_within_days") is not None and "use_within_set" not in attrs:
+            attrs["use_within_set"] = True
+
     def validate(self, attrs):
         """Settle the national code from the GTIN and what the client sent.
 
@@ -309,6 +336,7 @@ class StockSerializer(SharedWithMixin, FlexFieldsModelSerializer):
            change which medicine the box is.
         """
         attrs = super().validate(attrs)
+        self._validate_kind(attrs)
         gtin = attrs.get("gtin", self.instance.gtin if self.instance else "")
         derived = aemps.code_from_gtin(gtin or "")
         sent = attrs.get("national_code")

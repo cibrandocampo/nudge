@@ -44,6 +44,10 @@ class Stock(models.Model):
     the same stock item (e.g. two machines sharing the same filter type).
     """
 
+    class Kind(models.TextChoices):
+        UNITS = "units", "Units"
+        CONTAINER = "container", "Container"
+
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
@@ -103,6 +107,16 @@ class Stock(models.Model):
     # Server-side so the offer survives devices and outlives the asynchronous
     # fetch it waits for. Set on a first link and by "Refresh info".
     name_offer_pending = models.BooleanField(default=False)
+    # How the stock is counted: whole units, or bottles/tubes whose open ones
+    # carry a level (docs/plans/container-stocks.md). Locked once there is history.
+    kind = models.CharField(max_length=16, choices=Kind.choices, default=Kind.UNITS)
+    # Use within N days after opening, confirmed by the owner. `use_within_set`
+    # with no days means "no limit after opening"; unset means "not known yet".
+    use_within_days = models.PositiveIntegerField(null=True, blank=True, validators=[MinValueValidator(1)])
+    use_within_set = models.BooleanField(default=False)
+    # The CIMA suggestion (kind, use within) waiting for the owner, like
+    # `name_offer_pending`.
+    container_offer_pending = models.BooleanField(default=False)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
@@ -110,6 +124,19 @@ class Stock(models.Model):
 
     def __str__(self):
         return f"{self.name} ({self.quantity})"
+
+    def has_history(self):
+        """Whether anything was ever recorded against this stock.
+
+        Its `kind` is locked from then on: units and bottles cannot be
+        converted into each other.
+        """
+        return (
+            self.lots.exists()
+            or self.open_containers.exists()
+            or self.consumptions.exists()
+            or RoutineEntry.objects.filter(routine__stock=self).exists()
+        )
 
     @property
     def quantity(self):
@@ -529,6 +556,91 @@ class StockConsumption(models.Model):
     @property
     def effective_created_at(self):
         return self.client_created_at or self.created_at
+
+
+class OpenContainer(models.Model):
+    """One open bottle or tube of a container stock, with how full it is.
+
+    Opening takes one sealed unit off the lots through a `StockConsumption`
+    (`consumption`), so the consumption order, the history and Undo apply as
+    they are; undoing that consumption removes the bottle with it. A finished
+    bottle keeps its row (`finished_at`) for the record.
+    """
+
+    class Level(models.IntegerChoices):
+        RESERVE = 0, "Reserve"
+        QUARTER = 1, "1/4"
+        HALF = 2, "1/2"
+        THREE_QUARTERS = 3, "3/4"
+        FULL = 4, "Full"
+
+    stock = models.ForeignKey(Stock, on_delete=models.CASCADE, related_name="open_containers")
+    label = models.CharField(max_length=40, blank=True)
+    opened_on = models.DateField()
+    level = models.PositiveSmallIntegerField(choices=Level.choices, default=Level.FULL)
+    # Snapshot of the lot the bottle came from: the lot row may be emptied and
+    # deleted, the bottle still has the expiry printed on it.
+    lot_number = models.CharField(max_length=100, blank=True)
+    expiry_date = models.DateField(null=True, blank=True)
+    consumption = models.OneToOneField(
+        StockConsumption,
+        null=True,
+        blank=True,
+        on_delete=models.CASCADE,
+        related_name="opened_container",
+    )
+    opened_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="opened_containers",
+    )
+    finished_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(default=timezone.now)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["opened_on", "created_at"]
+
+    def __str__(self):
+        return f"{self.stock.name} — {self.label or self.opened_on} — {self.get_level_display()}"
+
+    @property
+    def discard_by(self):
+        """The earlier of "opened + use within" and the printed expiry; None when neither applies."""
+        dates = []
+        if self.stock.use_within_days:
+            dates.append(self.opened_on + timedelta(days=self.stock.use_within_days))
+        if self.expiry_date:
+            dates.append(self.expiry_date)
+        return min(dates) if dates else None
+
+
+class LevelReading(models.Model):
+    """What was left of a container stock at a moment, for the run-out estimate.
+
+    `remaining_quarters` is sealed bottles × 4 plus the open bottles' levels,
+    Reserve counting as half a quarter.
+    """
+
+    stock = models.ForeignKey(Stock, on_delete=models.CASCADE, related_name="level_readings")
+    recorded_at = models.DateTimeField(default=timezone.now)
+    remaining_quarters = models.DecimalField(max_digits=6, decimal_places=1)
+    recorded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="level_readings",
+    )
+
+    class Meta:
+        ordering = ["recorded_at"]
+        indexes = [models.Index(fields=["stock", "recorded_at"])]
+
+    def __str__(self):
+        return f"{self.stock.name} — {self.remaining_quarters} quarters — {self.recorded_at:%Y-%m-%d %H:%M}"
 
 
 class Routine(models.Model):

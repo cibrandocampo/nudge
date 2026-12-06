@@ -18,6 +18,8 @@ from apps.notifications.models import NotificationState
 
 from .exceptions import InsufficientStock, InvalidLotSelection, LotExpired, LotUnavailable
 from .models import (
+    LevelReading,
+    OpenContainer,
     Routine,
     RoutineEntry,
     Stock,
@@ -6502,3 +6504,161 @@ class HasLotChoicePathsTests(TestCase):
         for path, loaded in cases.items():
             with self.subTest(path=path):
                 self.assertTrue(loaded.has_lot_choice())
+
+
+# ── Container stocks (T234) ─────────────────────────────────────────────────
+
+
+class ContainerStockModelTest(TestCase):
+    def setUp(self):
+        self.user = make_user()
+        self.stock = make_stock(self.user, name="Eye drops")
+
+    def _bottle(self, **kwargs):
+        return OpenContainer.objects.create(stock=self.stock, opened_on=date(2026, 12, 1), **kwargs)
+
+    def test_a_new_stock_is_counted_in_units_with_nothing_confirmed(self):
+        self.assertEqual(self.stock.kind, Stock.Kind.UNITS)
+        self.assertIsNone(self.stock.use_within_days)
+        self.assertFalse(self.stock.use_within_set)
+        self.assertFalse(self.stock.container_offer_pending)
+
+    def test_a_new_bottle_is_full_and_open(self):
+        bottle = self._bottle()
+        self.assertEqual(bottle.level, OpenContainer.Level.FULL)
+        self.assertIsNone(bottle.finished_at)
+
+    def test_discard_by_is_opening_plus_use_within(self):
+        self.stock.use_within_days = 28
+        self.stock.save()
+        self.assertEqual(self._bottle().discard_by, date(2026, 12, 29))
+
+    def test_discard_by_is_the_printed_expiry_without_use_within(self):
+        self.assertEqual(self._bottle(expiry_date=date(2027, 3, 1)).discard_by, date(2027, 3, 1))
+
+    def test_discard_by_is_the_earlier_of_both(self):
+        self.stock.use_within_days = 60
+        self.stock.save()
+        self.assertEqual(self._bottle(expiry_date=date(2026, 12, 15)).discard_by, date(2026, 12, 15))
+        self.assertEqual(self._bottle(expiry_date=date(2027, 6, 1)).discard_by, date(2027, 1, 30))
+
+    def test_discard_by_is_none_with_neither(self):
+        self.assertIsNone(self._bottle().discard_by)
+
+    def test_undoing_the_opening_consumption_removes_the_bottle(self):
+        consumption = StockConsumption.objects.create(stock=self.stock, consumed_by=self.user, quantity=1)
+        self._bottle(consumption=consumption)
+        consumption.delete()
+        self.assertFalse(OpenContainer.objects.exists())
+
+    def test_a_reading_keeps_half_quarters(self):
+        reading = LevelReading.objects.create(stock=self.stock, remaining_quarters="6.5", recorded_by=self.user)
+        reading.refresh_from_db()
+        self.assertEqual(str(reading.remaining_quarters), "6.5")
+
+    def test_has_history(self):
+        self.assertFalse(self.stock.has_history())
+        make_lot(self.stock, quantity=1)
+        self.assertTrue(self.stock.has_history())
+
+    def test_a_routine_entry_is_history(self):
+        routine = Routine.objects.create(user=self.user, name="Drops", interval_hours=8, stock=self.stock)
+        RoutineEntry.objects.create(routine=routine, completed_by=self.user)
+        self.assertTrue(self.stock.has_history())
+
+    def test_str(self):
+        self.assertIn("Eye drops", str(self._bottle(label="Home")))
+        self.assertIn("Home", str(self._bottle(label="Home")))
+        reading = LevelReading.objects.create(stock=self.stock, remaining_quarters=4)
+        self.assertIn("Eye drops", str(reading))
+
+
+class ContainerStockApiTest(APITestCase):
+    def setUp(self):
+        self.user = make_user()
+        self.client.force_authenticate(user=self.user)
+
+    def _create(self, **body):
+        return self.client.post("/api/stock/", {"name": "Syrup", **body}, format="json")
+
+    def test_create_a_container_stock(self):
+        response = self._create(kind="container", use_within_days=28)
+        self.assertEqual(response.status_code, 201)
+        data = response.json()
+        self.assertEqual(data["kind"], "container")
+        self.assertEqual(data["use_within_days"], 28)
+        self.assertTrue(data["use_within_set"], "sending a period confirms it")
+        self.assertFalse(data["container_offer_pending"])
+
+    def test_no_limit_after_opening(self):
+        response = self._create(kind="container", use_within_set=True)
+        self.assertEqual(response.status_code, 201)
+        self.assertIsNone(response.json()["use_within_days"])
+        self.assertTrue(response.json()["use_within_set"])
+
+    def test_an_unknown_kind_is_refused(self):
+        self.assertEqual(self._create(kind="litres").status_code, 400)
+
+    def test_a_period_of_zero_days_is_refused(self):
+        self.assertEqual(self._create(kind="container", use_within_days=0).status_code, 400)
+
+    def test_the_offer_flag_is_read_only(self):
+        response = self._create(container_offer_pending=True)
+        self.assertFalse(response.json()["container_offer_pending"])
+
+    def test_the_kind_changes_on_a_stock_without_history(self):
+        stock = make_stock(self.user)
+        response = self.client.patch(f"/api/stock/{stock.id}/", {"kind": "container"}, format="json")
+        self.assertEqual(response.status_code, 200)
+        stock.refresh_from_db()
+        self.assertEqual(stock.kind, Stock.Kind.CONTAINER)
+
+    def _assert_locked(self, stock, kind="container"):
+        response = self.client.patch(f"/api/stock/{stock.id}/", {"kind": kind}, format="json")
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.data["kind"][0].code, "kind_locked")
+        stock.refresh_from_db()
+        self.assertNotEqual(stock.kind, kind)
+        return response
+
+    def test_the_kind_is_locked_with_a_lot(self):
+        stock = make_stock(self.user)
+        make_lot(stock, quantity=1)
+        self._assert_locked(stock)
+
+    def test_the_kind_is_locked_with_an_open_bottle(self):
+        stock = Stock.objects.create(user=self.user, name="Drops", kind=Stock.Kind.CONTAINER)
+        OpenContainer.objects.create(stock=stock, opened_on=date.today())
+        self._assert_locked(stock, kind="units")
+
+    def test_the_kind_is_locked_with_a_consumption(self):
+        stock = make_stock(self.user)
+        StockConsumption.objects.create(stock=stock, consumed_by=self.user, quantity=1)
+        self._assert_locked(stock)
+
+    def test_the_same_kind_on_a_stock_with_history_is_accepted(self):
+        stock = make_stock(self.user)
+        make_lot(stock, quantity=1)
+        response = self.client.patch(f"/api/stock/{stock.id}/", {"kind": "units", "name": "Renamed"}, format="json")
+        self.assertEqual(response.status_code, 200)
+
+    def test_a_guest_cannot_change_the_kind(self):
+        guest = make_user(username="guest")
+        self.user.contacts.add(guest)
+        stock = make_stock(self.user)
+        stock.shared_with.add(guest)
+        self.client.force_authenticate(user=guest)
+        response = self.client.patch(f"/api/stock/{stock.id}/", {"kind": "container"}, format="json")
+        self.assertEqual(response.status_code, 403)
+        stock.refresh_from_db()
+        self.assertEqual(stock.kind, Stock.Kind.UNITS)
+
+    def test_unsetting_the_period_clears_its_days(self):
+        stock = Stock.objects.create(user=self.user, name="Drops", use_within_days=28, use_within_set=True)
+        response = self.client.patch(
+            f"/api/stock/{stock.id}/", {"use_within_days": 14, "use_within_set": False}, format="json"
+        )
+        self.assertEqual(response.status_code, 200)
+        stock.refresh_from_db()
+        self.assertIsNone(stock.use_within_days)
+        self.assertFalse(stock.use_within_set)
