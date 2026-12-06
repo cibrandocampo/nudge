@@ -41,9 +41,25 @@ describe('DashboardPage', () => {
   })
 
   it('renders Today and Upcoming sections', async () => {
+    const routine = (id, name, hours) => ({
+      id,
+      name,
+      next_due_at: new Date(Date.now() + hours * 3600000).toISOString(),
+      created_at: '2025-01-01T00:00:00Z',
+      is_due: hours <= 0,
+      is_overdue: hours < 0,
+      hours_until_due: hours,
+      stock_name: null,
+      stock_quantity: null,
+    })
+    server.use(
+      http.get(`${BASE}/dashboard/`, () =>
+        HttpResponse.json({ due: [routine(1, 'Vitamins', -1)], upcoming: [routine(2, 'Water cactus', 48)] }),
+      ),
+    )
     renderWithProviders(<DashboardPage />)
-    await waitFor(() => expect(screen.getByText('Today')).toBeInTheDocument())
-    expect(screen.getByText('Upcoming')).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Today' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Upcoming' })).toBeInTheDocument()
   })
 
   it('shows empty message when no routines due but the user has routines', async () => {
@@ -864,6 +880,15 @@ describe('DashboardPage — empty state action (T156)', () => {
     expect(await screen.findByText('This section is not available offline.')).toBeInTheDocument()
   })
 
+  // #184: no heading over a section with nothing in it.
+  it('with no routines at all, the invitation stands alone, without section headings', async () => {
+    noRoutines()
+    renderWithProviders(<DashboardPage />)
+    await screen.findByText('No routines yet')
+    expect(screen.queryByRole('heading', { name: 'Today' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Upcoming' })).not.toBeInTheDocument()
+  })
+
   it('«all caught up» asks for nothing', async () => {
     server.use(
       http.get(`${BASE}/dashboard/`, () => HttpResponse.json({ due: [], upcoming: [] })),
@@ -872,5 +897,16 @@ describe('DashboardPage — empty state action (T156)', () => {
     renderWithProviders(<DashboardPage />)
     await screen.findByText('All caught up!')
     expect(screen.queryByRole('link', { name: 'Create routine' })).not.toBeInTheDocument()
+  })
+
+  it('«all caught up» with nothing upcoming shows no empty «Upcoming»', async () => {
+    server.use(
+      http.get(`${BASE}/dashboard/`, () => HttpResponse.json({ due: [], upcoming: [] })),
+      http.get(`${BASE}/routines/`, () => HttpResponse.json([{ id: 1, name: 'Vitamins', next_due_at: null }])),
+    )
+    renderWithProviders(<DashboardPage />)
+    await screen.findByText('All caught up!')
+    expect(screen.getByRole('heading', { name: 'Today' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Upcoming' })).not.toBeInTheDocument()
   })
 })

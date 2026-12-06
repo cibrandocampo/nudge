@@ -171,39 +171,40 @@ export default function DashboardPage() {
           </button>
         )}
       </div>
-      <Section
-        title={t('dashboard.today')}
-        routines={dueList}
-        onMarkDone={markDone}
-        completing={completing}
-        highlightId={highlightId}
-        empty={
-          allRoutinesData.length === 0 ? (
-            <EmptyCard
-              title={t('dashboard.noRoutinesTitle')}
-              message={t('dashboard.noRoutinesBody')}
-              action={
-                reachable
-                  ? { label: t('dashboard.emptyAction'), to: '/routines/new' }
-                  : {
-                      label: t('dashboard.emptyAction'),
-                      unavailable: true,
-                      onClick: () => showToast({ type: 'error', message: t('offline.pageUnavailable') }),
-                    }
-              }
-            />
-          ) : (
-            <EmptyCard title={t('dashboard.empty')} message={t('dashboard.emptyBody')} />
-          )
-        }
-      />
-      <Section
-        title={t('dashboard.upcoming')}
-        routines={upcomingList}
-        onMarkDone={markDone}
-        completing={completing}
-        highlightId={highlightId}
-      />
+      {/* No routines at all: the invitation stands alone, without empty sections. */}
+      {allRoutinesData.length === 0 && allRoutines.length === 0 ? (
+        <EmptyCard
+          title={t('dashboard.noRoutinesTitle')}
+          message={t('dashboard.noRoutinesBody')}
+          action={
+            reachable
+              ? { label: t('dashboard.emptyAction'), to: '/routines/new' }
+              : {
+                  label: t('dashboard.emptyAction'),
+                  unavailable: true,
+                  onClick: () => showToast({ type: 'error', message: t('offline.pageUnavailable') }),
+                }
+          }
+        />
+      ) : (
+        <>
+          <Section
+            title={t('dashboard.today')}
+            routines={dueList}
+            onMarkDone={markDone}
+            completing={completing}
+            highlightId={highlightId}
+            empty={<EmptyCard title={t('dashboard.empty')} message={t('dashboard.emptyBody')} />}
+          />
+          <Section
+            title={t('dashboard.upcoming')}
+            routines={upcomingList}
+            onMarkDone={markDone}
+            completing={completing}
+            highlightId={highlightId}
+          />
+        </>
+      )}
       {lotModal && (
         <LotConsumeModal
           groups={lotModal.lots}
@@ -217,6 +218,8 @@ export default function DashboardPage() {
 }
 
 function Section({ title, routines, onMarkDone, completing, highlightId, empty }) {
+  // Nothing to list and nothing to say: no heading over an empty section.
+  if (routines.length === 0 && !empty) return null
   return (
     <section className={s.section}>
       <h2 className={layout.sectionTitle}>{title}</h2>
