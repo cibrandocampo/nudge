@@ -19,7 +19,8 @@ const envBase = process.env.BASE_URL
 // the container with `--network=host` so the app is reached at
 // `http://localhost:port`, which Chromium auto-treats as secure.
 // Kept the flag for any leftover non-localhost runs but the supported
-// invocation now is BASE_URL=http://localhost:<port> + --network=host.
+// invocation now is --network=host with BASE_URL unset (each project
+// defaults to its own localhost port).
 const insecureOriginFlags = envBase && envBase.includes('host.docker.internal')
   ? [`--unsafely-treat-insecure-origin-as-secure=${envBase}`]
   : []

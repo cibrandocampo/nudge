@@ -110,11 +110,13 @@ docker build -f e2e/Dockerfile -t nudge-e2e ./e2e
 docker run --rm --network host \
   -e E2E_USERNAME=admin \
   -e E2E_PASSWORD=<password> \
-  -e BASE_URL=http://localhost:5173 \
+  -e DEMO_USERS_PASSWORD=change-me \
   nudge-e2e npx playwright test
 ```
 
-The password is in `.env` as `ADMIN_PASSWORD`.
+The password is in `.env` as `ADMIN_PASSWORD`. Leave `BASE_URL` unset: it overrides the URL of both
+projects, and the preview specs (`offline-*`, `csp`) need the preview on 14173, brought up with
+`--profile preview up -d frontend-preview`. `make test-e2e` does all of this.
 
 ## Seed (auto)
 

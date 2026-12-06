@@ -53,7 +53,7 @@ docker build -f e2e/Dockerfile -t nudge-e2e ./e2e
 
 | Var | Why | Default |
 |---|---|---|
-| `BASE_URL` | Origin Playwright targets. Always `http://localhost:15173` (dev) or `http://localhost:14173` (preview) when running from the e2e container with `--network=host`. | per-project (`localhost:1517X`) |
+| `BASE_URL` | Origin Playwright targets, for **both** projects. Set it only when running one project (`http://localhost:15173` dev, `http://localhost:14173` preview); leave it unset for a full run. | per-project (`localhost:1517X`) |
 | `E2E_USERNAME` | Admin username for `login()` in dev specs. | `admin` |
 | `E2E_PASSWORD` | Admin password for `login()`. **No default** — without this the dev suite fails at `loginAs` with a 30 s timeout. | (none) |
 | `DEMO_USERS_PASSWORD` | Password for the seeded `cibran/maria/laura` users (`SHARED_PASSWORD` in `helpers/constants.js`). | `change-me` |
