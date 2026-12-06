@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
-import { Route, Routes } from 'react-router-dom'
+import { Route, Routes, useNavigationType } from 'react-router-dom'
 import { beforeEach, vi } from 'vitest'
 import { clear, list } from '../../offline/queue'
 import { mockNetworkError } from '../../test/mocks/handlers'
@@ -76,9 +76,22 @@ const detailRoutes = () => (
   <Routes>
     <Route path="/inventory/:id" element={<StockDetailPage />} />
     <Route path="/inventory/:id/edit" element={<div>Edit form stub</div>} />
-    <Route path="/inventory" element={<div>Inventory home</div>} />
+    <Route
+      path="/inventory"
+      element={
+        <>
+          <div>Inventory home</div>
+          <NavType />
+        </>
+      }
+    />
   </Routes>
 )
+
+// How the page was reached: a delete must replace the deleted stock's entry.
+function NavType() {
+  return <span data-testid="nav-type">{useNavigationType()}</span>
+}
 
 function renderDetail() {
   return renderWithProviders(detailRoutes(), { initialEntries: ['/inventory/1'] })
@@ -288,6 +301,7 @@ describe('StockDetailPage', () => {
     await user.click(confirmBtn)
     await waitFor(() => expect(deleteCalled).toBe(true))
     await waitFor(() => expect(screen.getByText('Inventory home')).toBeInTheDocument())
+    expect(screen.getByTestId('nav-type')).toHaveTextContent('REPLACE')
   })
 
   it('shows error toast when delete stock fails with a server error', async () => {

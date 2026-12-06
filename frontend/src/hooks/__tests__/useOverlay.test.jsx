@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { BrowserRouter, MemoryRouter, useLocation, useNavigate } from 'react-router-dom'
 import OverlayHistory from '../../components/OverlayHistory'
-import { useOverlay } from '../useOverlay'
+import { afterOverlayClosed, useOverlay } from '../useOverlay'
 
 let router
 
@@ -283,5 +283,59 @@ describe('useOverlay', () => {
     fireEvent.keyDown(document, { key: 'Escape' })
 
     expect(onClose).not.toHaveBeenCalled()
+  })
+
+  // A page that closes its modal and then leaves (a delete, #183): the leaving
+  // navigation must wait for the modal's «back», or it lands on the modal's
+  // entry and the page it leaves stays in the history.
+  it('leaves in place of the page once the closed modal back has landed', async () => {
+    function Doomed() {
+      const [open, setOpen] = useState(true)
+      const navigate = useNavigate()
+      return (
+        <>
+          <button
+            onClick={async () => {
+              setOpen(false)
+              await Promise.resolve()
+              afterOverlayClosed(() => navigate('/list', { replace: true }))
+            }}
+          >
+            delete
+          </button>
+          {open && <Overlay name="confirm" onClose={() => setOpen(false)} />}
+        </>
+      )
+    }
+    window.history.pushState(null, '', '/list')
+    window.history.pushState(null, '', '/page')
+    const before = window.history.length
+    render(
+      <BrowserRouter>
+        <OverlayHistory />
+        <Doomed />
+      </BrowserRouter>,
+    )
+    await act(async () => {})
+
+    await press('delete')
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)))
+
+    expect(window.location.pathname).toBe('/list')
+    expect(window.history.state?.usr?.overlays).toBeUndefined()
+    // The modal's entry is still ahead (forward), and /page is gone: one step
+    // back from here is the /list that came before it.
+    expect(window.history.length).toBe(before + 1)
+    await act(async () => {
+      window.history.back()
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    })
+    expect(window.location.pathname).toBe('/list')
+  })
+
+  it('leaves at once when no modal is closing', () => {
+    const navigate = vi.fn()
+    afterOverlayClosed(navigate)
+    expect(navigate).toHaveBeenCalledTimes(1)
   })
 })
