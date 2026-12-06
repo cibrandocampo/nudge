@@ -46,12 +46,12 @@ const lifecycleSteps = [
     title: 'Track your stock',
     body: "Attach a consumable to a routine. Nudge tracks lots and expiries individually, and warns you 30 days before the first lot goes off.",
     src: 'screenshots/inventory.png',
-    alt: 'Nudge inventory: search and category filters, an attention summary, pinned products, and one compact row per item grouped by category',
+    alt: 'Nudge inventory: search, filters for pinned, needs-attention and each category, and one compact row per product with how fast it goes, when it expires, and supply problems',
   },
   {
     kind: 'mock-notification',
     title: 'Get nudged',
-    body: "When a routine comes due, Nudge sends a push — instantly on the due moment, with follow-up reminders every 2 hours until done.",
+    body: "When a routine comes due, Nudge sends a push — instantly on the due moment, then follow-up reminders at the pace you set until it is done.",
     headline: 'Time for your Vitamin D',
     appName: 'Nudge',
     timestamp: 'now',
@@ -67,12 +67,15 @@ const lifecycleSteps = [
 
 const features = [
   { icon: 'wifi-off', title: 'Offline-first PWA', body: 'Queue in IndexedDB, sync on reconnect, optimistic updates, conflict resolution with visual diff, idempotent retries.' },
-  { icon: 'bell', title: 'Push notifications', body: 'Daily heads-up at your chosen time, a due alert the moment the interval expires, follow-up reminders every 2 hours until done.' },
+  { icon: 'bell', title: 'Push notifications', body: 'Daily heads-up at your chosen time, a due alert the moment the interval expires, then follow-up reminders at the pace you set (every 1, 2, 4 or 8 hours) until it is done, never in your quiet hours.' },
   { icon: 'users', title: 'Household sharing', body: 'Share routines and stock items with contacts. Shared items show up on the recipient dashboard with an owner label.' },
   { icon: 'package', title: 'Inventory with FEFO', body: 'Attach a consumable; Nudge decrements stock automatically, lot by lot, First Expired First Out. Expiry warnings 30 days out.' },
   { icon: 'scan-line', title: 'Scan the box', body: 'Point the camera at the DataMatrix on the packaging: the batch, its expiry and the product code fill themselves in. Or type them, for a scratched code or no camera. A pack with a serial stays one physical box, never merged with another.' },
+  { icon: 'pill', title: 'Knows the medicine', body: 'For Spanish medicines, the national code on the box links the product to CIMA, the AEMPS database: official name, supply problems, safety notices, whether it can affect driving, and the patient leaflet. Refreshed every day; a change reaches you in one push.' },
+  { icon: 'pointer', title: 'Made for the phone', body: 'Swipe a routine to mark it done, or a product to take one unit, with a tap you can feel. Android back closes a dialog before it leaves the page, and every screen fits 320 px with the largest text.' },
   { icon: 'globe', title: 'Timezone-aware', body: 'Notification schedule follows your local time and adjusts automatically for daylight saving.' },
   { icon: 'languages', title: 'Multilingual', body: 'English, Spanish, and Galician. Auto-detected from the browser, overridable per user.' },
+  { icon: 'sun-moon', title: 'Easy to read', body: 'Light or dark theme, or follow the phone, and three text sizes, applied on every device you sign in to. An automated accessibility check runs on every change.' },
   { icon: 'shield', title: 'Private by design', body: 'No public registration. No SaaS. No telemetry. Backend and database never leave the Docker network.' },
   { icon: 'smartphone', title: 'Install like an app', body: 'Add to home screen on iOS and Android. Opens from the icon, runs like a native app, push notifications included.' },
 ] as const
@@ -83,7 +86,7 @@ const screenshots = [
   { src: 'screenshots/new-routine.png', alt: 'New-routine form with amount + unit interval, dynamic repeat phases, and reminder type', caption: 'Create routine' },
   {
     src: 'screenshots/inventory.png',
-    alt: 'Inventory with search, category filters, pinned products and one compact row per item',
+    alt: 'Inventory with search, filter chips and one compact row per product: quantity, rate of use, expiry and supply problems',
     caption: 'Inventory',
   },
   { src: 'screenshots/stock-detail.png', alt: 'Stock detail with per-lot quantities, a scanned-pack count, and a consumption audit naming the serial that was used', caption: 'Stock detail' },
@@ -92,6 +95,7 @@ const screenshots = [
   { src: 'screenshots/shared-dashboard.png', alt: "Recipient's dashboard with shared items", caption: 'Received share' },
   { src: 'screenshots/history.png', alt: 'History of all completions', caption: 'History' },
   { src: 'screenshots/settings.png', alt: 'Settings: contacts, push, language, timezone', caption: 'Settings' },
+  { src: 'screenshots/pending-actions.png', alt: 'A notice at the top of the dashboard: one action pending for reminders to work on this device', caption: 'What is missing' },
 ]
 
 const faqItems = [

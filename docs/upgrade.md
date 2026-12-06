@@ -1,6 +1,23 @@
 # Upgrading Nudge
 
-## Celery Beat in its own container
+## v2.9.x → v2.10.0
+
+Four things, in this order. Only the first needs care; the rest is automatic
+or optional.
+
+1. **Download the new `docker-compose.yml`**: the scheduler moved to its own
+   service (below).
+2. **Pull and recreate**: `docker compose pull && docker compose up -d --remove-orphans`.
+   The migrations apply on start.
+3. **Link your existing stocks to CIMA once**, if you track Spanish medicines
+   (below).
+4. **Remove `VITE_API_BASE_URL`** from `.env` if it is there (below).
+
+New optional settings: `CELERY_CONCURRENCY` (worker processes, default `2`)
+and `REGULATORY_FETCH_ENABLED` (default `True`). See
+[configuration.md](configuration.md).
+
+### Celery Beat in its own container
 
 The periodic-task scheduler used to run inside the `celery` worker (`-B`). It
 now has its own service, `beat`, so Docker restarts it if it ever dies — before,
@@ -22,10 +39,10 @@ docker compose ps celery beat   # both running; beat turns healthy within minute
   exactly one `beat`, and never `-B` next to it, or every periodic task is
   sent twice.
 
-## Regulatory data (CIMA) — link existing stocks once
+### Regulatory data (CIMA) — link existing stocks once
 
-The release that introduces the official medicine data from CIMA (AEMPS) links
-each stock to its medicine through its national code. Stocks created from now
+v2.10.0 brings the official medicine data from CIMA (AEMPS), linking each
+stock to its medicine through its national code. Stocks created from now
 on are linked when they are saved. **Stocks created before the upgrade need a
 one-off command**, run after the new images are up and the migrations have
 applied:
@@ -44,6 +61,29 @@ docker compose exec backend python manage.py link_regulatory_stocks
 - The backend needs outbound HTTPS to `cima.aemps.es`. To keep it offline,
   set `REGULATORY_FETCH_ENABLED=False` (see
   [configuration.md](configuration.md#regulatory-data-cima)).
+
+### Sessions and sign-in
+
+The session's refresh token now lives in an httpOnly cookie the page cannot
+read, and the access token only in memory: a script injected into the page can
+no longer steal a session. Nothing to do:
+
+- **Nobody is signed out.** A browser or an installed app that still keeps its
+  session the old way hands it over on its first refresh after the update.
+- **Signing out ends the session everywhere it was copied**, and a refresh cut
+  off halfway (a page load interrupted, a dropped connection) no longer signs
+  you out.
+- **HTTPS is required to stay signed in**, as it already was for the admin: the
+  cookie is `Secure`. Over plain HTTP you can sign in, but each reload asks
+  again. See [install.md](install.md#3-configure-your-domain).
+- Five wrong passwords within 15 minutes lock that account's password sign-in
+  until they are 15 minutes old, whatever the network they come from.
+
+### `VITE_API_BASE_URL` is no longer used
+
+The app now calls its API on its own origin (`/api`), which the session cookie
+needs. The published image never read this variable; delete it from `.env`.
+An API on another origin is not supported any more.
 
 ## v1.x → v2.0.0 — Breaking change: Postgres 16 → 17
 

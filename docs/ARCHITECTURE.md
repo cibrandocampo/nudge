@@ -598,9 +598,9 @@ The weekly rebuild picks up new npm patch versions and base images. Python versi
 
 | Decision | Rationale |
 |----------|-----------|
-| JWT in localStorage | Acceptable risk for a private, personal instance with no sensitive financial data |
+| Refresh token in an httpOnly cookie, access token in memory (v2.10) | A script injected into the page cannot read either. A token rotated seconds ago is accepted once more in its session, so a refresh cut off halfway does not sign the user out; a sign-out revokes the whole session |
 | Celery + Redis over APScheduler | See [Celery vs APScheduler](#celery-vs-apscheduler) below. |
-| Celery beat (5 min) over cron | Simpler deployment (single container), sub-minute precision not needed. See note below on scaling. |
+| Celery beat (5 min) over cron | No host cron to set up: the scheduler is one more service in the compose file (`beat`, exactly one instance), and sub-minute precision is not needed. See note below on scaling. |
 | NotificationState model | Prevents duplicate pushes without requiring atomic distributed locks |
 | FEFO for stock | Reduces waste by consuming soonest-to-expire lots first; `NULL` expiry treated as ∞ |
 | No external UI framework | Minimal bundle size for a PWA; the app is content-light |
