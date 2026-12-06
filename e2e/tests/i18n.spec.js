@@ -48,7 +48,7 @@ test.describe('i18n language switch', () => {
     await page.getByRole('button', { name: 'English', exact: true }).click()
 
     await goToDashboard(page)
-    await expect(page.getByRole('heading', { name: 'Today' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Routines', level: 1 })).toBeVisible()
 
     await goToInventory(page)
     await expect(page.getByRole('heading', { name: 'Inventory', level: 1 })).toBeVisible()

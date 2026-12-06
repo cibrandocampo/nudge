@@ -22,7 +22,7 @@ test.describe('Auth', () => {
   test('correct credentials redirects to dashboard', async ({ page }) => {
     await login(page)
     await expect(page).toHaveURL('/')
-    await expect(page.getByText('Today')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Routines', level: 1 })).toBeVisible()
     // Blindaje offline: ningún assert debería rendir con el backend caído.
     await expect(page.getByTestId('offline-banner')).toBeHidden()
   })
