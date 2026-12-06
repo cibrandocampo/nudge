@@ -2,7 +2,7 @@
 /*
  * Regenerate docs/screenshots/*.png for the README and the landing.
  *
- * Fourteen scenes captured in a single run from the unified seed
+ * Fifteen scenes captured in a single run from the unified seed
  * fixture (`manage.py seed` — cibran + maria + laura, 12 stocks,
  * 10 routines, 50 entries). Seeding is the Makefile target's
  * responsibility — this script only logs in and captures.
@@ -16,7 +16,10 @@
  * Scenes: login, dashboard, dashboard-sharing, routine-detail,
  * new-routine, inventory, stock-detail, history, settings,
  * shared-dashboard, offline-banner, conflict-modal, lot-selection,
- * scan-lot.
+ * scan-lot, pending-actions.
+ *
+ * Every scene but `pending-actions` runs on a set-up device (`setUpDevice`):
+ * installed, notifications on, so the «pending actions» notice stays away.
  *
  * The scan-lot scene needs a camera, which a headless container does not
  * have: it renders the demo GS1 DataMatrix, encodes it as a Y4M clip and
@@ -50,27 +53,21 @@ const PASS = process.env.DEMO_PASSWORD ?? ''
 
 /* -- helpers ------------------------------------------------- */
 
+// The app keeps its access token in memory (v2.10): take one the way it does,
+// from the httpOnly refresh cookie the browser context shares with
+// `page.request`, as the E2E helpers do (`apiToken`).
 async function api(page, method, path, body) {
-  return page.evaluate(
-    async ({ method, path, body }) => {
-      const token = localStorage.getItem('access_token')
-      const res = await fetch(path, {
-        method,
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
-        body: body ? JSON.stringify(body) : undefined,
-      })
-      if (!res.ok) {
-        const text = await res.text()
-        throw new Error(`${method} ${path} -> ${res.status}: ${text}`)
-      }
-      if (res.status === 204) return null
-      return res.json()
-    },
-    { method, path, body },
-  )
+  const refresh = await page.request.post(`${BASE}/api/auth/refresh/`, { data: {} })
+  if (!refresh.ok()) throw new Error(`refresh -> ${refresh.status()}`)
+  const { access } = await refresh.json()
+  const res = await page.request.fetch(`${BASE}${path}`, {
+    method,
+    headers: { Authorization: `Bearer ${access}` },
+    data: body,
+  })
+  if (!res.ok()) throw new Error(`${method} ${path} -> ${res.status()}: ${await res.text()}`)
+  if (res.status() === 204) return null
+  return res.json()
 }
 
 // The scanner scene does not use this helper: it holds the decoder's wasm
@@ -94,6 +91,26 @@ async function login(page, email, password) {
 
 function items(response) {
   return Array.isArray(response) ? response : response.results ?? []
+}
+
+/**
+ * What a user sees once the app is set up: installed, notifications on. Without
+ * it every capture would carry the «pending actions» notice, which only the
+ * `pending-actions` scene shows, on purpose.
+ */
+async function setUpDevice(context) {
+  await context.addInitScript(() => {
+    const matchMedia = window.matchMedia.bind(window)
+    window.matchMedia = (query) => {
+      const list = matchMedia(query)
+      if (query === '(display-mode: standalone)') Object.defineProperty(list, 'matches', { value: true })
+      return list
+    }
+    if (typeof Notification !== 'undefined') Object.defineProperty(Notification, 'permission', { get: () => 'granted' })
+    if (typeof PushManager !== 'undefined') {
+      PushManager.prototype.getSubscription = async () => ({ endpoint: 'https://push.invalid/screenshots' })
+    }
+  })
 }
 
 /* -- main ---------------------------------------------------- */
@@ -124,6 +141,7 @@ async function main() {
     hasTouch: true,
     isMobile: true,
   })
+  await setUpDevice(context)
   const page = await context.newPage()
 
   try {
@@ -180,6 +198,9 @@ async function main() {
 
     // 7. Inventory.
     await page.goto(`${BASE}/inventory`)
+    // The default view is the pinned products (3 in the seed): the docs show
+    // the whole inventory, with its categories.
+    await page.locator('[data-testid="stock-filter-chip"][data-chip="all"]').click()
     await screenshot(page, 'inventory')
 
     // 8. Stock detail — Metformin: three lots in FEFO order, the pack expander
@@ -209,6 +230,7 @@ async function main() {
         hasTouch: true,
         isMobile: true,
       })
+      await setUpDevice(context2)
       const page2 = await context2.newPage()
       await login(page2, USER2_EMAIL, PASS)
       // The seed gives maria a Spanish profile, applied from sign-in (T148);
@@ -421,6 +443,21 @@ async function main() {
     releaseWasm()
     await pageS.close()
     await context.unroute('**/*.wasm', holdWasm)
+
+    // 15. The «pending actions» notice, on a device not set up yet: the app
+    //     says what is missing for reminders to work (install, notifications).
+    const contextNew = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      locale: 'en-US',
+      hasTouch: true,
+      isMobile: true,
+    })
+    const pageN = await contextNew.newPage()
+    await login(pageN, USER_EMAIL, PASS)
+    await pageN.goto(`${BASE}/`)
+    await pageN.getByTestId('notice-pending').waitFor()
+    await screenshot(pageN, 'pending-actions')
+    await contextNew.close()
 
     console.log(`\nDone -> ${OUT}`)
   } finally {

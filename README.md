@@ -13,7 +13,7 @@
   <img src="https://img.shields.io/badge/Python-3.13-3776AB?logo=python&logoColor=white" alt="Python 3.13"/>
   <img src="https://img.shields.io/badge/Django-5.2-092E20?logo=django&logoColor=white" alt="Django 5.2"/>
   <img src="https://img.shields.io/badge/React-19.3-61DAFB?logo=react&logoColor=white" alt="React 19.3"/>
-  <img src="https://img.shields.io/badge/Vite-8.3-646CFF?logo=vite&logoColor=white" alt="Vite 8.3"/>
+  <img src="https://img.shields.io/badge/Vite-8.4-646CFF?logo=vite&logoColor=white" alt="Vite 8.4"/>
 </p>
 
 <p align="center">
@@ -70,6 +70,10 @@ What makes it more than a checklist:
 - **Offline-first, honestly.** Mutations queue in IndexedDB, sync when the
   network returns, and a conflict opens a per-field diff instead of guessing.
   Reads come from the service-worker cache.
+- **Made for the phone.** Swipe a routine to mark it done, or a product row to
+  take one unit: a short tap confirms it, and a different buzz says there is not
+  enough stock. Android's back gesture closes a dialog or a menu before it leaves
+  the page, and every screen fits 320 px with the largest text.
 - **Shared with the household.** Share a routine or a stock item with a contact;
   either of you can complete it and both see the same history.
 - **Push that respects the night.** A daily heads-up, an alert when something
@@ -79,7 +83,8 @@ What makes it more than a checklist:
   device you sign in to, with an automated accessibility check (axe, WCAG 2.2
   AA rules) on every change.
 - **Yours.** No SaaS, no public registration, no telemetry. Backend and database
-  never leave the Docker network.
+  never leave the Docker network, and the session lives in a cookie the page's
+  scripts cannot read.
 
 ## Up and running in 5 minutes
 

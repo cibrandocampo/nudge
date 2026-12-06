@@ -205,6 +205,11 @@ the fixture's own GS1 DataMatrix, encodes it as a video file and hands it to
 Chromium as a fake capture device. Nothing binary is committed — the clip is
 rebuilt on every run.
 
+The captures show a device that is set up: the script makes the browser report
+an installed app with notifications on, so the «pending actions» notice stays
+out of them. One scene, `pending-actions`, leaves it out on purpose, to show that
+notice.
+
 Review the output before committing it. A broken scene fails the run loudly; a
 *wrong* one (an empty list, a modal caught mid-animation, a stale date) does
 not.
