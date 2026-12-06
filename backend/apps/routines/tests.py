@@ -7225,6 +7225,11 @@ class ContainerOfferApiTest(APITestCase):
         self.assertEqual(self._answer(kind="container").status_code, 400)
         self.assertEqual(self._answer(accept=True, use_within_days=0).status_code, 400)
 
+    def test_accepting_is_an_edit_of_the_stock(self):
+        before = Stock.objects.get(pk=self.stock.pk).updated_at
+        self._answer(accept=True, kind="container", use_within_days=28)
+        self.assertGreater(Stock.objects.get(pk=self.stock.pk).updated_at, before)
+
 
 class MedicineFormMigrationTest(TransactionTestCase):
     """regulatory 0007 fills the form from the stored raw answer."""
@@ -7257,8 +7262,3 @@ class MedicineFormMigrationTest(TransactionTestCase):
         )
         self.assertEqual(Medicine.objects.get(pk=bare.pk).form, "")
         self.assertIsNone(Medicine.objects.get(pk=drops.pk).shelf_life_fetched_at)
-
-    def test_accepting_is_an_edit_of_the_stock(self):
-        before = Stock.objects.get(pk=self.stock.pk).updated_at
-        self._answer(accept=True, kind="container", use_within_days=28)
-        self.assertGreater(Stock.objects.get(pk=self.stock.pk).updated_at, before)
