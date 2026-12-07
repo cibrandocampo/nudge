@@ -668,7 +668,7 @@
   "container.openedQueued": "Se abrirá un envase de {{name}} cuando vuelvas a tener conexión",
   "container.lotTitle": "¿Qué envase?",
   "container.lotSubtitle": "Elige el lote del {{name}} que abres",
-  "container.askAnotherTitle": "{{name}} se ha terminado",
+  "container.askAnotherTitle": "Se ha terminado un envase de {{name}}",
   "container.askAnotherBody_one": "Queda {{count}} cerrado. ¿Lo abres ya?",
   "container.askAnotherBody_other": "Quedan {{count}} cerrados. ¿Abres uno ya?",
   "container.openToday": "Sí, hoy",
