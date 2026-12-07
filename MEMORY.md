@@ -281,6 +281,9 @@ them.
   a database in the repo. The login probe `/api/auth/token/` takes `username`; admin static is under
   `/django-static/`. Celery concurrency is capped (`CELERY_CONCURRENCY`, default 2) and the frontend
   healthcheck uses `127.0.0.1` since #152.
+- **Testing `src/i18n/index.js`** (#176): `vi.resetModules()` re-runs the module but not `i18next`
+  (an external dependency), so it re-inits the instance `test/setup.js` started with `lng: 'en'` and
+  the detector is never asked. Drop `i18next.options.lng` before the import (`htmlLang.test.js`).
 
 ## Environment
 
@@ -306,7 +309,10 @@ them.
   the app's `__NUDGE_REACHABILITY_SET__`. Unregister the dev Service Worker first: `dev-sw.js` can
   serve a stale precached `index.html` (T149). For touch gestures in emulation, a CDP
   `Input.dispatchTouchEvent` script with `devices['Pixel 7']`; JS-dispatched PointerEvents make
-  `setPointerCapture` throw.
+  `setPointerCapture` throw. **Drags on the real phone** (e.g. the bottle dial): `input motionevent`
+  drops most moves (1 pointermove out of 18) and `sendevent` is blocked by SELinux; send
+  `Input.dispatchTouchEvent` over the phone tab's CDP socket instead. After rebuilding the preview the
+  phone keeps the old bundle (new SW waiting): unregister the SW and clear caches before checking.
 
 ## Recurring patterns
 
