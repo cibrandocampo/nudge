@@ -26,6 +26,7 @@ import { getLocale } from '../utils/time'
 import buttons from '../styles/buttons.module.css'
 import layout from '../styles/layout.module.css'
 import s from './InventoryPage.module.css'
+import ContainerSheet from '../components/ContainerSheet'
 
 export default function InventoryPage() {
   const { t } = useTranslation()
@@ -45,6 +46,7 @@ export default function InventoryPage() {
     writeSwipeHintSeen()
     setShowSwipeHint(false)
   }
+  const [sheetStockId, setSheetStockId] = useState(null)
   const { consumeOne, consumingId, pickerStock, closePicker, onPickerConsumed } = useConsumeOne({
     onConsumed: ({ id }) => {
       dismissSwipeHint()
@@ -233,11 +235,15 @@ export default function InventoryPage() {
               stock={stock}
               consuming={consumingId === stock.id}
               flashing={flashId === stock.id}
-              onConsume={consumeOne}
+              // A bottle is not taken one unit at a time: its swipe asks how
+              // much is left instead.
+              onConsume={(row) => (row.kind === 'container' ? setSheetStockId(row.id) : consumeOne(row))}
             />
           ))}
         </div>
       )}
+
+      {sheetStockId != null && <ContainerSheet stockId={sheetStockId} onClose={() => setSheetStockId(null)} />}
 
       {pickerStock && (
         <LotPickerModal

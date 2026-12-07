@@ -105,10 +105,25 @@ RoutineEntry
 
 Stock
  ├── name, gtin, default_lot_quantity
+ ├── kind (units / container)               (a bottle product: open bottles carry a level; locked once it has history)
+ ├── use_within_days, use_within_set        (period after opening; set + no days = no limit)
+ ├── container_offer_pending                (ask the owner: track it by bottle? use within …?)
  ├── national_code, national_code_source   (e.g. the Spanish CN; user data)
  ├── presentation → Presentation (nullable, derived from national_code)
  ├── name_offer_pending                     (ask the owner to adopt the official name)
- └── lots → [StockLot]  (quantity is computed from lots)
+ ├── lots → [StockLot]  (quantity is computed from lots; for a container stock, the sealed bottles)
+ ├── open_containers → [OpenContainer]
+ └── level_readings → [LevelReading]
+
+OpenContainer                               (one open bottle of a container stock)
+ ├── label, opened_on, level (0 Reserve … 4 Full)
+ ├── lot_number, expiry_date               (snapshot of the lot it came from)
+ ├── consumption → StockConsumption         (the opening; its Undo removes the bottle)
+ ├── finished_at                            (set by "Empty")
+ └── discard_by                             (property: opened_on + use within, or the expiry if earlier)
+
+LevelReading                                (what was left, for the run-out estimate)
+ └── stock, recorded_at, remaining_quarters (sealed × 4 + open levels, Reserve = ½), recorded_by
 
 StockLot
  ├── stock
@@ -135,7 +150,9 @@ Regulatory catalogue (`apps/regulatory`) — agency-neutral tables, holding
 
 ```
 Medicine        (source, code)  name, authorized_on / suspended_on / revoked_on, agency_url, leaflet_url,
-                                leaflet_pdf_url, affects_driving, raw
+                                leaflet_pdf_url, affects_driving, form, form_simplified,
+                                shelf_life_text (6.3), use_within_days_suggested, use_within_no_limit,
+                                shelf_life_fetched_at, raw
  ├── presentations → [Presentation]
  └── leaflet → MedicineLeaflet  sections [{key, title, html}] (sanitised), source_url, fetched_at
 Presentation    (source, code)  name, marketed, supply_severity, fetch_status, fetched_at, raw
@@ -208,7 +225,7 @@ Each lot is decremented partially until the required `stock_usage` units are sat
 
 The client applies the same rule when a routine is confirmed, from the cached stock so it works offline (`routineLotDecision` in `frontend/src/utils/lotsForSelection.js`): more than one consumable lot opens the picker; one is logged without a selection and the server picks it; none is refused with the `insufficient_stock` message. If the stock is not cached, the routine's `requires_lot_selection` decides.
 
-A consumption is all or nothing. `Stock.consume_lots` (used by `POST /api/stock/{id}/consume/` and `POST /api/routines/{id}/log/`) either takes exactly the requested units or raises `InsufficientStock`, which the API returns as `422` with `code: "insufficient_stock"`, `required` and `available`. The method is atomic, so a failure leaves every lot as it was. This applies when FEFO runs out of lots and when an explicit lot selection asks a lot for more than it holds. A selected lot that no longer exists (emptied, and so deleted, after the user picked it) answers `422` with `code: "lot_unavailable"` and its `lot_ids`; a selected lot that has expired answers `422` with `code: "lot_expired"` and its `lot_ids`; a lot of another stock is still a `400`. As a result, the audit rows (`RoutineEntry.consumed_lots`, `StockConsumption`) always add up to the quantity they record. Both request bodies go through `ConsumeInputSerializer` / `LogInputSerializer`: `quantity >= 1`, no repeated `lot_id`, and `lot_selections` null or `[]` means FEFO.
+A consumption is all or nothing. `Stock.consume_lots` (used by `POST /api/stock/{id}/consume/`, `POST /api/routines/{id}/log/` and opening a bottle, `POST /api/stock/{id}/containers/`; the routine log skips it for a container stock) either takes exactly the requested units or raises `InsufficientStock`, which the API returns as `422` with `code: "insufficient_stock"`, `required` and `available`. The method is atomic, so a failure leaves every lot as it was. This applies when FEFO runs out of lots and when an explicit lot selection asks a lot for more than it holds. A selected lot that no longer exists (emptied, and so deleted, after the user picked it) answers `422` with `code: "lot_unavailable"` and its `lot_ids`; a selected lot that has expired answers `422` with `code: "lot_expired"` and its `lot_ids`; a lot of another stock is still a `400`. As a result, the audit rows (`RoutineEntry.consumed_lots`, `StockConsumption`) always add up to the quantity they record. Both request bodies go through `ConsumeInputSerializer` / `LogInputSerializer`: `quantity >= 1`, no repeated `lot_id`, and `lot_selections` null or `[]` means FEFO.
 
 ### Timezone handling
 
@@ -272,7 +289,7 @@ The legacy endpoint `POST /api/auth/token/` (username + password) is kept operat
 | GET / POST / DELETE | `/api/auth/contacts/` | Contacts — POST adds by exact email match |
 | GET | `/api/dashboard/` | Due + upcoming routines |
 | GET/POST/PATCH/DELETE | `/api/routines/` | Routine CRUD |
-| POST | `/api/routines/{id}/log/` | Log completion (decrements stock) |
+| POST | `/api/routines/{id}/log/` | Log completion (decrements stock; nothing for a container stock, never refused for it) |
 | GET | `/api/routines/{id}/entries/` | Completion history |
 | GET | `/api/entries/` | Global history |
 | GET/POST/PATCH/DELETE | `/api/stock/` | Inventory CRUD |
@@ -280,6 +297,10 @@ The legacy endpoint `POST /api/auth/token/` (username + password) is kept operat
 | GET | `/api/stock/{id}/regulatory/` | Official medicine data: supply problems, safety notices, agency link |
 | POST | `/api/stock/{id}/regulatory/refresh/` | Owner: fetch again and re-ask the official-name question (`202`) |
 | POST | `/api/stock/{id}/regulatory/name-offer/` | Owner: `{accept}` — adopt or decline the official name |
+| POST | `/api/stock/{id}/containers/` | Open a bottle of a container stock: one sealed unit through `consume_lots`, a Full `OpenContainer`, `consumption_id` for Undo (owner and guests) |
+| PATCH | `/api/stock/{id}/containers/{cid}/` | Level and/or label; precondition on the bottle's `updated_at` (`412` with the current stock), `409 container_finished` |
+| POST | `/api/stock/{id}/containers/{cid}/empty/` | Finish a bottle (idempotent). Every container write records a `LevelReading` |
+| POST | `/api/stock/{id}/container-offer/` | Owner: `{accept, kind?, use_within_days?, no_limit?}` — the answer to the CIMA suggestion |
 | GET | `/api/stock/{id}/leaflet/` | Sanitised leaflet sections, `source_url`, `language`; `404` `leaflet_pending` / `no_national_code` |
 | POST | `/api/push/subscribe/` | Register push endpoint |
 | DELETE | `/api/push/unsubscribe/` | Remove push endpoint |

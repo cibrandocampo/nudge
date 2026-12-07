@@ -1,0 +1,54 @@
+.options {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.option {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--c-outline);
+  border-radius: var(--radius);
+  cursor: pointer;
+  background: var(--c-bg);
+}
+.option:hover {
+  background: color-mix(in srgb, var(--c-primary) 6%, var(--c-bg));
+}
+.option:has(input:focus-visible) {
+  outline: 2px solid var(--c-primary);
+  outline-offset: 2px;
+}
+/* Radio is the source of truth (a11y + tests) but visually hidden: the
+ * selected card is filled, mirroring the [1][2][4][8] number buttons. */
+.option input[type='radio'] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+.optionLabel {
+  font-weight: 600;
+  font-size: var(--fs-md);
+}
+.optionHint {
+  font-size: var(--fs-sm);
+  color: var(--c-text-3);
+}
+.optionActive,
+.optionActive:hover {
+  border-color: var(--c-primary);
+  background: var(--c-primary);
+}
+.optionActive .optionLabel {
+  color: var(--c-on-primary);
+}
+.optionActive .optionHint {
+  color: var(--c-on-primary);
+  opacity: 0.8;
+}
+.optionDisabled {
+  cursor: default;
+}

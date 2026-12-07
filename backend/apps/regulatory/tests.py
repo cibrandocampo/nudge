@@ -47,7 +47,7 @@ from apps.regulatory.models import (
     SupplyProblem,
 )
 from apps.regulatory.sanitize import sanitize_leaflet_html, tidy_leaflet_html
-from apps.routines.models import Stock
+from apps.routines.models import Stock, StockLot
 
 User = get_user_model()
 
@@ -975,6 +975,10 @@ class SyncRegulatoryDataTests(TestCase):
         patcher = mock.patch.object(aemps, "fetch_leaflet", return_value=None)
         self.fetch_leaflet = patcher.start()
         self.addCleanup(patcher.stop)
+        # So does the shelf-life step (T237); its own tests patch it per case.
+        shelf_life = mock.patch.object(aemps, "fetch_shelf_life", return_value=None)
+        self.fetch_shelf_life = shelf_life.start()
+        self.addCleanup(shelf_life.stop)
 
     def linked(self, code, data=None):
         presentation = Presentation.objects.create(source="aemps", code=code)
@@ -1194,7 +1198,7 @@ class LinkRegulatoryStocksCommandTests(TestCase):
 
 @override_settings(DEBUG=True)
 class SeedRegulatoryDataTests(TestCase):
-    """The seed links three stocks to recorded AEMPS data — and stays offline."""
+    """The seed links five stocks to recorded AEMPS data — and stays offline."""
 
     def setUp(self):
         with (
@@ -1228,12 +1232,20 @@ class SeedRegulatoryDataTests(TestCase):
         ibuprofen = Stock.objects.get(name="Ibuprofen 600mg")
         self.assertFalse(MedicineLeaflet.objects.filter(medicine=ibuprofen.presentation.medicine).exists())
 
-    def test_links_the_three_regulatory_stocks_with_a_baseline(self):
+    def test_links_the_five_regulatory_stocks_with_a_baseline(self):
         linked = Stock.objects.filter(presentation__isnull=False)
         self.assertEqual(
             sorted(linked.values_list("name", "presentation__code")),
-            [("Fast-acting insulin", FIASP_CN), ("Hidroferol drops", HIDROFEROL_CN), ("Ibuprofen 600mg", "661426")],
+            [
+                ("Avancort nasal spray", "765607"),
+                ("Emadine eye drops", "753608"),
+                ("Fast-acting insulin", FIASP_CN),
+                ("Hidroferol drops", HIDROFEROL_CN),
+                ("Ibuprofen 600mg", "661426"),
+            ],
         )
+        # Every medicine had its shelf-life section looked for (recorded or not).
+        self.assertFalse(Medicine.objects.filter(shelf_life_fetched_at__isnull=True).exists())
         self.assertFalse(Presentation.objects.filter(fetched_at__isnull=True).exists())
         self.assertEqual(set(Presentation.objects.values_list("fetch_status", flat=True)), {"ok"})
 
@@ -1261,8 +1273,8 @@ class SeedRegulatoryDataTests(TestCase):
 
     def test_reseeding_replaces_the_catalogue(self):
         call_command("seed", stdout=io.StringIO())
-        self.assertEqual(Presentation.objects.count(), 3)
-        self.assertEqual(Medicine.objects.count(), 3)
+        self.assertEqual(Presentation.objects.count(), 5)
+        self.assertEqual(Medicine.objects.count(), 5)
         self.assertEqual(SafetyNotice.objects.count(), 3)
         self.assertEqual(MedicineLeaflet.objects.count(), 2)
 
@@ -1649,6 +1661,9 @@ class SyncLeafletTests(TestCase):
         patcher = mock.patch.object(aemps, "fetch", return_value=fiasp_data())
         patcher.start()
         self.addCleanup(patcher.stop)
+        shelf_life = mock.patch.object(aemps, "fetch_shelf_life", return_value=None)
+        shelf_life.start()
+        self.addCleanup(shelf_life.stop)
 
     def aged(self, days):
         services.apply_leaflet(self.medicine.pk, None)
@@ -2144,3 +2159,270 @@ class TidyStoredLeafletsTests(TestCase):
 
         leaflet.refresh_from_db()
         self.assertEqual(leaflet.sections, [{"key": "0", "title": "T", "html": "<ul><li>a</li><li>b</li></ul>"}])
+
+
+# ── Containers: the form, the period after opening, the offer (T237) ────────
+
+AVANCORT_CN, PRIMPERAN_CN, EMADINE_CN = "765607", "704398", "753608"
+
+
+def recorded(cn):
+    return aemps.parse_recorded(cn, FIXTURES)
+
+
+class UseWithinParserTests(SimpleTestCase):
+    def shelf_life(self, nregistro):
+        return aemps.parse_recorded_shelf_life(nregistro, FIXTURES)
+
+    def test_the_recorded_sentences(self):
+        cases = {
+            "89779": (60, False),  # Avancort: "Tras la apertura: 2 meses."
+            "90298": (180, False),  # Avancort Duo: "Validez en uso (después del primer uso): 6 meses."
+            "98095001": (28, False),  # Emadine: "más de 4 semanas después de la primera apertura"
+            "40257": (None, True),  # Primperan: "abierto … hasta la fecha de caducidad"
+            "55315": (None, False),  # Hidroferol: "5 años." — no opening clause
+            "70039": (None, False),  # Ibuprofeno: "3 años."
+        }
+        for nregistro, expected in cases.items():
+            with self.subTest(nregistro):
+                self.assertEqual(aemps.parse_use_within(self.shelf_life(nregistro)), expected)
+
+    def test_sentences_that_are_not_understood(self):
+        for text in (
+            "",
+            "36 meses.",
+            "Conservar por debajo de 25 ºC. No congelar.",
+            "Tras la apertura conservar en nevera.",
+            "Una vez abierto, proteger de la luz durante 2 horas de exposición.",
+        ):
+            with self.subTest(text):
+                self.assertEqual(aemps.parse_use_within(text), (None, False))
+
+    def test_days_and_years(self):
+        self.assertEqual(aemps.parse_use_within("Después de abierto: 15 días."), (15, False))
+        self.assertEqual(aemps.parse_use_within("Validez en uso: 1 año."), (365, False))
+
+    def test_a_number_wins_over_no_limit(self):
+        text = "Una vez abierto, hasta la fecha de caducidad. Tras la apertura: 3 meses."
+        self.assertEqual(aemps.parse_use_within(text), (90, False))
+
+    def test_plain_text_drops_tags_and_entities(self):
+        self.assertEqual(aemps.plain_text("<p>4&#xa0;semanas&nbsp;<b>después</b></p>\n"), "4 semanas después")
+
+    def test_a_missing_recording_is_none(self):
+        self.assertIsNone(self.shelf_life("00000"))
+
+
+class ContainerFormTests(SimpleTestCase):
+    def test_forms_of_the_recorded_medicines(self):
+        cases = {
+            AVANCORT_CN: True,  # SUSPENSIÓN PARA PULVERIZACIÓN NASAL / PRODUCTO USO NASAL
+            PRIMPERAN_CN: True,  # SOLUCIÓN ORAL
+            EMADINE_CN: True,  # COLIRIO
+            HIDROFEROL_CN: True,  # GOTAS ORALES EN SOLUCIÓN
+            FIASP_CN: False,  # SOLUCIÓN INYECTABLE EN CARTUCHO
+            "661426": False,  # COMPRIMIDO
+        }
+        for cn, expected in cases.items():
+            with self.subTest(cn):
+                medicine = recorded(cn).medicine
+                self.assertEqual(aemps.is_container_form(medicine.form_simplified, medicine.form), expected)
+
+    def test_the_parsed_form(self):
+        medicine = recorded(EMADINE_CN).medicine
+        self.assertEqual((medicine.form, medicine.form_simplified), ("COLIRIO EN SOLUCIÓN", "COLIRIO"))
+
+    def test_single_dose_units_stay_units(self):
+        self.assertFalse(aemps.is_container_form("COLIRIO", "COLIRIO EN SOLUCIÓN EN ENVASE UNIDOSIS"))
+        self.assertFalse(aemps.is_container_form("SOLUCIÓN ORAL EN MONODOSIS"))
+
+    def test_semi_solids_and_gel_as_a_word(self):
+        self.assertTrue(aemps.is_container_form("CREMA"))
+        self.assertTrue(aemps.is_container_form("GEL"))
+        self.assertFalse(aemps.is_container_form("CÁPSULA BLANDA DE GELATINA"))
+
+    def test_a_medicine_without_form(self):
+        medicamento = load("medicamento_934554.json")
+        del medicamento["formaFarmaceutica"]
+        medicamento["formaFarmaceuticaSimplificada"] = "not a dict"
+        medicine = aemps.parse_presentation(HIDROFEROL_CN, medicamento).medicine
+        self.assertEqual((medicine.form, medicine.form_simplified), ("", ""))
+
+
+@override_settings(REGULATORY_FETCH_ENABLED=True)
+class FetchShelfLifeTests(SimpleTestCase):
+    def setUp(self):
+        patcher = mock.patch.object(aemps, "_throttle")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_asks_section_6_3_of_the_summary_as_html(self):
+        with mock.patch.object(
+            aemps._session, "get", return_value=text_response(200, "<p>Tras la apertura: 2 meses.</p>")
+        ) as get:
+            text = aemps.fetch_shelf_life("89779")
+        self.assertEqual(text, "Tras la apertura: 2 meses.")
+        get.assert_called_once_with(
+            "https://cima.aemps.es/cima/rest/docSegmentado/contenido/1",
+            params={"nregistro": "89779", "seccion": "6.3"},
+            headers={"Accept": "text/html"},
+            timeout=aemps.TIMEOUT,
+        )
+
+    def test_no_section_is_none(self):
+        with mock.patch.object(aemps._session, "get", return_value=text_response(204)):
+            self.assertIsNone(aemps.fetch_shelf_life("89779"))
+
+    @override_settings(REGULATORY_FETCH_ENABLED=False)
+    def test_disabled(self):
+        with self.assertRaises(FetchDisabled):
+            aemps.fetch_shelf_life("89779")
+
+
+class ContainerOfferTests(TestCase):
+    def setUp(self):
+        self.user = make_user()
+
+    def linked_stock(self, cn, **fields):
+        presentation = make_presentation(code=cn)
+        services.apply_presentation(presentation.pk, recorded(cn), enqueue_leaflet=False)
+        stock = make_stock(self.user, name=cn, national_code=cn)
+        Stock.objects.filter(pk=stock.pk).update(**fields)
+        stock.refresh_from_db()
+        services.link_stock(stock, offer_name=False, touch_updated_at=False, enqueue=False)
+        stock.refresh_from_db()
+        return stock
+
+    def pending(self, stock):
+        stock.refresh_from_db()
+        return stock.container_offer_pending
+
+    def test_a_new_units_stock_of_eye_drops_gets_the_offer(self):
+        self.assertTrue(self.pending(self.linked_stock(EMADINE_CN)))
+
+    def test_a_units_stock_of_tablets_does_not(self):
+        self.assertFalse(self.pending(self.linked_stock("661426")))
+
+    def test_a_container_stock_of_tablets_without_history_does(self):
+        self.assertTrue(self.pending(self.linked_stock("661426", kind=Stock.Kind.CONTAINER)))
+
+    def test_a_confirmed_container_stock_needs_nothing(self):
+        stock = self.linked_stock(EMADINE_CN, kind=Stock.Kind.CONTAINER, use_within_days=28, use_within_set=True)
+        self.assertFalse(self.pending(stock))
+
+    def test_an_unconfirmed_container_without_a_known_period_needs_nothing(self):
+        self.assertFalse(self.pending(self.linked_stock(EMADINE_CN, kind=Stock.Kind.CONTAINER)))
+
+    def test_a_known_period_raises_it_for_an_unconfirmed_container(self):
+        stock = self.linked_stock(EMADINE_CN, kind=Stock.Kind.CONTAINER)
+        medicine = stock.presentation.medicine
+        services.apply_shelf_life(medicine.pk, aemps.parse_recorded_shelf_life("98095001", FIXTURES))
+        medicine.refresh_from_db()
+        self.assertEqual(medicine.use_within_days_suggested, 28)
+        self.assertIn("4 semanas", medicine.shelf_life_text)
+        self.assertIsNotNone(medicine.shelf_life_fetched_at)
+        self.assertTrue(self.pending(stock))
+
+    def test_a_units_stock_with_history_is_not_offered_a_new_kind(self):
+        presentation = make_presentation(code=EMADINE_CN)
+        services.apply_presentation(presentation.pk, recorded(EMADINE_CN), enqueue_leaflet=False)
+        stock = make_stock(self.user, national_code=EMADINE_CN)
+        StockLot.objects.create(stock=stock, quantity=2)
+        services.link_stock(stock, offer_name=False, touch_updated_at=False, enqueue=False)
+        self.assertFalse(self.pending(stock))
+
+    def test_the_first_fetch_raises_it_for_stocks_already_linked(self):
+        presentation = make_presentation(code=EMADINE_CN)
+        stock = make_stock(self.user, national_code=EMADINE_CN)
+        Stock.objects.filter(pk=stock.pk).update(presentation=presentation)
+        services.apply_presentation(presentation.pk, recorded(EMADINE_CN), enqueue_leaflet=False)
+        self.assertTrue(self.pending(stock))
+
+    def test_an_answered_offer_is_not_raised_again_by_the_same_data(self):
+        stock = self.linked_stock(EMADINE_CN)
+        services.apply_shelf_life(stock.presentation.medicine_id, None)
+        Stock.objects.filter(pk=stock.pk).update(container_offer_pending=False)
+        services.apply_presentation(stock.presentation_id, recorded(EMADINE_CN), enqueue_leaflet=False)
+        services.apply_shelf_life(stock.presentation.medicine_id, None)
+        self.assertFalse(self.pending(stock))
+
+    def test_the_first_read_evaluates_stocks_even_without_a_period(self):
+        # A stock linked before forms were stored: no offer was ever evaluated.
+        stock = self.linked_stock(EMADINE_CN)
+        Stock.objects.filter(pk=stock.pk).update(container_offer_pending=False)
+        services.apply_shelf_life(stock.presentation.medicine_id, "36 meses.")
+        self.assertTrue(self.pending(stock))
+
+    def test_the_offer_does_not_bump_updated_at(self):
+        presentation = make_presentation(code=EMADINE_CN)
+        stock = make_stock(self.user, national_code=EMADINE_CN)
+        Stock.objects.filter(pk=stock.pk).update(presentation=presentation)
+        before = Stock.objects.get(pk=stock.pk).updated_at
+        services.apply_presentation(presentation.pk, recorded(EMADINE_CN), enqueue_leaflet=False)
+        self.assertEqual(Stock.objects.get(pk=stock.pk).updated_at, before)
+
+    def test_refresh_shelf_life_stores_what_the_agency_says(self):
+        stock = self.linked_stock(PRIMPERAN_CN)
+        with mock.patch.object(aemps, "fetch_shelf_life", return_value="Una vez abierto, hasta la fecha de caducidad."):
+            services.refresh_shelf_life(stock.presentation.medicine_id)
+        medicine = Medicine.objects.get(pk=stock.presentation.medicine_id)
+        self.assertTrue(medicine.use_within_no_limit)
+        self.assertIsNone(medicine.use_within_days_suggested)
+
+    def test_an_untrusted_shelf_life_keeps_what_was_stored(self):
+        stock = self.linked_stock(PRIMPERAN_CN)
+        medicine_id = stock.presentation.medicine_id
+        services.apply_shelf_life(medicine_id, "Tras la apertura: 2 meses.")
+        with mock.patch.object(aemps, "fetch_shelf_life", side_effect=UpstreamPayloadError("bad")):
+            self.assertIsNone(services.refresh_shelf_life(medicine_id))
+        self.assertEqual(Medicine.objects.get(pk=medicine_id).use_within_days_suggested, 60)
+
+
+class SyncShelfLifeTests(TestCase):
+    def setUp(self):
+        user = make_user()
+        presentation = make_presentation(code=EMADINE_CN)
+        Stock.objects.filter(pk=make_stock(user, national_code=EMADINE_CN).pk).update(presentation=presentation)
+        self.medicine = services.apply_presentation(
+            presentation.pk, recorded(EMADINE_CN), enqueue_leaflet=False
+        ).medicine
+        for name, value in (("fetch", recorded(EMADINE_CN)), ("fetch_leaflet", None)):
+            patcher = mock.patch.object(aemps, name, return_value=value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    @override_settings(REGULATORY_FETCH_ENABLED=True)
+    def test_a_section_never_looked_for_is_fetched(self):
+        with mock.patch.object(aemps, "fetch_shelf_life", return_value="Tras la apertura: 4 semanas.") as fetch:
+            summary = tasks.sync_regulatory_data()
+        fetch.assert_called_once_with(self.medicine.code)
+        self.assertEqual((summary["shelf_lives"], summary["shelf_life_errors"]), (1, 0))
+        self.assertEqual(Medicine.objects.get(pk=self.medicine.pk).use_within_days_suggested, 28)
+
+    @override_settings(REGULATORY_FETCH_ENABLED=True)
+    def test_a_recent_section_is_left(self):
+        services.apply_shelf_life(self.medicine.pk, "36 meses.")
+        with mock.patch.object(aemps, "fetch_shelf_life") as fetch:
+            tasks.sync_regulatory_data()
+        fetch.assert_not_called()
+
+    @override_settings(REGULATORY_FETCH_ENABLED=True)
+    def test_an_unavailable_section_is_counted_and_the_run_goes_on(self):
+        with mock.patch.object(aemps, "fetch_shelf_life", side_effect=UpstreamUnavailable("down")):
+            summary = tasks.sync_regulatory_data()
+        self.assertEqual(summary["shelf_life_errors"], 1)
+
+    @override_settings(REGULATORY_FETCH_ENABLED=True)
+    def test_a_medicine_deleted_meanwhile_is_skipped(self):
+        with mock.patch.object(services, "refresh_shelf_life", side_effect=Medicine.DoesNotExist):
+            summary = tasks.sync_regulatory_data()
+        self.assertEqual(summary["shelf_lives"], 0)
+
+    def test_the_leaflet_task_also_fetches_the_shelf_life(self):
+        with (
+            mock.patch.object(services, "refresh_leaflet") as leaflet,
+            mock.patch.object(services, "refresh_shelf_life") as shelf_life,
+        ):
+            tasks.fetch_leaflet.apply(args=[self.medicine.pk])
+        leaflet.assert_called_once_with(self.medicine.pk)
+        shelf_life.assert_called_once_with(self.medicine.pk)

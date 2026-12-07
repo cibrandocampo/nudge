@@ -104,9 +104,45 @@ def link_stock(stock, *, offer_name, touch_updated_at, enqueue=True):
         else:
             Stock.objects.filter(pk=stock.pk).update(**{field: getattr(stock, field) for field in fields})
 
+        if presentation is not None and presentation.medicine_id is not None:
+            update_container_offer(stock, presentation.medicine)
+
     if enqueue and presentation is not None and presentation.fetched_at is None:
         enqueue_fetch(presentation.pk)
     return presentation
+
+
+# ── Container offer ───────────────────────────────────────────────────────────
+
+
+def update_container_offer(stock, medicine):
+    """Raise the owner's "track it by bottles? use within …?" offer when the medicine suggests it.
+
+    Raised, never cleared here: the owner's answer clears it. Two reasons:
+
+    - the medicine's form suggests the other kind, and the stock has no
+      history yet (afterwards its kind is locked, see ``Stock.has_history``);
+    - the stock is (or is offered to become) a container, its use-within
+      period is not confirmed, and the medicine has one, or says "no limit".
+
+    Written with ``update()``: it is not the owner editing the stock, and
+    bumping ``updated_at`` would make queued offline edits fail with 412.
+    """
+    suggests_container = aemps.is_container_form(medicine.form_simplified, medicine.form)
+    is_container = stock.kind == Stock.Kind.CONTAINER
+    kind_offer = suggests_container != is_container and not stock.has_history()
+    period_known = medicine.use_within_days_suggested is not None or medicine.use_within_no_limit
+    becomes_container = is_container != kind_offer
+    period_offer = becomes_container and not stock.use_within_set and period_known
+    if (kind_offer or period_offer) and not stock.container_offer_pending:
+        Stock.objects.filter(pk=stock.pk).update(container_offer_pending=True)
+        stock.container_offer_pending = True
+
+
+def update_container_offers(medicine):
+    """Re-evaluate the offer for every stock linked to ``medicine`` (its data changed)."""
+    for stock in Stock.objects.filter(presentation__medicine=medicine).distinct():
+        update_container_offer(stock, medicine)
 
 
 def _apply_supply(presentation, supply, now):
@@ -144,6 +180,8 @@ def _apply_medicine(source, data, now):
             "leaflet_url": data.leaflet_url,
             "leaflet_pdf_url": data.leaflet_pdf_url,
             "affects_driving": data.affects_driving,
+            "form": data.form,
+            "form_simplified": data.form_simplified,
             "raw": data.raw,
             "fetched_at": now,
         },
@@ -346,6 +384,11 @@ def apply_presentation(presentation_id, data: PresentationData | NotFound, *, en
         # overwrites it. No baseline, no events (see `_has_baseline`).
         before = _snapshot(presentation) if _has_baseline(presentation) else None
 
+        previous_form = (
+            Medicine.objects.filter(source=presentation.source, code=data.medicine.code)
+            .values_list("form", "form_simplified")
+            .first()
+        )
         presentation.medicine = medicine = _apply_medicine(presentation.source, data.medicine, now)
         presentation.name = data.name
         presentation.marketed = data.marketed
@@ -356,6 +399,8 @@ def apply_presentation(presentation_id, data: PresentationData | NotFound, *, en
         presentation.fetched_at = now
         presentation.save()
         _apply_supply(presentation, data.supply, now)
+        if previous_form != (medicine.form, medicine.form_simplified):
+            update_container_offers(medicine)
         if before is not None:
             _record_events(presentation, _diff(before, _snapshot(presentation)), now)
         # A new medicine, or one whose leaflet was never stored.
@@ -422,3 +467,48 @@ def refresh_leaflet(medicine_id):
         logger.error("Untrusted leaflet payload for medicine %s: %s", medicine_id, exc)
         return None
     return apply_leaflet(medicine_id, sections)
+
+
+def apply_shelf_life(medicine_id, text: str | None):
+    """Store a medicine's shelf-life section and the period after opening read from it.
+
+    ``None`` — the agency has no such section — is stored as empty: it has been
+    looked for. A changed period re-evaluates the linked stocks' offers, and so
+    does the first read: medicines stored before this section existed get their
+    stocks evaluated once, period or not.
+    """
+    days, no_limit = aemps.parse_use_within(text or "")
+    with transaction.atomic():
+        medicine = Medicine.objects.select_for_update().get(pk=medicine_id)
+        first_read = medicine.shelf_life_fetched_at is None
+        changed = (medicine.use_within_days_suggested, medicine.use_within_no_limit) != (days, no_limit)
+        medicine.shelf_life_text = text or ""
+        medicine.use_within_days_suggested = days
+        medicine.use_within_no_limit = no_limit
+        medicine.shelf_life_fetched_at = timezone.now()
+        medicine.save(
+            update_fields=[
+                "shelf_life_text",
+                "use_within_days_suggested",
+                "use_within_no_limit",
+                "shelf_life_fetched_at",
+            ]
+        )
+        if changed or first_read:
+            update_container_offers(medicine)
+        return medicine
+
+
+def refresh_shelf_life(medicine_id):
+    """Fetch a medicine's shelf-life section from its agency and store it.
+
+    Like ``refresh_leaflet``: ``FetchDisabled`` and ``UpstreamUnavailable``
+    propagate, an untrusted payload is logged and the stored text kept.
+    """
+    medicine = Medicine.objects.get(pk=medicine_id)
+    try:
+        text = aemps.fetch_shelf_life(medicine.code)
+    except UpstreamPayloadError as exc:
+        logger.error("Untrusted shelf-life payload for medicine %s: %s", medicine_id, exc)
+        return None
+    return apply_shelf_life(medicine_id, text)

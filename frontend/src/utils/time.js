@@ -90,3 +90,9 @@ export function formatTimeAgo(value) {
   if (hours < 48) return i18next.t('time.hoursAgo', { n: hours })
   return i18next.t('time.daysAgo', { n: Math.floor(hours / 24) })
 }
+
+/** A date as `YYYY-MM-DD` in the device's own time zone (not UTC, unlike `toISOString`). */
+export function localIsoDate(date = new Date()) {
+  const pad = (n) => String(n).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+}

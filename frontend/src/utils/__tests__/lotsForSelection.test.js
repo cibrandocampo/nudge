@@ -359,6 +359,11 @@ describe('routineLotDecision', () => {
     expect(routineLotDecision(undefined, undefined, TODAY)).toEqual({ action: 'log' })
   })
 
+  it('a routine on a bottle always logs: never a lot to pick, never refused', () => {
+    expect(routineLotDecision(routine({ stock_kind: 'container' }), { lots: [] }, TODAY)).toEqual({ action: 'log' })
+    expect(routineLotDecision(routine(), { kind: 'container', lots: [lotA, lotB] }, TODAY)).toEqual({ action: 'log' })
+  })
+
   it('logs with one consumable lot', () => {
     expect(routineLotDecision(routine(), { lots: [lotA] }, TODAY)).toEqual({ action: 'log' })
   })

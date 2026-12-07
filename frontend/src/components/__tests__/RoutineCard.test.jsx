@@ -485,3 +485,22 @@ describe('RoutineCard', () => {
     expect(screen.getByTestId('stock-icon').getAttribute('class')).toBe('icon icon-sm')
   })
 })
+
+describe('RoutineCard — a routine on a bottle', () => {
+  const onBottle = {
+    ...baseRoutine,
+    stock: 7,
+    stock_name: 'Emadine',
+    stock_kind: 'container',
+    stock_usage: 1,
+    stock_quantity: 0,
+    stock_quantity_available: 0,
+  }
+
+  it('is never blocked by an empty stock and names the bottle without a count', () => {
+    renderCard(onBottle)
+    expect(screen.getByTestId('stock-line')).toHaveTextContent('Emadine')
+    expect(screen.getByTestId('stock-line')).not.toHaveTextContent('×')
+    expect(screen.getByRole('button', { name: 'Mark as done' })).not.toHaveAttribute('aria-disabled')
+  })
+})

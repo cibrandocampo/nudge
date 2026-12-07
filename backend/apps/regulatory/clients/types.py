@@ -83,6 +83,10 @@ class MedicineData:
     leaflet_pdf_url: str
     affects_driving: bool | None
     safety_notices: tuple[SafetyNoticeData, ...]
+    # The pharmaceutical form as the agency names it, full and simplified
+    # (CIMA: "COLIRIO EN SOLUCIÓN" / "COLIRIO"). Empty when not given.
+    form: str
+    form_simplified: str
     raw: dict = field(repr=False)
 
 

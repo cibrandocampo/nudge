@@ -73,6 +73,7 @@ def fetch_leaflet(self, medicine_id):
     """
     try:
         services.refresh_leaflet(medicine_id)
+        services.refresh_shelf_life(medicine_id)
     except Medicine.DoesNotExist:
         logger.info("fetch_leaflet: medicine %s no longer exists", medicine_id)
     except FetchDisabled:
@@ -136,6 +137,33 @@ def _refresh_leaflets():
     return refreshed, errors
 
 
+def _refresh_shelf_lives():
+    """Fetch the shelf-life sections never looked for or older than ``LEAFLET_MAX_AGE_DAYS``.
+
+    Medicines stored before this section was read are picked up here on the
+    first run, which is when their stocks get the container offer.
+    """
+    cutoff = timezone.now() - timedelta(days=LEAFLET_MAX_AGE_DAYS)
+    ids = (
+        Medicine.objects.filter(presentations__stocks__isnull=False)
+        .filter(Q(shelf_life_fetched_at__isnull=True) | Q(shelf_life_fetched_at__lt=cutoff))
+        .distinct()
+        .values_list("pk", flat=True)
+    )
+    refreshed = errors = 0
+    for medicine_id in ids:
+        try:
+            services.refresh_shelf_life(medicine_id)
+        except Medicine.DoesNotExist:
+            continue
+        except UpstreamUnavailable as exc:
+            logger.warning("sync_regulatory_data: shelf life of medicine %s unavailable: %s", medicine_id, exc)
+            errors += 1
+        else:
+            refreshed += 1
+    return refreshed, errors
+
+
 def _deleted(queryset):
     # `delete()` totals the cascade too (supply problems, M2M rows); count only
     # the model asked for.
@@ -169,8 +197,8 @@ def sync_regulatory_data():
     """Daily refresh of the catalogue, at 03:00 UTC (before any morning digest).
 
     Links stocks with a code but no row, refreshes every presentation a stock
-    references — one by one, isolating failures — then the leaflets that are
-    missing or a month old, and deletes what no stock uses and the deliveries
+    references — one by one, isolating failures — then the leaflets and the
+    shelf-life sections that are missing or a month old, and deletes what no stock uses and the deliveries
     nobody received within a month. With fetching disabled it still links and
     prunes.
     """
@@ -180,10 +208,13 @@ def sync_regulatory_data():
         "errors": 0,
         "leaflets": 0,
         "leaflet_errors": 0,
+        "shelf_lives": 0,
+        "shelf_life_errors": 0,
     }
     if settings.REGULATORY_FETCH_ENABLED:
         summary["refreshed"], summary["errors"] = _refresh_linked()
         summary["leaflets"], summary["leaflet_errors"] = _refresh_leaflets()
+        summary["shelf_lives"], summary["shelf_life_errors"] = _refresh_shelf_lives()
     summary["pruned_presentations"], summary["pruned_medicines"], summary["pruned_notices"] = _prune_orphans()
     summary["expired_deliveries"] = _expire_deliveries()
     logger.info("sync_regulatory_data: %s", summary)

@@ -42,3 +42,18 @@ A medicine without a sectioned leaflet answers **200** with
 `{"error": "No existen secciones para el medicamento indicado"}` (verified with
 an unknown `nregistro`), not 204; the tests build that case in a temporary
 directory.
+
+Added in T237 for container stocks (recorded on **2026-12-06**; the section 6.3
+files with `curl -H "Accept: text/html" …`):
+
+| File | Request | Case |
+|------|---------|------|
+| `medicamento_765607.json` | `GET medicamento?cn=765607` | Avancort 27,5 µg nasal spray (`nregistro` 89779): `SUSPENSIÓN PARA PULVERIZACIÓN NASAL` / `PRODUCTO USO NASAL`. The pack name says "120 pulverizaciones", deliberately unused |
+| `medicamento_704398.json` | `GET medicamento?cn=704398` | Primperan 1 mg/ml oral solution, 200 ml (`nregistro` 40257): `SOLUCIÓN ORAL` |
+| `medicamento_753608.json` | `GET medicamento?cn=753608` | Emadine 0,5 mg/ml eye drops, 5 ml (`nregistro` 98095001): `COLIRIO EN SOLUCIÓN` / `COLIRIO` |
+| `ficha63_89779.html` | `GET docSegmentado/contenido/1?nregistro=89779&seccion=6.3` | Avancort: "Tras la apertura: 2 meses." |
+| `ficha63_90298.html` | `GET docSegmentado/contenido/1?nregistro=90298&seccion=6.3` | Avancort Duo: "Validez en uso (después del primer uso): 6 meses." |
+| `ficha63_98095001.html` | `GET docSegmentado/contenido/1?nregistro=98095001&seccion=6.3` | Emadine: "No utilizar … más de 4 semanas después de la primera apertura" |
+| `ficha63_40257.html` | `GET docSegmentado/contenido/1?nregistro=40257&seccion=6.3` | Primperan: once opened, usable "hasta la fecha de caducidad" (no limit) |
+| `ficha63_55315.html` | `GET docSegmentado/contenido/1?nregistro=55315&seccion=6.3` | Hidroferol: "5 años." only — no period after opening |
+| `ficha63_70039.html` | `GET docSegmentado/contenido/1?nregistro=70039&seccion=6.3` | Ibuprofeno Cinfa: "3 años." only |

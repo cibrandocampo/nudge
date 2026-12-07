@@ -32,6 +32,8 @@ export const SEED = {
     iplHairRemoval: 'IPL hair removal',
     descaleCoffeeMachine: 'Descale coffee machine',
     takeBirthControl: 'Take birth control pill',
+    // On the Emadine bottle (container stock): never consumes, offers the gauge.
+    eyeDrops: 'Eye drops',
   },
   stocks: {
     hidroferol: 'Hidroferol drops',
@@ -47,6 +49,9 @@ export const SEED = {
     birthControlPills: 'Birth control pills',
     metformin: 'Metformin 850mg',
     fastInsulin: 'Fast-acting insulin',
+    // Bottle products (container stocks, docs/plans/container-stocks.md).
+    emadine: 'Emadine eye drops',
+    avancort: 'Avancort nasal spray',
   },
   // Regulatory data the seed applies from recorded AEMPS answers (T111).
   // `officialName` is the medicine name CIMA writes (the name offer proposes
@@ -68,6 +73,14 @@ export const SEED = {
       cn: '661426',
       officialName: 'IBUPROFENO CINFA 600 mg COMPRIMIDOS RECUBIERTOS CON PELICULA EFG',
     },
+    // A bottle product (one sealed) with no period after opening yet: the
+    // container offer (2 months once opened) is pending. Only containers.spec answers it.
+    avancort: { cn: '765607', containerOfferPending: true, shelfLifeSentence: 'Tras la apertura: 2 meses.' },
+  },
+  // The Emadine bottle product: one sealed bottle (EMA-1), two open — "Home" at
+  // 3/4 and an unnamed one on Reserve, 4 days from its discard-by date.
+  containers: {
+    emadine: { sealed: 1, home: { label: 'Home', level: 3 }, reserve: { level: 0 } },
   },
   // user1's categories in their seeded `display_order` (seed.py `_create_groups`).
   groupsUser1: ['Diabetes', 'Home', 'Medicine cabinet', 'Travel'],

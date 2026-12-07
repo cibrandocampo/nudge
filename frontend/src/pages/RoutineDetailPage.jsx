@@ -167,7 +167,9 @@ export default function RoutineDetailPage() {
   // The linked stock can't cover one completion: logging is blocked and the
   // stock row says why. Same definition as RoutineCard's `stockDepleted`.
   const stockAvailable = routine?.stock_quantity_available ?? routine?.stock_quantity ?? 0
-  const routineStockDepleted = Boolean(routine?.stock_name) && Number(stockAvailable) < Number(routine?.stock_usage)
+  const onBottle = routine?.stock_kind === 'container'
+  const routineStockDepleted =
+    !onBottle && Boolean(routine?.stock_name) && Number(stockAvailable) < Number(routine?.stock_usage)
 
   // Recipients besides the current viewer. The owner sees every recipient;
   // a non-owner recipient sees every other recipient. Used by the
@@ -332,10 +334,12 @@ export default function RoutineDetailPage() {
                     {hasPendingLog && <Icon name="clock" size="sm" />}
                     {showStockReason
                       ? t('card.stockDepletedLine', { stock: routine.stock_name })
-                      : t('routine.detail.stockValue', {
-                          qty: routine.stock_quantity,
-                          name: routine.stock_name,
-                        })}
+                      : onBottle
+                        ? routine.stock_name
+                        : t('routine.detail.stockValue', {
+                            qty: routine.stock_quantity,
+                            name: routine.stock_name,
+                          })}
                     {stockDetailPath && (
                       <Link
                         to={stockDetailPath}

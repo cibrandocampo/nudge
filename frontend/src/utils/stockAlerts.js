@@ -1,3 +1,32 @@
+import { expiryToday } from './lotsForSelection'
+import { formatShortDate } from './time'
+
+/** Days before a discard-by date that count as "soon", like a lot's expiry. */
+const DISCARD_SOON_DAYS = 30
+
+/**
+ * The open bottle that must be thrown away first, as a row reason, or null.
+ * Its discard-by date (opened + use within, or the printed expiry if earlier)
+ * is judged like a lot's expiry: on or before today → past, within a month → soon.
+ */
+function discardReason(stock, today) {
+  const dates = (stock?.open_containers ?? []).map((bottle) => bottle.discard_by).filter(Boolean)
+  if (dates.length === 0) return null
+  const first = dates.sort()[0]
+  const date = new Date(first)
+  if (date <= today) return { kind: 'expiry', key: 'container.rowDiscardReached', tone: 'danger' }
+  const cutoff = new Date(today)
+  cutoff.setDate(cutoff.getDate() + DISCARD_SOON_DAYS)
+  if (date < cutoff)
+    return {
+      kind: 'expiry',
+      key: 'container.rowDiscardSoon',
+      params: { date: formatShortDate(first) },
+      tone: 'warning',
+    }
+  return null
+}
+
 /**
  * Labels for what the regulatory agency says about the stock's medicine.
  *
@@ -76,14 +105,16 @@ export function needsAttention(stock) {
  *     ("until …") already carries the tint. Only a low or critical stock with
  *     units left and no date gets a word.
  *   - expiry: one word from the backend's single verdict ('reached' outranks
- *     'soon', by construction).
+ *     'soon', by construction). For a bottle product an open bottle's
+ *     discard-by date speaks first when it is the reason ("Discard a bottle by …").
  *   - regulatory: the agency's verdicts, last.
  *
  * Descriptors, not text: the module stays free of i18next.
  */
 export function stockRowReasons(stock) {
   const reasons = []
-  const quantity = stock?.quantity_available ?? stock?.quantity ?? 0
+  // A bottle product with open bottles is not out, even with nothing sealed.
+  const quantity = (stock?.quantity_available ?? stock?.quantity ?? 0) + (stock?.open_containers?.length ?? 0)
 
   if (quantity > 0 && !stock.estimated_depletion_date) {
     if (stock.stock_severity === 'critical') {
@@ -97,7 +128,10 @@ export function stockRowReasons(stock) {
   // the count leaves line 1 — where it squeezed the name — and joins the
   // reasons; with no count, the plain word.
   const expired = stock?.quantity_expired ?? 0
-  if (expired > 0) {
+  const discard = stock?.kind === 'container' ? discardReason(stock, expiryToday()) : null
+  if (discard?.tone === 'danger' || (discard && stock?.expiry_severity !== 'reached' && expired === 0)) {
+    reasons.push(discard)
+  } else if (expired > 0) {
     reasons.push({ kind: 'expiry', key: 'inventory.expiredCount', params: { count: expired }, tone: 'danger' })
   } else if (stock?.expiry_severity === 'reached') {
     reasons.push({ kind: 'expiry', key: 'inventory.rowExpiryReached', tone: 'danger' })

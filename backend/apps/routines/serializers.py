@@ -11,9 +11,13 @@ from apps.core.mixins import SharedWithMixin
 from apps.regulatory.clients import aemps
 from apps.regulatory.serializers import RegulatorySummarySerializer
 
-from .models import Routine, RoutineEntry, Stock, StockConsumption, StockGroup, StockLot
+from .models import OpenContainer, Routine, RoutineEntry, Stock, StockConsumption, StockGroup, StockLot
 
 User = get_user_model()
+
+# A container stock's estimate needs readings at least this many days apart: a
+# single day says more about one dose than about the pace.
+CONTAINER_MIN_SPAN_DAYS = 2
 
 
 def is_valid_gtin(value):
@@ -84,6 +88,41 @@ class ConsumeInputSerializer(LogInputSerializer):
     quantity = serializers.IntegerField(min_value=1, default=1)
 
 
+class OpenContainerInputSerializer(LogInputSerializer):
+    """Input of opening a bottle: the log input plus an optional label."""
+
+    label = serializers.CharField(max_length=40, required=False, allow_blank=True, default="")
+
+
+class ContainerUpdateSerializer(serializers.Serializer):
+    """Input of a bottle edit: its level and/or its label."""
+
+    level = serializers.ChoiceField(choices=OpenContainer.Level.choices, required=False)
+    label = serializers.CharField(max_length=40, required=False, allow_blank=True)
+    client_created_at = serializers.DateTimeField(required=False, allow_null=True)
+
+    def validate_client_created_at(self, value):
+        return validate_client_created_at(value)
+
+
+class ContainerOfferAnswerSerializer(serializers.Serializer):
+    """The owner's answer to the CIMA container offer: the values they confirm."""
+
+    accept = serializers.BooleanField()
+    kind = serializers.ChoiceField(choices=Stock.Kind.choices, required=False)
+    use_within_days = serializers.IntegerField(min_value=1, required=False, allow_null=True)
+    no_limit = serializers.BooleanField(required=False, default=False)
+
+
+class ContainerEmptySerializer(serializers.Serializer):
+    """Input of finishing a bottle: only when it happened."""
+
+    client_created_at = serializers.DateTimeField(required=False, allow_null=True)
+
+    def validate_client_created_at(self, value):
+        return validate_client_created_at(value)
+
+
 class StockLotSerializer(FlexFieldsModelSerializer):
     class Meta:
         model = StockLot
@@ -131,6 +170,24 @@ class StockGroupSerializer(FlexFieldsModelSerializer):
         model = StockGroup
         fields = ["id", "name", "display_order", "created_at"]
         read_only_fields = ["id", "created_at"]
+
+
+class OpenContainerSerializer(serializers.ModelSerializer):
+    """An open bottle as the stock lists it, with its discard-by date."""
+
+    discard_by = serializers.DateField(read_only=True)
+
+    class Meta:
+        model = OpenContainer
+        fields = ["id", "label", "opened_on", "level", "lot_number", "expiry_date", "discard_by", "updated_at"]
+        read_only_fields = fields
+
+
+def unfinished_containers(stock):
+    """The stock's open bottles that are not finished, from the prefetch when there is one."""
+    if hasattr(stock, "_unfinished_containers"):
+        return stock._unfinished_containers
+    return list(stock.open_containers.filter(finished_at__isnull=True))
 
 
 class StockSerializer(SharedWithMixin, FlexFieldsModelSerializer):
@@ -206,6 +263,8 @@ class StockSerializer(SharedWithMixin, FlexFieldsModelSerializer):
     my_group_name = serializers.SerializerMethodField()
     my_groups = serializers.SerializerMethodField()
     regulatory = serializers.SerializerMethodField()
+    open_containers = serializers.SerializerMethodField()
+    remaining_quarters = serializers.SerializerMethodField()
 
     class Meta:
         model = Stock
@@ -242,6 +301,12 @@ class StockSerializer(SharedWithMixin, FlexFieldsModelSerializer):
             "national_code",
             "national_code_source",
             "regulatory",
+            "kind",
+            "use_within_days",
+            "use_within_set",
+            "container_offer_pending",
+            "open_containers",
+            "remaining_quarters",
             "updated_at",
         ]
         read_only_fields = [
@@ -271,6 +336,9 @@ class StockSerializer(SharedWithMixin, FlexFieldsModelSerializer):
             "user_timezone",
             "national_code_source",
             "regulatory",
+            "container_offer_pending",
+            "open_containers",
+            "remaining_quarters",
             "updated_at",
         ]
 
@@ -297,6 +365,28 @@ class StockSerializer(SharedWithMixin, FlexFieldsModelSerializer):
             raise serializers.ValidationError("Invalid stock group.")
         return value
 
+    def _validate_kind(self, attrs):
+        """Lock the kind once the stock has history; sending a period confirms it.
+
+        Units and bottles cannot be converted into each other, so a stock with
+        lots, open bottles, consumptions or routine entries keeps its kind (400
+        `kind_locked`). A `use_within_days` sent without `use_within_set` is a
+        confirmed period; `use_within_set: false` clears the period.
+        """
+        if self.instance is not None and "kind" in attrs and attrs["kind"] != self.instance.kind:
+            if self.instance.has_history():
+                raise serializers.ValidationError(
+                    {
+                        "kind": serializers.ErrorDetail(
+                            "The kind cannot change once the stock has history.", code="kind_locked"
+                        )
+                    }
+                )
+        if attrs.get("use_within_set") is False:
+            attrs["use_within_days"] = None
+        elif attrs.get("use_within_days") is not None and "use_within_set" not in attrs:
+            attrs["use_within_set"] = True
+
     def validate(self, attrs):
         """Settle the national code from the GTIN and what the client sent.
 
@@ -309,6 +399,7 @@ class StockSerializer(SharedWithMixin, FlexFieldsModelSerializer):
            change which medicine the box is.
         """
         attrs = super().validate(attrs)
+        self._validate_kind(attrs)
         gtin = attrs.get("gtin", self.instance.gtin if self.instance else "")
         derived = aemps.code_from_gtin(gtin or "")
         sent = attrs.get("national_code")
@@ -351,6 +442,15 @@ class StockSerializer(SharedWithMixin, FlexFieldsModelSerializer):
         if not request:
             return True
         return obj.user == request.user
+
+    def get_open_containers(self, obj):
+        return OpenContainerSerializer(unfinished_containers(obj), many=True).data
+
+    def get_remaining_quarters(self, obj):
+        """Sealed x 4 plus the open levels; null for a stock counted in units."""
+        if obj.kind != Stock.Kind.CONTAINER:
+            return None
+        return float(obj.remaining_quarters())
 
     def get_quantity(self, obj):
         # Use prefetched lots if available to avoid an extra aggregate query
@@ -435,6 +535,10 @@ class StockSerializer(SharedWithMixin, FlexFieldsModelSerializer):
         cache_attr = "_consumption_data_cache"
         if hasattr(obj, cache_attr):
             return getattr(obj, cache_attr)
+        if obj.kind == Stock.Kind.CONTAINER:
+            result = self._container_consumption_data(obj)
+            setattr(obj, cache_attr, result)
+            return result
 
         active_routines = getattr(obj, "active_routines", None)
         if active_routines is None:
@@ -498,6 +602,52 @@ class StockSerializer(SharedWithMixin, FlexFieldsModelSerializer):
         setattr(obj, cache_attr, result)
         return result
 
+    def _container_consumption_data(self, obj):
+        """The run-out estimate of a container stock, from its level readings.
+
+        Routines say nothing here (a dose from a bottle has no size), so the
+        rate is what the readings dropped over the window: the sum of the
+        decreases between consecutive readings. An increase is an opening or an
+        Undo moving a sealed bottle into an open one, not consumption. It needs
+        two readings at least `CONTAINER_MIN_SPAN_DAYS` apart; with fewer there is no
+        date, as for a units stock with no routine. Rates are in bottles a day.
+        """
+        readings = getattr(obj, "recent_readings", None)
+        if readings is None:
+            window_start = timezone.now() - timedelta(days=settings.STOCK_DIRECT_CONSUMPTION_WINDOW_DAYS)
+            readings = list(obj.level_readings.filter(recorded_at__gte=window_start).order_by("recorded_at"))
+        else:
+            readings = sorted(readings, key=lambda r: r.recorded_at)
+
+        result = {"own": None, "shared": None, "depletion_date": None, "is_estimated": False}
+        if len(readings) < 2:
+            return result
+        span_days = (readings[-1].recorded_at - readings[0].recorded_at).total_seconds() / 86400
+        if span_days < CONTAINER_MIN_SPAN_DAYS:
+            return result
+
+        own = shared = 0.0
+        for previous, current in zip(readings, readings[1:]):
+            drop = float(previous.remaining_quarters - current.remaining_quarters)
+            if drop <= 0:
+                continue
+            if current.recorded_by_id is None or current.recorded_by_id == obj.user_id:
+                own += drop
+            else:
+                shared += drop
+        rate = (own + shared) / span_days
+        if rate <= 0:
+            return result
+
+        remaining = float(obj.remaining_quarters())
+        result.update(
+            own=round(own / span_days / 4, 2) if own > 0 else None,
+            shared=round(shared / span_days / 4, 2) if shared > 0 else None,
+            depletion_date=date.today() + timedelta(days=floor(remaining / rate)),
+            is_estimated=True,
+        )
+        return result
+
     def get_estimated_depletion_date(self, obj):
         return self._consumption_data(obj)["depletion_date"]
 
@@ -527,7 +677,13 @@ class StockSerializer(SharedWithMixin, FlexFieldsModelSerializer):
         See `docs/plans/stock-severity-revised.md`.
         """
         qty_available = self.get_quantity_available(obj)
-        if qty_available == 0:
+        if obj.kind == Stock.Kind.CONTAINER:
+            bottles = unfinished_containers(obj)
+            if qty_available == 0 and not bottles:
+                return "critical"
+            if qty_available == 0 and all(c.level == OpenContainer.Level.RESERVE for c in bottles):
+                return "low"
+        elif qty_available == 0:
             return "critical"
 
         depletion = self._consumption_data(obj)["depletion_date"]
@@ -539,6 +695,9 @@ class StockSerializer(SharedWithMixin, FlexFieldsModelSerializer):
                 return "low"
             return "ok"
 
+        # A bottle has no units to count: without an estimate it is fine.
+        if obj.kind == Stock.Kind.CONTAINER:
+            return "ok"
         # Tipo 1 — no consumption estimate; fall back to healthy-units count.
         if self.get_quantity_healthy(obj) >= settings.STOCK_LOW_THRESHOLD_UNITS:
             return "ok"
@@ -558,12 +717,14 @@ class StockSerializer(SharedWithMixin, FlexFieldsModelSerializer):
         cutoff = today + timedelta(days=settings.STOCK_SEVERITY_WARNING_DAYS)
         has_reached = False
         has_soon = False
-        for lot in obj.lots.all():
-            if lot.expiry_date is None or lot.quantity <= 0:
-                continue
-            if lot.expiry_date <= today:
+        dates = [lot.expiry_date for lot in obj.lots.all() if lot.expiry_date is not None and lot.quantity > 0]
+        # An open bottle expires on its discard-by date (opened + use within,
+        # or the printed expiry if earlier), exactly like a lot.
+        dates += [c.discard_by for c in unfinished_containers(obj) if c.discard_by is not None]
+        for expiry in dates:
+            if expiry <= today:
                 has_reached = True
-            elif lot.expiry_date < cutoff:
+            elif expiry < cutoff:
                 has_soon = True
         if has_reached:
             return "reached"
@@ -697,6 +858,9 @@ class RoutineSerializer(SharedWithMixin, FlexFieldsModelSerializer):
     stock_quantity_available = serializers.IntegerField(
         source="stock.quantity_available", read_only=True, allow_null=True
     )
+    # A container stock is never refused for lack of stock and needs no lot
+    # choice: completing the routine takes nothing off the lots.
+    stock_kind = serializers.CharField(source="stock.kind", read_only=True, default=None)
 
     # Computed fields
     last_entry_at = serializers.SerializerMethodField()
@@ -746,6 +910,7 @@ class RoutineSerializer(SharedWithMixin, FlexFieldsModelSerializer):
             "stock_name",
             "stock_quantity",
             "stock_quantity_available",
+            "stock_kind",
             "stock_usage",
             "is_active",
             "created_at",
@@ -771,6 +936,7 @@ class RoutineSerializer(SharedWithMixin, FlexFieldsModelSerializer):
             "stock_name",
             "stock_quantity",
             "stock_quantity_available",
+            "stock_kind",
             "requires_lot_selection",
             "shared_with_details",
             "is_owner",
@@ -858,7 +1024,9 @@ class RoutineSerializer(SharedWithMixin, FlexFieldsModelSerializer):
         return round(delta, 1)
 
     def get_requires_lot_selection(self, obj):
-        return bool(obj.stock_id) and obj.stock.has_lot_choice()
+        if not obj.stock_id or obj.stock.kind == Stock.Kind.CONTAINER:
+            return False
+        return obj.stock.has_lot_choice()
 
 
 class RoutineEntrySerializer(FlexFieldsModelSerializer):

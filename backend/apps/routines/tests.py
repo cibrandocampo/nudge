@@ -1,6 +1,7 @@
 import datetime as dt
 import importlib
 from datetime import date, timedelta
+from decimal import Decimal
 from math import floor
 from unittest.mock import patch
 
@@ -8,6 +9,7 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, connection, transaction
 from django.db.migrations.executor import MigrationExecutor
+from django.db.models import Prefetch
 from django.test import TestCase, TransactionTestCase, override_settings
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
@@ -18,6 +20,8 @@ from apps.notifications.models import NotificationState
 
 from .exceptions import InsufficientStock, InvalidLotSelection, LotExpired, LotUnavailable
 from .models import (
+    LevelReading,
+    OpenContainer,
     Routine,
     RoutineEntry,
     Stock,
@@ -5227,7 +5231,9 @@ class QueryBudgetTests(APITestCase):
     # 7 → 8 in T094: the `pins` prefetch backing `is_pinned`. One query for the
     # whole page, not one per row — `UserStockPinTest` pins several stocks and
     # asserts the total is unchanged.
-    BUDGET_STOCK_LIST = 8
+    # 8 → 10 in T236: the `open_containers` and `level_readings` prefetches of
+    # container stocks. One query each for the whole page, whatever the kind.
+    BUDGET_STOCK_LIST = 10
     BUDGET_DASHBOARD = 4
     BUDGET_ENTRIES_LIST = 2
     BUDGET_STOCK_CONSUMPTIONS_LIST = 2
@@ -6502,3 +6508,757 @@ class HasLotChoicePathsTests(TestCase):
         for path, loaded in cases.items():
             with self.subTest(path=path):
                 self.assertTrue(loaded.has_lot_choice())
+
+
+# ── Container stocks (T234) ─────────────────────────────────────────────────
+
+
+class ContainerStockModelTest(TestCase):
+    def setUp(self):
+        self.user = make_user()
+        self.stock = make_stock(self.user, name="Eye drops")
+
+    def _bottle(self, **kwargs):
+        return OpenContainer.objects.create(stock=self.stock, opened_on=date(2026, 12, 1), **kwargs)
+
+    def test_a_new_stock_is_counted_in_units_with_nothing_confirmed(self):
+        self.assertEqual(self.stock.kind, Stock.Kind.UNITS)
+        self.assertIsNone(self.stock.use_within_days)
+        self.assertFalse(self.stock.use_within_set)
+        self.assertFalse(self.stock.container_offer_pending)
+
+    def test_a_new_bottle_is_full_and_open(self):
+        bottle = self._bottle()
+        self.assertEqual(bottle.level, OpenContainer.Level.FULL)
+        self.assertIsNone(bottle.finished_at)
+
+    def test_discard_by_is_opening_plus_use_within(self):
+        self.stock.use_within_days = 28
+        self.stock.save()
+        self.assertEqual(self._bottle().discard_by, date(2026, 12, 29))
+
+    def test_discard_by_is_the_printed_expiry_without_use_within(self):
+        self.assertEqual(self._bottle(expiry_date=date(2027, 3, 1)).discard_by, date(2027, 3, 1))
+
+    def test_discard_by_is_the_earlier_of_both(self):
+        self.stock.use_within_days = 60
+        self.stock.save()
+        self.assertEqual(self._bottle(expiry_date=date(2026, 12, 15)).discard_by, date(2026, 12, 15))
+        self.assertEqual(self._bottle(expiry_date=date(2027, 6, 1)).discard_by, date(2027, 1, 30))
+
+    def test_discard_by_is_none_with_neither(self):
+        self.assertIsNone(self._bottle().discard_by)
+
+    def test_undoing_the_opening_consumption_removes_the_bottle(self):
+        consumption = StockConsumption.objects.create(stock=self.stock, consumed_by=self.user, quantity=1)
+        self._bottle(consumption=consumption)
+        consumption.delete()
+        self.assertFalse(OpenContainer.objects.exists())
+
+    def test_a_reading_keeps_half_quarters(self):
+        reading = LevelReading.objects.create(stock=self.stock, remaining_quarters="6.5", recorded_by=self.user)
+        reading.refresh_from_db()
+        self.assertEqual(str(reading.remaining_quarters), "6.5")
+
+    def test_has_history(self):
+        self.assertFalse(self.stock.has_history())
+        make_lot(self.stock, quantity=1)
+        self.assertTrue(self.stock.has_history())
+
+    def test_a_routine_entry_is_history(self):
+        routine = Routine.objects.create(user=self.user, name="Drops", interval_hours=8, stock=self.stock)
+        RoutineEntry.objects.create(routine=routine, completed_by=self.user)
+        self.assertTrue(self.stock.has_history())
+
+    def test_str(self):
+        self.assertIn("Eye drops", str(self._bottle(label="Home")))
+        self.assertIn("Home", str(self._bottle(label="Home")))
+        reading = LevelReading.objects.create(stock=self.stock, remaining_quarters=4)
+        self.assertIn("Eye drops", str(reading))
+
+
+class ContainerStockApiTest(APITestCase):
+    def setUp(self):
+        self.user = make_user()
+        self.client.force_authenticate(user=self.user)
+
+    def _create(self, **body):
+        return self.client.post("/api/stock/", {"name": "Syrup", **body}, format="json")
+
+    def test_create_a_container_stock(self):
+        response = self._create(kind="container", use_within_days=28)
+        self.assertEqual(response.status_code, 201)
+        data = response.json()
+        self.assertEqual(data["kind"], "container")
+        self.assertEqual(data["use_within_days"], 28)
+        self.assertTrue(data["use_within_set"], "sending a period confirms it")
+        self.assertFalse(data["container_offer_pending"])
+
+    def test_no_limit_after_opening(self):
+        response = self._create(kind="container", use_within_set=True)
+        self.assertEqual(response.status_code, 201)
+        self.assertIsNone(response.json()["use_within_days"])
+        self.assertTrue(response.json()["use_within_set"])
+
+    def test_an_unknown_kind_is_refused(self):
+        self.assertEqual(self._create(kind="litres").status_code, 400)
+
+    def test_a_period_of_zero_days_is_refused(self):
+        self.assertEqual(self._create(kind="container", use_within_days=0).status_code, 400)
+
+    def test_the_offer_flag_is_read_only(self):
+        response = self._create(container_offer_pending=True)
+        self.assertFalse(response.json()["container_offer_pending"])
+
+    def test_the_kind_changes_on_a_stock_without_history(self):
+        stock = make_stock(self.user)
+        response = self.client.patch(f"/api/stock/{stock.id}/", {"kind": "container"}, format="json")
+        self.assertEqual(response.status_code, 200)
+        stock.refresh_from_db()
+        self.assertEqual(stock.kind, Stock.Kind.CONTAINER)
+
+    def _assert_locked(self, stock, kind="container"):
+        response = self.client.patch(f"/api/stock/{stock.id}/", {"kind": kind}, format="json")
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.data["kind"][0].code, "kind_locked")
+        stock.refresh_from_db()
+        self.assertNotEqual(stock.kind, kind)
+        return response
+
+    def test_the_kind_is_locked_with_a_lot(self):
+        stock = make_stock(self.user)
+        make_lot(stock, quantity=1)
+        self._assert_locked(stock)
+
+    def test_the_kind_is_locked_with_an_open_bottle(self):
+        stock = Stock.objects.create(user=self.user, name="Drops", kind=Stock.Kind.CONTAINER)
+        OpenContainer.objects.create(stock=stock, opened_on=date.today())
+        self._assert_locked(stock, kind="units")
+
+    def test_the_kind_is_locked_with_a_consumption(self):
+        stock = make_stock(self.user)
+        StockConsumption.objects.create(stock=stock, consumed_by=self.user, quantity=1)
+        self._assert_locked(stock)
+
+    def test_the_same_kind_on_a_stock_with_history_is_accepted(self):
+        stock = make_stock(self.user)
+        make_lot(stock, quantity=1)
+        response = self.client.patch(f"/api/stock/{stock.id}/", {"kind": "units", "name": "Renamed"}, format="json")
+        self.assertEqual(response.status_code, 200)
+
+    def test_a_guest_cannot_change_the_kind(self):
+        guest = make_user(username="guest")
+        self.user.contacts.add(guest)
+        stock = make_stock(self.user)
+        stock.shared_with.add(guest)
+        self.client.force_authenticate(user=guest)
+        response = self.client.patch(f"/api/stock/{stock.id}/", {"kind": "container"}, format="json")
+        self.assertEqual(response.status_code, 403)
+        stock.refresh_from_db()
+        self.assertEqual(stock.kind, Stock.Kind.UNITS)
+
+    def test_unsetting_the_period_clears_its_days(self):
+        stock = Stock.objects.create(user=self.user, name="Drops", use_within_days=28, use_within_set=True)
+        response = self.client.patch(
+            f"/api/stock/{stock.id}/", {"use_within_days": 14, "use_within_set": False}, format="json"
+        )
+        self.assertEqual(response.status_code, 200)
+        stock.refresh_from_db()
+        self.assertIsNone(stock.use_within_days)
+        self.assertFalse(stock.use_within_set)
+
+
+# ── Container stocks: open, level, empty (T235) ────────────────────────────
+
+
+class ContainerActionsTest(APITestCase):
+    STALE_HEADER = "Wed, 01 Jan 2020 00:00:00 GMT"
+
+    def setUp(self):
+        self.user = make_user()
+        self.client.force_authenticate(user=self.user)
+        self.stock = Stock.objects.create(user=self.user, name="Eye drops", kind=Stock.Kind.CONTAINER)
+
+    def _open(self, **body):
+        return self.client.post(f"/api/stock/{self.stock.id}/containers/", body, format="json")
+
+    def _url(self, container_id, suffix=""):
+        return f"/api/stock/{self.stock.id}/containers/{container_id}/{suffix}"
+
+    def _readings(self):
+        return [
+            str(r) for r in LevelReading.objects.filter(stock=self.stock).values_list("remaining_quarters", flat=True)
+        ]
+
+    def test_opening_takes_a_sealed_unit_and_creates_a_full_bottle(self):
+        make_lot(self.stock, quantity=2, lot_number="A1", expiry_date=date.today() + timedelta(days=90))
+        response = self._open(label="Home")
+        self.assertEqual(response.status_code, 201)
+        data = response.json()
+        container = OpenContainer.objects.get(pk=data["container_id"])
+        self.assertEqual(container.level, OpenContainer.Level.FULL)
+        self.assertEqual(container.label, "Home")
+        self.assertEqual(container.lot_number, "A1")
+        self.assertEqual(container.expiry_date, date.today() + timedelta(days=90))
+        self.assertEqual(container.opened_by, self.user)
+        self.assertEqual(container.consumption_id, data["consumption_id"])
+        self.assertEqual(data["quantity_available"], 1)
+        self.assertEqual(self._readings(), ["8.0"])
+
+    def test_opening_follows_the_consumption_order(self):
+        make_lot(self.stock, quantity=1, lot_number="LATE", expiry_date=date.today() + timedelta(days=200))
+        make_lot(self.stock, quantity=1, lot_number="SOON", expiry_date=date.today() + timedelta(days=20))
+        response = self._open()
+        self.assertEqual(OpenContainer.objects.get(pk=response.json()["container_id"]).lot_number, "SOON")
+
+    def test_opening_never_takes_an_expired_lot(self):
+        lot = make_lot(self.stock, quantity=1, expiry_date=date.today())
+        response = self._open(lot_selections=[{"lot_id": lot.id, "quantity": 1}])
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(response.json()["code"], "lot_expired")
+        self.assertFalse(OpenContainer.objects.exists())
+
+    def test_opening_with_no_sealed_bottle_is_refused(self):
+        response = self._open()
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(response.json()["code"], "insufficient_stock")
+        self.assertFalse(OpenContainer.objects.exists())
+        self.assertFalse(LevelReading.objects.exists())
+
+    def test_a_units_stock_cannot_open_a_bottle(self):
+        units = make_stock(self.user)
+        make_lot(units, quantity=3)
+        response = self.client.post(f"/api/stock/{units.id}/containers/", {}, format="json")
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json()["code"], "not_a_container")
+
+    def test_the_opening_date_is_the_users_local_day(self):
+        self.user.timezone = "Europe/Madrid"
+        self.user.save()
+        make_lot(self.stock, quantity=1)
+        at = (timezone.now() - timedelta(days=1)).replace(hour=23, minute=30, second=0, microsecond=0)
+        response = self._open(client_created_at=at.isoformat())
+        container = OpenContainer.objects.get(pk=response.json()["container_id"])
+        self.assertEqual(container.opened_on, at.date() + timedelta(days=1))
+
+    def test_a_label_longer_than_40_characters_is_refused(self):
+        make_lot(self.stock, quantity=1)
+        self.assertEqual(self._open(label="x" * 41).status_code, 400)
+
+    def _open_one(self, sealed=1):
+        make_lot(self.stock, quantity=sealed + 1)
+        return OpenContainer.objects.get(pk=self._open().json()["container_id"])
+
+    def test_setting_a_level_writes_a_reading(self):
+        container = self._open_one(sealed=1)
+        response = self.client.patch(self._url(container.id), {"level": 3}, format="json")
+        self.assertEqual(response.status_code, 200)
+        container.refresh_from_db()
+        self.assertEqual(container.level, 3)
+        self.assertEqual(self._readings(), ["8.0", "7.0"])
+
+    def test_reserve_counts_as_half_a_quarter(self):
+        container = self._open_one(sealed=0)
+        self.client.patch(self._url(container.id), {"level": 0}, format="json")
+        self.assertEqual(self._readings(), ["4.0", "0.5"])
+
+    def test_a_label_change_alone_writes_no_reading(self):
+        container = self._open_one()
+        self.client.patch(self._url(container.id), {"label": "Bag", "level": 4}, format="json")
+        container.refresh_from_db()
+        self.assertEqual(container.label, "Bag")
+        self.assertEqual(len(self._readings()), 1)
+
+    def test_an_unknown_level_is_refused(self):
+        container = self._open_one()
+        self.assertEqual(self.client.patch(self._url(container.id), {"level": 5}, format="json").status_code, 400)
+
+    def test_a_stale_edit_gets_412_with_the_current_stock(self):
+        container = self._open_one()
+        response = self.client.patch(
+            self._url(container.id), {"level": 2}, format="json", HTTP_IF_UNMODIFIED_SINCE=self.STALE_HEADER
+        )
+        self.assertEqual(response.status_code, 412)
+        self.assertEqual(response.json()["current"]["id"], self.stock.id)
+        container.refresh_from_db()
+        self.assertEqual(container.level, 4)
+
+    def test_a_fresh_precondition_passes(self):
+        container = self._open_one()
+        header = "Wed, 01 Jan 2099 00:00:00 GMT"
+        response = self.client.patch(
+            self._url(container.id), {"level": 2}, format="json", HTTP_IF_UNMODIFIED_SINCE=header
+        )
+        self.assertEqual(response.status_code, 200)
+
+    def test_a_malformed_precondition_is_a_400(self):
+        container = self._open_one()
+        response = self.client.patch(
+            self._url(container.id), {"level": 2}, format="json", HTTP_IF_UNMODIFIED_SINCE="yesterday"
+        )
+        self.assertEqual(response.status_code, 400)
+
+    def test_an_unknown_bottle_is_a_404(self):
+        self.assertEqual(self.client.patch(self._url(9999), {"level": 2}, format="json").status_code, 404)
+        self.assertEqual(self.client.post(self._url(9999, "empty/"), {}, format="json").status_code, 404)
+
+    def test_emptying_finishes_the_bottle_once(self):
+        container = self._open_one(sealed=1)
+        first = self.client.post(self._url(container.id, "empty/"), {}, format="json")
+        second = self.client.post(self._url(container.id, "empty/"), {}, format="json")
+        self.assertEqual((first.status_code, second.status_code), (200, 200))
+        container.refresh_from_db()
+        self.assertIsNotNone(container.finished_at)
+        self.assertEqual(self._readings(), ["8.0", "4.0"])
+
+    def test_a_finished_bottle_cannot_be_edited(self):
+        container = self._open_one()
+        self.client.post(self._url(container.id, "empty/"), {}, format="json")
+        response = self.client.patch(self._url(container.id), {"level": 2}, format="json")
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json()["code"], "container_finished")
+
+    def test_undoing_the_opening_gives_the_unit_back(self):
+        make_lot(self.stock, quantity=1)
+        data = self._open().json()
+        self.client.patch(self._url(data["container_id"]), {"level": 2}, format="json")
+        response = self.client.delete(f"/api/stock-consumptions/{data['consumption_id']}/")
+        self.assertEqual(response.status_code, 204)
+        self.assertFalse(OpenContainer.objects.exists())
+        self.assertEqual(self.stock.quantity_available, 1)
+        self.assertEqual(self._readings(), ["4.0", "2.0", "4.0"])
+
+    def test_a_guest_can_open_set_and_empty(self):
+        guest = make_user(username="guest")
+        self.user.contacts.add(guest)
+        self.stock.shared_with.add(guest)
+        make_lot(self.stock, quantity=1)
+        self.client.force_authenticate(user=guest)
+        container_id = self._open().json()["container_id"]
+        self.assertEqual(self.client.patch(self._url(container_id), {"level": 1}, format="json").status_code, 200)
+        self.assertEqual(self.client.post(self._url(container_id, "empty/"), {}, format="json").status_code, 200)
+        self.assertEqual(LevelReading.objects.filter(recorded_by=guest).count(), 3)
+
+    def test_a_stranger_gets_a_404(self):
+        make_lot(self.stock, quantity=1)
+        self.client.force_authenticate(user=make_user(username="stranger"))
+        self.assertEqual(self._open().status_code, 404)
+
+    def test_a_container_routine_is_logged_without_consuming(self):
+        routine = Routine.objects.create(
+            user=self.user, name="Drops", interval_hours=8, stock=self.stock, stock_usage=1
+        )
+        response = self.client.post(f"/api/routines/{routine.id}/log/", {}, format="json")
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.json()["consumed_lots"], [])
+        self.assertEqual(RoutineEntry.objects.filter(routine=routine).count(), 1)
+
+    def test_a_container_routine_leaves_the_lots_alone(self):
+        lot = make_lot(self.stock, quantity=2)
+        routine = Routine.objects.create(
+            user=self.user, name="Drops", interval_hours=8, stock=self.stock, stock_usage=1
+        )
+        self.client.post(f"/api/routines/{routine.id}/log/", {}, format="json")
+        lot.refresh_from_db()
+        self.assertEqual(lot.quantity, 2)
+
+    def test_a_level_and_an_empty_carry_the_clients_time(self):
+        container = self._open_one(sealed=0)
+        level_at = timezone.now() - timedelta(hours=3)
+        empty_at = timezone.now() - timedelta(hours=1)
+        self.client.patch(
+            self._url(container.id), {"level": 1, "client_created_at": level_at.isoformat()}, format="json"
+        )
+        self.client.post(self._url(container.id, "empty/"), {"client_created_at": empty_at.isoformat()}, format="json")
+        readings = list(LevelReading.objects.filter(stock=self.stock).order_by("id"))
+        self.assertEqual(readings[1].recorded_at, level_at)
+        self.assertEqual(readings[2].recorded_at, empty_at)
+        container.refresh_from_db()
+        self.assertEqual(container.finished_at, empty_at)
+
+    def test_remaining_quarters_reads_prefetched_bottles_without_a_query(self):
+        make_lot(self.stock, quantity=1)
+        OpenContainer.objects.create(stock=self.stock, opened_on=date.today(), level=3)
+        OpenContainer.objects.create(stock=self.stock, opened_on=date.today(), level=0)
+        OpenContainer.objects.create(stock=self.stock, opened_on=date.today(), level=4, finished_at=timezone.now())
+        unfinished = Prefetch(
+            "open_containers",
+            queryset=OpenContainer.objects.filter(finished_at__isnull=True),
+            to_attr="_unfinished_containers",
+        )
+        stock = Stock.objects.prefetch_related("lots", unfinished).get(pk=self.stock.pk)
+        with self.assertNumQueries(0):
+            self.assertEqual(stock.remaining_quarters(), Decimal("7.5"))
+        self.assertEqual(Stock.objects.get(pk=self.stock.pk).remaining_quarters(), Decimal("7.5"))
+
+
+# ── Container stocks: what is left, estimate, severities (T236) ─────────────
+
+
+class ContainerEstimateAndSeverityTest(APITestCase):
+    def setUp(self):
+        self.user = make_user()
+        self.client.force_authenticate(user=self.user)
+        self.stock = Stock.objects.create(user=self.user, name="Syrup", kind=Stock.Kind.CONTAINER)
+
+    def _bottle(self, level=4, **kwargs):
+        return OpenContainer.objects.create(stock=self.stock, opened_on=date.today(), level=level, **kwargs)
+
+    def _reading(self, days_ago, quarters, by=None):
+        return LevelReading.objects.create(
+            stock=self.stock,
+            remaining_quarters=quarters,
+            recorded_by=by or self.user,
+            recorded_at=timezone.now() - timedelta(days=days_ago),
+        )
+
+    def _get(self):
+        response = self.client.get(f"/api/stock/{self.stock.id}/")
+        self.assertEqual(response.status_code, 200)
+        return response.json()
+
+    def test_the_stock_lists_its_open_bottles_with_discard_by(self):
+        self.stock.use_within_days = 28
+        self.stock.save()
+        self._bottle(level=3, label="Home")
+        self._bottle(level=1, finished_at=timezone.now())
+        data = self._get()
+        self.assertEqual(len(data["open_containers"]), 1)
+        bottle = data["open_containers"][0]
+        self.assertEqual((bottle["label"], bottle["level"]), ("Home", 3))
+        self.assertEqual(bottle["discard_by"], (date.today() + timedelta(days=28)).isoformat())
+        self.assertEqual(data["remaining_quarters"], 3.0)
+
+    def test_a_units_stock_has_no_remaining_quarters(self):
+        units = make_stock(self.user)
+        data = self.client.get(f"/api/stock/{units.id}/").json()
+        self.assertIsNone(data["remaining_quarters"])
+        self.assertEqual(data["open_containers"], [])
+
+    def test_one_reading_gives_no_estimate(self):
+        self._bottle()
+        self._reading(5, 4)
+        data = self._get()
+        self.assertIsNone(data["estimated_depletion_date"])
+        self.assertFalse(data["depletion_is_estimated"])
+
+    def test_readings_one_day_apart_give_no_estimate(self):
+        self._bottle(level=3)
+        self._reading(1, 4)
+        self._reading(0, 3)
+        self.assertIsNone(self._get()["estimated_depletion_date"])
+
+    def test_the_estimate_follows_the_drop(self):
+        make_lot(self.stock, quantity=1)
+        self._bottle(level=2)
+        # 4 quarters dropped over 8 days → half a quarter a day; 6 left → 12 days.
+        self._reading(8, 10)
+        self._reading(4, 8)
+        self._reading(0, 6)
+        data = self._get()
+        self.assertEqual(data["estimated_depletion_date"], (date.today() + timedelta(days=12)).isoformat())
+        self.assertTrue(data["depletion_is_estimated"])
+        self.assertEqual(data["daily_consumption_own"], 0.12)
+        self.assertIsNone(data["daily_consumption_shared"])
+
+    def test_an_opening_is_not_a_drop(self):
+        self._bottle(level=2)
+        # 4 → 2 is a drop of 2; 2 → 6 is an increase (an opening's undo, a bottle
+        # back among the sealed ones) and is ignored; 6 → 2 is a drop of 4.
+        self._reading(10, 4)
+        self._reading(6, 2)
+        self._reading(3, 6)
+        self._reading(0, 2)
+        # Drops: 2 + 4 = 6 over 10 days → 0.6 a day; 2 left → 3 days.
+        self.assertEqual(self._get()["estimated_depletion_date"], (date.today() + timedelta(days=3)).isoformat())
+
+    def test_readings_without_a_drop_give_no_estimate(self):
+        self._bottle()
+        self._reading(6, 4)
+        self._reading(0, 4)
+        self.assertIsNone(self._get()["estimated_depletion_date"])
+
+    def test_a_guests_drops_count_as_shared(self):
+        guest = make_user(username="guest")
+        self._bottle(level=2)
+        self._reading(4, 4)
+        self._reading(2, 3)
+        self._reading(0, 2, by=guest)
+        data = self._get()
+        self.assertEqual(data["daily_consumption_own"], 0.06)
+        self.assertEqual(data["daily_consumption_shared"], 0.06)
+
+    def test_readings_outside_the_window_are_ignored(self):
+        self._bottle(level=2)
+        self._reading(200, 8)
+        self._reading(1, 2)
+        self.assertIsNone(self._get()["estimated_depletion_date"])
+
+    def test_nothing_left_is_critical(self):
+        self.assertEqual(self._get()["stock_severity"], "critical")
+
+    def test_a_finished_bottle_does_not_count(self):
+        self._bottle(level=4, finished_at=timezone.now())
+        self.assertEqual(self._get()["stock_severity"], "critical")
+
+    def test_reserve_with_no_sealed_bottle_is_low(self):
+        self._bottle(level=0)
+        self._bottle(level=0)
+        self.assertEqual(self._get()["stock_severity"], "low")
+
+    def test_reserve_with_a_sealed_bottle_is_ok(self):
+        make_lot(self.stock, quantity=1)
+        self._bottle(level=0)
+        self.assertEqual(self._get()["stock_severity"], "ok")
+
+    def test_one_bottle_not_on_reserve_is_ok(self):
+        self._bottle(level=0)
+        self._bottle(level=2)
+        self.assertEqual(self._get()["stock_severity"], "ok")
+
+    def test_sealed_bottles_without_an_estimate_are_ok(self):
+        make_lot(self.stock, quantity=1)
+        self.assertEqual(self._get()["stock_severity"], "ok")
+
+    @override_settings(STOCK_SEVERITY_CRITICAL_DAYS=3, STOCK_SEVERITY_WARNING_DAYS=10)
+    def test_the_estimate_drives_the_severity(self):
+        self._bottle(level=2)
+        self._reading(10, 12)
+        self._reading(0, 2)
+        # 10 quarters in 10 days → 1 a day; 2 left → 2 days: critical.
+        self.assertEqual(self._get()["stock_severity"], "critical")
+
+    @override_settings(STOCK_SEVERITY_CRITICAL_DAYS=3, STOCK_SEVERITY_WARNING_DAYS=10)
+    def test_an_estimate_inside_the_warning_days_is_low(self):
+        self._bottle(level=4)
+        self._reading(8, 12)
+        self._reading(0, 4)
+        # 8 quarters in 8 days → 1 a day; 4 left → 4 days: low.
+        self.assertEqual(self._get()["stock_severity"], "low")
+
+    def test_the_kind_stays_locked_with_only_a_finished_bottle(self):
+        stock = Stock.objects.create(user=self.user, name="Old drops", kind=Stock.Kind.CONTAINER)
+        OpenContainer.objects.create(stock=stock, opened_on=date.today(), finished_at=timezone.now())
+        response = self.client.patch(f"/api/stock/{stock.id}/", {"kind": "units"}, format="json")
+        self.assertEqual(response.status_code, 400)
+
+    def test_discard_by_past_is_reached(self):
+        self.stock.use_within_days = 28
+        self.stock.save()
+        OpenContainer.objects.create(stock=self.stock, opened_on=date.today() - timedelta(days=30))
+        self.assertEqual(self._get()["expiry_severity"], "reached")
+
+    def test_discard_by_soon_is_soon(self):
+        self.stock.use_within_days = 28
+        self.stock.save()
+        OpenContainer.objects.create(stock=self.stock, opened_on=date.today() - timedelta(days=20))
+        self.assertEqual(self._get()["expiry_severity"], "soon")
+
+    def test_discard_by_far_is_ok(self):
+        self.stock.use_within_days = 180
+        self.stock.save()
+        self._bottle()
+        self.assertEqual(self._get()["expiry_severity"], "ok")
+
+    def test_the_printed_expiry_wins_when_earlier(self):
+        self.stock.use_within_days = 180
+        self.stock.save()
+        self._bottle(expiry_date=date.today())
+        self.assertEqual(self._get()["expiry_severity"], "reached")
+
+    def test_a_finished_bottle_past_discard_by_is_ignored(self):
+        self.stock.use_within_days = 28
+        self.stock.save()
+        OpenContainer.objects.create(
+            stock=self.stock, opened_on=date.today() - timedelta(days=60), finished_at=timezone.now()
+        )
+        self.assertEqual(self._get()["expiry_severity"], "ok")
+
+    def test_the_list_adds_no_query_per_container_stock(self):
+        def list_queries():
+            with CaptureQueriesContext(connection) as ctx:
+                self.assertEqual(self.client.get("/api/stock/").status_code, 200)
+            return len(ctx.captured_queries)
+
+        self._bottle(level=3)
+        self._reading(4, 6)
+        self._reading(0, 3)
+        one = list_queries()
+        for n in range(3):
+            stock = Stock.objects.create(
+                user=self.user, name=f"Drops {n}", kind=Stock.Kind.CONTAINER, use_within_days=30
+            )
+            make_lot(stock, quantity=1)
+            OpenContainer.objects.create(stock=stock, opened_on=date.today(), level=2)
+            OpenContainer.objects.create(stock=stock, opened_on=date.today(), level=1)
+            LevelReading.objects.create(
+                stock=stock, remaining_quarters=8, recorded_at=timezone.now() - timedelta(days=5)
+            )
+            LevelReading.objects.create(stock=stock, remaining_quarters=7, recorded_at=timezone.now())
+        self.assertEqual(list_queries(), one)
+
+    def test_a_container_routine_needs_no_lot_choice(self):
+        make_lot(self.stock, quantity=1, lot_number="A", expiry_date=date.today() + timedelta(days=30))
+        make_lot(self.stock, quantity=1, lot_number="B", expiry_date=date.today() + timedelta(days=60))
+        routine = Routine.objects.create(user=self.user, name="Syrup", interval_hours=24, stock=self.stock)
+        data = self.client.get(f"/api/routines/{routine.id}/").json()
+        self.assertEqual(data["stock_kind"], "container")
+        self.assertFalse(data["requires_lot_selection"])
+
+    def test_a_units_routine_still_asks_for_its_lot(self):
+        units = make_stock(self.user)
+        make_lot(units, quantity=1, lot_number="A", expiry_date=date.today() + timedelta(days=30))
+        make_lot(units, quantity=1, lot_number="B", expiry_date=date.today() + timedelta(days=60))
+        routine = Routine.objects.create(user=self.user, name="Pills", interval_hours=24, stock=units)
+        data = self.client.get(f"/api/routines/{routine.id}/").json()
+        self.assertEqual(data["stock_kind"], "units")
+        self.assertTrue(data["requires_lot_selection"])
+
+    def test_a_routine_without_stock_has_no_kind(self):
+        routine = Routine.objects.create(user=self.user, name="Walk", interval_hours=24)
+        self.assertIsNone(self.client.get(f"/api/routines/{routine.id}/").json()["stock_kind"])
+
+
+# ── The CIMA container offer (T237) ─────────────────────────────────────────
+
+
+class ContainerOfferApiTest(APITestCase):
+    def setUp(self):
+        from apps.regulatory.models import Medicine, Presentation
+
+        self.user = make_user()
+        self.client.force_authenticate(user=self.user)
+        medicine = Medicine.objects.create(
+            source="aemps",
+            code="98095001",
+            name="EMADINE 0,5 MG/ML COLIRIO EN SOLUCION",
+            form="COLIRIO EN SOLUCIÓN",
+            form_simplified="COLIRIO",
+            shelf_life_text="No utilizar EMADINE durante más de 4 semanas después de la primera apertura del envase.",
+            use_within_days_suggested=28,
+            fetched_at=timezone.now(),
+        )
+        presentation = Presentation.objects.create(source="aemps", code="753608", medicine=medicine)
+        self.stock = Stock.objects.create(
+            user=self.user,
+            name="Emadine",
+            national_code="753608",
+            national_code_source="aemps",
+            presentation=presentation,
+            container_offer_pending=True,
+        )
+
+    def _answer(self, **body):
+        return self.client.post(f"/api/stock/{self.stock.id}/container-offer/", body, format="json")
+
+    def test_the_owner_sees_the_suggestion_with_the_agencys_sentence(self):
+        offer = self.client.get(f"/api/stock/{self.stock.id}/").json()["regulatory"]["container_offer"]
+        self.assertEqual(
+            offer,
+            {
+                "suggested_kind": "container",
+                "form": "COLIRIO EN SOLUCIÓN",
+                "use_within_days": 28,
+                "no_limit": False,
+                "text": "No utilizar EMADINE durante más de 4 semanas después de la primera apertura del envase.",
+            },
+        )
+
+    def test_a_guest_does_not_see_it(self):
+        guest = make_user(username="guest")
+        self.user.contacts.add(guest)
+        self.stock.shared_with.add(guest)
+        self.client.force_authenticate(user=guest)
+        self.assertIsNone(self.client.get(f"/api/stock/{self.stock.id}/").json()["regulatory"]["container_offer"])
+
+    def test_nothing_pending_shows_nothing(self):
+        Stock.objects.filter(pk=self.stock.pk).update(container_offer_pending=False)
+        self.assertIsNone(self.client.get(f"/api/stock/{self.stock.id}/").json()["regulatory"]["container_offer"])
+
+    def test_accepting_with_an_edited_period(self):
+        response = self._answer(accept=True, kind="container", use_within_days=21)
+        self.assertEqual(response.status_code, 200)
+        self.stock.refresh_from_db()
+        self.assertEqual(
+            (
+                self.stock.kind,
+                self.stock.use_within_days,
+                self.stock.use_within_set,
+                self.stock.container_offer_pending,
+            ),
+            ("container", 21, True, False),
+        )
+
+    def test_accepting_no_limit(self):
+        self._answer(accept=True, kind="container", no_limit=True)
+        self.stock.refresh_from_db()
+        self.assertEqual((self.stock.use_within_days, self.stock.use_within_set), (None, True))
+
+    def test_accepting_without_a_period_leaves_it_unconfirmed(self):
+        self._answer(accept=True, kind="container")
+        self.stock.refresh_from_db()
+        self.assertEqual((self.stock.kind, self.stock.use_within_set), ("container", False))
+
+    def test_a_locked_kind_is_kept_and_the_period_still_applies(self):
+        make_lot(self.stock, quantity=1)
+        self._answer(accept=True, kind="container", use_within_days=28)
+        self.stock.refresh_from_db()
+        self.assertEqual((self.stock.kind, self.stock.use_within_days), ("units", 28))
+
+    def test_declining_clears_it_without_touching_updated_at(self):
+        before = Stock.objects.get(pk=self.stock.pk).updated_at
+        response = self._answer(accept=False)
+        self.assertEqual(response.status_code, 200)
+        self.stock.refresh_from_db()
+        self.assertFalse(self.stock.container_offer_pending)
+        self.assertEqual(self.stock.updated_at, before)
+        self.assertEqual(self.stock.kind, "units")
+
+    def test_a_guest_cannot_answer(self):
+        guest = make_user(username="guest")
+        self.user.contacts.add(guest)
+        self.stock.shared_with.add(guest)
+        self.client.force_authenticate(user=guest)
+        self.assertEqual(self._answer(accept=True).status_code, 403)
+
+    def test_an_answer_without_accept_is_refused(self):
+        self.assertEqual(self._answer(kind="container").status_code, 400)
+        self.assertEqual(self._answer(accept=True, use_within_days=0).status_code, 400)
+
+    def test_accepting_is_an_edit_of_the_stock(self):
+        before = Stock.objects.get(pk=self.stock.pk).updated_at
+        self._answer(accept=True, kind="container", use_within_days=28)
+        self.assertGreater(Stock.objects.get(pk=self.stock.pk).updated_at, before)
+
+
+class MedicineFormMigrationTest(TransactionTestCase):
+    """regulatory 0007 fills the form from the stored raw answer."""
+
+    before = [("regulatory", "0006_medicine_form_and_shelf_life")]
+    after = [("regulatory", "0007_medicine_form_from_raw")]
+
+    def tearDown(self):
+        executor = MigrationExecutor(connection)
+        executor.loader.build_graph()
+        executor.migrate(executor.loader.graph.leaf_nodes())
+
+    def test_forms_are_read_from_raw(self):
+        executor = MigrationExecutor(connection)
+        executor.migrate(self.before)
+        apps = MigrationExecutor(connection).loader.project_state(self.before).apps
+        OldMedicine = apps.get_model("regulatory", "Medicine")
+        raw = {
+            "formaFarmaceutica": {"nombre": " COLIRIO EN SOLUCIÓN "},
+            "formaFarmaceuticaSimplificada": {"nombre": "COLIRIO"},
+        }
+        drops = OldMedicine.objects.create(source="aemps", code="1", name="Drops", raw=raw, fetched_at=timezone.now())
+        bare = OldMedicine.objects.create(source="aemps", code="2", name="Bare", raw={}, fetched_at=timezone.now())
+        MigrationExecutor(connection).migrate(self.after)
+        apps = MigrationExecutor(connection).loader.project_state(self.after).apps
+        Medicine = apps.get_model("regulatory", "Medicine")
+        self.assertEqual(
+            (Medicine.objects.get(pk=drops.pk).form, Medicine.objects.get(pk=drops.pk).form_simplified),
+            ("COLIRIO EN SOLUCIÓN", "COLIRIO"),
+        )
+        self.assertEqual(Medicine.objects.get(pk=bare.pk).form, "")
+        self.assertIsNone(Medicine.objects.get(pk=drops.pk).shelf_life_fetched_at)

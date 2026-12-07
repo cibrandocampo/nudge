@@ -1,4 +1,4 @@
-import { fireEvent, screen } from '@testing-library/react'
+import { fireEvent, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Route, Routes } from 'react-router-dom'
 import { renderWithProviders } from '../../test/helpers'
@@ -442,5 +442,64 @@ describe('StockRow — swipe to consume', () => {
   it('offers «Consume 1 unit» exactly once', () => {
     renderRow()
     expect(screen.getAllByRole('button', { name: 'Consume 1 unit' })).toHaveLength(1)
+  })
+})
+
+describe('StockRow — a bottle product', () => {
+  const bottle = (id, level) => ({ id, label: '', level, opened_on: '2026-12-01', discard_by: null })
+  const container = (over = {}) => ({ kind: 'container', quantity: 1, quantity_available: 1, ...over })
+
+  it('shows the emptiest open bottle as a small dial, how many more, and the sealed ones below', () => {
+    renderRow(container({ open_containers: [bottle(1, 3), bottle(2, 0), bottle(3, 2)] }))
+    const cell = screen.getByTestId('row-bottles')
+    expect(
+      within(cell)
+        .getAllByRole('img')
+        .map((img) => img.getAttribute('aria-label')),
+    ).toEqual(['Level: Reserve'])
+    expect(cell).toHaveTextContent('+2')
+    expect(screen.getByTestId('row-sealed')).toHaveTextContent('1 sealed')
+    expect(screen.queryByTestId('row-quantity')).not.toBeInTheDocument()
+  })
+
+  it('a cached bottle product without its bottles list shows its sealed count', () => {
+    renderRow(container({ quantity: 3, quantity_available: 3 }))
+    expect(screen.getByTestId('row-bottles')).toHaveTextContent('3 sealed')
+  })
+
+  it('one open bottle needs no "+N"', () => {
+    renderRow(container({ open_containers: [bottle(1, 4)] }))
+    expect(screen.getByTestId('row-bottles')).not.toHaveTextContent('+')
+  })
+
+  it('with bottles open and none sealed it does not say "0 sealed"', () => {
+    renderRow(container({ quantity: 0, quantity_available: 0, open_containers: [bottle(1, 2)] }))
+    expect(screen.queryByTestId('row-sealed')).not.toBeInTheDocument()
+    expect(screen.getByTestId('row-bottles')).not.toHaveAttribute('data-out-of-stock')
+  })
+
+  it('with nothing open, the sealed count sits beside the name', () => {
+    renderRow(container({ quantity: 2, quantity_available: 2, open_containers: [] }))
+    expect(screen.getByTestId('row-bottles')).toHaveTextContent('2 sealed')
+    expect(screen.queryByTestId('row-sealed')).not.toBeInTheDocument()
+  })
+
+  it('with nothing open and nothing sealed it is out, but its sheet can still open', async () => {
+    const onConsume = vi.fn()
+    const { user } = renderRow(container({ quantity: 0, quantity_available: 0, open_containers: [] }), { onConsume })
+    expect(screen.getByTestId('row-bottles')).toHaveAttribute('data-out-of-stock', 'true')
+    expect(screen.getByTestId('row-bottles')).toHaveTextContent('0 sealed')
+    await user.click(screen.getByRole('button', { name: 'How much is left?' }))
+    expect(onConsume).toHaveBeenCalledWith(expect.objectContaining({ kind: 'container' }))
+    expect(screen.getByTestId('row-action-layer')).toHaveAttribute('data-state', 'idle')
+  })
+
+  it('counts its consumption in bottles a month, after the sealed count', () => {
+    renderRow(
+      container({ open_containers: [bottle(1, 2)], daily_consumption_own: 0.1, daily_consumption_shared: 0.05 }),
+    )
+    expect(screen.getByText('3 bottles a month')).toBeInTheDocument()
+    expect(screen.getByText('1.5 bottles a month (shared)')).toBeInTheDocument()
+    expect(screen.getByTestId('row-sealed')).toHaveTextContent('·')
   })
 })

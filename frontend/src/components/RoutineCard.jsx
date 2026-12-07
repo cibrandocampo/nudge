@@ -117,7 +117,9 @@ export default function RoutineCard({ routine, onMarkDone, completing, highlight
   // to `stock_quantity` for cached snapshots from the pre-T163 API contract;
   // the fallback becomes dead code once caches refresh.
   const stockAvailable = routine.stock_quantity_available ?? routine.stock_quantity ?? 0
-  const stockDepleted = Boolean(routine.stock_name) && Number(stockAvailable) < Number(routine.stock_usage)
+  // A bottle is never "out" for a routine: a dose takes nothing off it.
+  const onBottle = routine.stock_kind === 'container'
+  const stockDepleted = !onBottle && Boolean(routine.stock_name) && Number(stockAvailable) < Number(routine.stock_usage)
   const tokens = statusTokens(routine)
   const idle = phase === 'rest' && !completing
 
@@ -241,7 +243,7 @@ export default function RoutineCard({ routine, onMarkDone, completing, highlight
           ) : (
             <span className={cards.cardStockBadge} data-testid="stock-line">
               <Icon name="package" size="sm" className={iconCls} data-testid="stock-icon" />
-              {routine.stock_usage} × {routine.stock_name}
+              {onBottle ? routine.stock_name : `${routine.stock_usage} × ${routine.stock_name}`}
             </span>
           ))}
       </div>

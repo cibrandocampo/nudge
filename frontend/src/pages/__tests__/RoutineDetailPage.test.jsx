@@ -1255,3 +1255,24 @@ describe('RoutineDetailPage — when confirming asks for a lot (T126)', () => {
     expect(screen.queryByText('Select items to consume')).not.toBeInTheDocument()
   })
 })
+
+describe('RoutineDetailPage — a routine on a bottle', () => {
+  it('names the bottle without a count and is not blocked by an empty stock', async () => {
+    const onBottle = {
+      ...routine,
+      stock_name: 'Emadine',
+      stock_kind: 'container',
+      stock_quantity: 0,
+      stock_quantity_available: 0,
+    }
+    server.use(
+      http.get(`${BASE}/routines/1/`, () => HttpResponse.json(onBottle)),
+      http.get(`${BASE}/routines/1/entries/`, () => HttpResponse.json([])),
+    )
+    renderDetail()
+    const value = await screen.findByTestId('stock-row-value')
+    expect(value).toHaveTextContent('Emadine')
+    expect(value).not.toHaveTextContent('×')
+    expect(value).not.toHaveTextContent('Out of stock')
+  })
+})

@@ -12,6 +12,9 @@
  * extends with the remaining 10 hooks.
  */
 import '../hooks/mutations/useConsumeStock'
+import '../hooks/mutations/useOpenContainer'
+import '../hooks/mutations/useSetContainerLevel'
+import '../hooks/mutations/useEmptyContainer'
 
 // T114 rollout
 import '../hooks/mutations/useLogRoutine'

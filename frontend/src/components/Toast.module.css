@@ -60,11 +60,21 @@
   background: color-mix(in srgb, var(--c-text) 6%, transparent);
 }
 
-/* Optional call-to-action button inside the toast (T065 sync errors).
-   Rendered between the message and the dismiss X. */
-.action {
+/* Optional call-to-action buttons inside the toast (T065 sync errors; up to
+   two, e.g. Undo and "How much is left?"). Rendered between the message and
+   the dismiss X; with no room they wrap under the message together. */
+.actions {
   flex-shrink: 0;
   margin-left: auto;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.25rem;
+}
+
+.action {
+  flex-shrink: 0;
+  min-height: 2.75rem;
   background: none;
   border: none;
   color: var(--c-text-accent);

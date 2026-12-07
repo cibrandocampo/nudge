@@ -151,6 +151,51 @@ describe('RoutineFormPage', () => {
     expect(screen.getByText('Units used per log')).toBeInTheDocument()
   })
 
+  it('a bottle has no units per dose: a note says so instead', async () => {
+    server.use(
+      http.get(`${BASE}/stock/`, () =>
+        HttpResponse.json([
+          { id: 1, name: 'Filters', quantity: 5 },
+          { id: 2, name: 'Eye drops', quantity: 1, kind: 'container' },
+        ]),
+      ),
+    )
+    const { user } = renderCreate()
+    await user.click(await screen.findByRole('switch', { name: 'Stock tracking' }))
+    await user.selectOptions(await screen.findByRole('combobox', { name: 'Stock item' }), '2')
+    expect(screen.getByTestId('container-usage-note')).toBeInTheDocument()
+    expect(screen.queryByText('Units used per log')).not.toBeInTheDocument()
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Stock item' }), '1')
+    expect(screen.getByText('Units used per log')).toBeInTheDocument()
+  })
+
+  it('a routine on a bottle is saved with one unit per dose, whatever the hidden field held', async () => {
+    let body
+    server.use(
+      http.get(`${BASE}/stock/`, () =>
+        HttpResponse.json([
+          { id: 1, name: 'Filters', quantity: 5 },
+          { id: 2, name: 'Eye drops', quantity: 1, kind: 'container' },
+        ]),
+      ),
+      http.post(`${BASE}/routines/`, async ({ request }) => {
+        body = await request.json()
+        return HttpResponse.json({ id: 99 }, { status: 201 })
+      }),
+    )
+    const { user } = renderCreate()
+    await user.type(screen.getByPlaceholderText('e.g. Change water filter'), 'Eye drops')
+    await user.click(await screen.findByRole('switch', { name: 'Stock tracking' }))
+    await user.selectOptions(await screen.findByRole('combobox', { name: 'Stock item' }), '1')
+    const usage = screen.getByRole('spinbutton', { name: /Units used per log/ })
+    await user.clear(usage)
+    await user.type(usage, '3')
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Stock item' }), '2')
+    await user.click(screen.getByRole('button', { name: /Create|Save/ }))
+    await waitFor(() => expect(body).toBeDefined())
+    expect(body).toMatchObject({ stock: 2, stock_usage: 1 })
+  })
+
   it('shows validation error when name is empty', async () => {
     const { user } = renderCreate()
     await waitFor(() => expect(screen.getByText('Save')).toBeInTheDocument())

@@ -263,3 +263,24 @@
     animation: none;
   }
 }
+
+/* A bottle product: its open bottles' small dials, then the sealed count. */
+.bottles {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  white-space: nowrap;
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+.moreBottles {
+  font-size: var(--fs-xs);
+  color: var(--c-text-2);
+}
+.sealedItem {
+  display: inline-flex;
+  column-gap: 0.25rem;
+  margin-right: 0.25rem;
+  color: var(--c-text-2);
+}

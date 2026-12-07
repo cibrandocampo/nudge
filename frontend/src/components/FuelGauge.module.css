@@ -1,0 +1,121 @@
+/* A car's fuel gauge: a half-circle dial, R on the left, F on the right, a
+   needle on the level. Filled segments in the primary colour; the reserve
+   zone in the warning colours, lit when the needle is on it. */
+.gauge {
+  display: inline-block;
+}
+
+.svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.track {
+  fill: none;
+  stroke: var(--c-border);
+  stroke-width: 14;
+  stroke-linecap: butt;
+}
+.track.filled {
+  stroke: var(--c-primary);
+}
+
+.reserveZone {
+  fill: none;
+  stroke: var(--c-warning);
+  stroke-width: 4;
+}
+.reserveZone.reserveLit {
+  stroke-width: 14;
+}
+
+.needle {
+  stroke: var(--c-text);
+  stroke-width: 4;
+  stroke-linecap: round;
+  transform-box: view-box;
+  transform-origin: 110px 104px;
+  transition: transform 150ms ease-out;
+}
+
+.hub {
+  fill: var(--c-text);
+}
+
+.label {
+  fill: var(--c-text-2);
+  font-size: 14px;
+  font-weight: 600;
+  text-anchor: middle;
+  dominant-baseline: middle;
+}
+.labelCurrent {
+  fill: var(--c-text);
+  font-size: 16px;
+}
+
+.pump {
+  color: var(--c-warning-text);
+}
+
+/* ── Interactive ──────────────────────────────────────────────────────────── */
+
+.md {
+  width: 100%;
+  max-width: 16rem;
+  touch-action: none;
+  cursor: grab;
+  border-radius: var(--radius-lg);
+  user-select: none;
+  -webkit-user-select: none;
+}
+.md:active {
+  cursor: grabbing;
+}
+.md:focus-visible {
+  outline: 2px solid var(--c-primary);
+  outline-offset: 2px;
+}
+.disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+/* ── Read-only, for lists ─────────────────────────────────────────────────── */
+
+.sm {
+  width: 2.75rem;
+  flex-shrink: 0;
+}
+.sm .track {
+  stroke-width: 18;
+}
+.sm .reserveZone {
+  stroke-width: 6;
+}
+.sm .reserveZone.reserveLit {
+  stroke-width: 18;
+}
+.sm .needle {
+  stroke-width: 9;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .needle {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .track.filled,
+  .reserveZone.reserveLit {
+    stroke: CanvasText;
+  }
+  .needle,
+  .hub {
+    stroke: CanvasText;
+    fill: CanvasText;
+  }
+}

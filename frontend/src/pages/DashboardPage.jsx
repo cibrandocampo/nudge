@@ -21,6 +21,7 @@ import { expiryToday, findCachedStock, routineLotDecision } from '../utils/lotsF
 import buttons from '../styles/buttons.module.css'
 import layout from '../styles/layout.module.css'
 import s from './DashboardPage.module.css'
+import ContainerSheet from '../components/ContainerSheet'
 
 // How long a just-completed routine stays highlighted in its new place. The
 // card's flash animation lasts the same (`--highlight-ms`).
@@ -54,6 +55,8 @@ export default function DashboardPage() {
   }, [highlightId])
 
   const logMutation = useLogRoutine()
+  // The stock whose "How much is left?" sheet is open (a routine on a bottle).
+  const [sheetStockId, setSheetStockId] = useState(null)
   const undoLogMutation = useUndoLogRoutine()
 
   const dueList = data?.due ?? []
@@ -77,10 +80,21 @@ export default function DashboardPage() {
     try {
       const routineName = allRoutines.find((r) => r.id === routineId)?.name
       const result = await logMutation.mutateAsync({ routineId, routineName, lotSelections, from, previous })
+      // A routine on a bottle: offer "How much is left?" next to Undo. The
+      // level is never asked on its own; ignoring the button changes nothing.
+      const routine = allRoutines.find((r) => r.id === routineId)
+      const levelAction =
+        routine?.stock_kind === 'container'
+          ? { label: t('container.howMuchLeft'), onClick: () => setSheetStockId(routine.stock) }
+          : null
       if (result?.__queued) {
         // No server entry yet, so no Undo: the queued entry can still be
         // discarded from the PendingBadge panel.
-        showToast({ type: 'info', message: t('card.markedDoneQueued') })
+        showToast({
+          type: 'info',
+          message: t('card.markedDoneQueued'),
+          ...(levelAction && { duration: 5000, action: levelAction }),
+        })
       }
       if (result && result.id) {
         const entryId = result.id
@@ -88,16 +102,19 @@ export default function DashboardPage() {
           type: 'success',
           message: t('card.markedDone'),
           duration: 5000,
-          action: {
-            label: t('card.undo'),
-            onClick: async () => {
-              try {
-                await undoLogMutation.mutateAsync({ entryId, routineName })
-              } catch (undoError) {
-                showToast({ type: 'error', message: errorToastMessage(undoError, t) })
-              }
+          actions: [
+            {
+              label: t('card.undo'),
+              onClick: async () => {
+                try {
+                  await undoLogMutation.mutateAsync({ entryId, routineName })
+                } catch (undoError) {
+                  showToast({ type: 'error', message: errorToastMessage(undoError, t) })
+                }
+              },
             },
-          },
+            levelAction,
+          ],
         })
       }
     } catch (err) {
@@ -205,6 +222,8 @@ export default function DashboardPage() {
           />
         </>
       )}
+      {sheetStockId != null && <ContainerSheet stockId={sheetStockId} onClose={() => setSheetStockId(null)} />}
+
       {lotModal && (
         <LotConsumeModal
           groups={lotModal.lots}

@@ -4,6 +4,7 @@ import { flushSync } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import AddLotForm from '../components/AddLotForm'
 import ConfirmModal from '../components/ConfirmModal'
+import ContainerOfferModal from '../components/ContainerOfferModal'
 import EditToggle from '../components/EditToggle'
 import HistoryEntryCard from '../components/HistoryEntryCard'
 import Icon from '../components/Icon'
@@ -12,6 +13,7 @@ import RegulatoryAlerts from '../components/RegulatoryAlerts'
 import RegulatoryInfoSection from '../components/RegulatoryInfoSection'
 import SharedWithChips from '../components/SharedWithChips'
 import LotPickerModal from '../components/LotPickerModal'
+import OpenContainers from '../components/OpenContainers'
 import OverflowMenu from '../components/OverflowMenu'
 import StockLotsList from '../components/StockLotsList'
 import StockValuesConfirmModal from '../components/StockValuesConfirmModal'
@@ -27,6 +29,7 @@ import { useCreateStockLot } from '../hooks/mutations/useCreateStockLot'
 import { useDeleteStock } from '../hooks/mutations/useDeleteStock'
 import { useDeleteStockLot } from '../hooks/mutations/useDeleteStockLot'
 import { useToggleStockPin } from '../hooks/mutations/useToggleStockPin'
+import { useAnswerContainerOffer } from '../hooks/mutations/useAnswerContainerOffer'
 import { useAnswerNameOffer } from '../hooks/mutations/useAnswerNameOffer'
 import { useUpdateStock } from '../hooks/mutations/useUpdateStock'
 import { useAuth } from '../contexts/AuthContext'
@@ -38,6 +41,7 @@ import { groupEntriesByDate } from '../utils/historyGroups'
 import { reconcileStockFromLot } from '../utils/stockScanReconcile'
 import { stockRowReasons } from '../utils/stockAlerts'
 import { borderTokensFromStock } from '../utils/stockSeverity'
+import { containerOfferAsks } from '../utils/containers'
 import { formatShortDate } from '../utils/time'
 import buttons from '../styles/buttons.module.css'
 import cards from '../styles/cards.module.css'
@@ -284,6 +288,39 @@ export default function StockDetailPage() {
     })
   }, [sameOfficialName, offerKey, stockId, answerNameOffer])
 
+  // ── Container offer ──────────────────────────────────────────────────────
+  // The agency suggests "track it by bottle" and a period after opening
+  // (`regulatory.container_offer`, owner only). Asked once, after the name
+  // offer, online only like it; closing postpones it to the next visit.
+  const containerOffer = regulatory?.container_offer
+  const answerContainerOffer = useAnswerContainerOffer()
+  const [dismissedContainerOffer, setDismissedContainerOffer] = useState(null)
+  const autoAnsweredContainerOffer = useRef(null)
+  const containerOfferReady = isOwner && Boolean(containerOffer) && reachable && dismissedContainerOffer !== stockId
+  // A stock that got lots before the suggestion was seen (created with batches)
+  // can no longer change kind; a units stock has no period to set. Then nothing
+  // is left to ask: clear the flag instead of showing an empty question.
+  const containerOfferAsksSomething =
+    containerOfferReady && Object.values(containerOfferAsks(stock, containerOffer)).some(Boolean)
+  const showContainerOffer = containerOfferAsksSomething && !otherModalOpen && !showNameOffer
+
+  useEffect(() => {
+    if (!containerOfferReady || containerOfferAsksSomething || autoAnsweredContainerOffer.current === stockId) return
+    autoAnsweredContainerOffer.current = stockId
+    answerContainerOffer.mutateAsync({ stockId, accept: false }).catch(() => {
+      // Harmless: the flag stays and the same check runs on the next visit.
+    })
+  }, [containerOfferReady, containerOfferAsksSomething, stockId, answerContainerOffer])
+
+  const answerContainer = async (answer) => {
+    try {
+      await answerContainerOffer.mutateAsync({ stockId, ...answer })
+    } catch (err) {
+      setDismissedContainerOffer(stockId)
+      if (!(err instanceof OfflineError)) showToast({ type: 'error', message: errorToastMessage(err, t) })
+    }
+  }
+
   const answerOffer = async (accept) => {
     try {
       await answerNameOffer.mutateAsync({ stockId, accept })
@@ -352,7 +389,9 @@ export default function StockDetailPage() {
                 <span className={cards.cardSubtitle}>
                   <span className={cx(cards.dot, tokens.dot)} />
                   <span className={cx(cards.stockQty, s.headerQty)}>
-                    {stock.quantity_available ?? stock.quantity ?? 0} {t('common.total')}
+                    {stock.kind === 'container'
+                      ? t('container.sealedTotal', { count: stock.quantity_available ?? stock.quantity ?? 0 })
+                      : `${stock.quantity_available ?? stock.quantity ?? 0} ${t('common.total')}`}
                   </span>
                   {stock.estimated_depletion_date && (
                     <span
@@ -433,7 +472,9 @@ export default function StockDetailPage() {
                 reach. «Consume 1» is the main one, hidden at zero units: it
                 could only fail. */}
             <div className={s.cardActions}>
-              {(stock.quantity_available ?? stock.quantity ?? 0) > 0 && (
+              {/* A bottle is not taken one unit at a time: its stock moves by
+                  opening bottles and saying how full they are (below). */}
+              {stock.kind !== 'container' && (stock.quantity_available ?? stock.quantity ?? 0) > 0 && (
                 <button
                   type="button"
                   className={cx(buttons.btn, buttons.primary, s.consumeBtn, consumingId && buttons.disabled)}
@@ -470,6 +511,15 @@ export default function StockDetailPage() {
           </div>
 
           {stock.regulatory && <RegulatoryAlerts stock={stock} onOpen={openMedicine} />}
+
+          {stock.kind === 'container' && (
+            <section className={s.section} aria-labelledby="open-containers-title">
+              <h2 id="open-containers-title" className={layout.sectionTitle}>
+                {t('container.openBottles')}
+              </h2>
+              <OpenContainers stock={stock} />
+            </section>
+          )}
 
           {/* The lots table lists what there is; adding a lot is an action of
               its own, so it sits below the table rather than inside it. With
@@ -610,6 +660,18 @@ export default function StockDetailPage() {
               onConfirm={() => answerOffer(true)}
               onCancel={() => answerOffer(false)}
               onDismiss={() => setDismissedOffer(offerKey)}
+            />
+          )}
+
+          {showContainerOffer && (
+            <ContainerOfferModal
+              stock={stock}
+              offer={containerOffer}
+              source={regulatory.display_name}
+              busy={answerContainerOffer.isPending}
+              onConfirm={(answer) => answerContainer({ accept: true, ...answer })}
+              onDecline={() => answerContainer({ accept: false })}
+              onDismiss={() => setDismissedContainerOffer(stockId)}
             />
           )}
 

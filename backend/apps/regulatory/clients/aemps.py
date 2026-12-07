@@ -35,9 +35,11 @@ Behaviour of CIMA this module relies on (verified live on 2026-11-10, see
 
 from __future__ import annotations
 
+import html
 import json
 import re
 import time
+import unicodedata
 from datetime import date, datetime
 from pathlib import Path
 from urllib.parse import urlencode
@@ -84,6 +86,10 @@ USER_AGENT = "Nudge (+https://github.com/cibrandocampo/nudge)"
 NTIN_PREFIX = "0847000"
 
 LEAFLET_DOC_TYPE = 2
+# The summary of product characteristics ("ficha técnica"), and its section
+# "6.3 Periodo de validez", where the period after opening is written.
+SPC_DOC_TYPE = 1
+SHELF_LIFE_SECTION = "6.3"
 MADRID = ZoneInfo("Europe/Madrid")
 
 # Severity of each supply-problem type, from its canonical CIMA text.
@@ -253,6 +259,11 @@ def leaflet_pdf_url(medicamento: dict) -> str:
     return url if url.startswith("https://") else ""
 
 
+def _form_name(medicamento: dict, key: str) -> str:
+    form = medicamento.get(key)
+    return str(form.get("nombre") or "").strip() if isinstance(form, dict) else ""
+
+
 def affects_driving(medicamento: dict) -> bool | None:
     """CIMA's `conduc`: whether the medicine can affect the ability to drive."""
     conduc = medicamento.get("conduc")
@@ -293,6 +304,8 @@ def parse_presentation(cn: str, medicamento, psuministro=None, notas=None) -> Pr
         leaflet_pdf_url=leaflet_pdf_url(medicamento),
         affects_driving=affects_driving(medicamento),
         safety_notices=tuple(_parse_notice(n) for n in notas or ()),
+        form=_form_name(medicamento, "formaFarmaceutica"),
+        form_simplified=_form_name(medicamento, "formaFarmaceuticaSimplificada"),
         raw=medicamento,
     )
     return PresentationData(
@@ -330,6 +343,78 @@ def parse_recorded(cn: str, directory) -> PresentationData | NotFound:
         psuministro=read(f"psuministro_{cn}.json"),
         notas=read(f"notas_{nregistro}.json"),
     )
+
+
+# ── Containers: the form and the period after opening ─────────────────────────
+
+
+def _normalise(text: str) -> str:
+    """Lower case, no accents, single spaces: what the patterns below match."""
+    text = unicodedata.normalize("NFKD", text)
+    text = "".join(c for c in text if not unicodedata.combining(c))
+    return re.sub(r"\s+", " ", text).strip().lower()
+
+
+def plain_text(fragment: str) -> str:
+    """CIMA's HTML fragment as readable text: tags out, entities decoded, one space."""
+    text = re.sub(r"<[^>]+>", " ", fragment or "")
+    text = html.unescape(text).replace("\xa0", " ")
+    return re.sub(r"\s+", " ", text).strip()
+
+
+# Forms measured by eye rather than counted (docs/plans/container-stocks.md):
+# drops, oral liquids, sprays, inhalers and semi-solids. Matched on CIMA's form
+# names, accents and case removed.
+_CONTAINER_FORM = re.compile(
+    r"\b(colirio|gotas|jarabe|solucion oral|suspension oral|solucion/suspension oral|pulverizacion|nasal|"
+    r"aerosol|inhalacion|inhalador|crema|pomada|gel|unguento|locion|champu|emulsion cutanea|espuma|"
+    r"solucion cutanea|pasta dental|colutorio|enjuague)\b"
+)
+_SINGLE_DOSE = re.compile(r"\b(monodosis|unidosis|inyectable)\b")
+
+
+def is_container_form(*names: str) -> bool:
+    """Whether a pharmaceutical form is a bottle or a tube rather than countable units.
+
+    Single-dose units and injections stay units even when liquid.
+    """
+    text = _normalise(" ".join(names))
+    return bool(_CONTAINER_FORM.search(text)) and not _SINGLE_DOSE.search(text)
+
+
+_OPENING = re.compile(r"apertura|abiert|primer uso|en uso")
+_PERIOD = re.compile(r"(\d+)\s*(dias?|semanas?|mes(?:es)?|anos?)\b")
+_UNIT_DAYS = {"dia": 1, "semana": 7, "mes": 30, "ano": 365}
+
+
+def parse_use_within(text: str) -> tuple[int | None, bool]:
+    """The period after opening written in section 6.3: ``(days, no_limit)``.
+
+    Only a sentence that speaks of opening or use counts ("Tras la apertura:
+    2 meses", "No utilizar ... más de 4 semanas después de la primera
+    apertura", "Validez en uso ...: 6 meses"). "Hasta la fecha de caducidad"
+    in such a sentence means no limit beyond the printed expiry. Anything else
+    is not understood, ``(None, False)``: the user is asked, never guessed for.
+    """
+    sentences = re.split(r"(?<=[.;])\s+", _normalise(plain_text(text)))
+    no_limit = False
+    for sentence in sentences:
+        if not _OPENING.search(sentence):
+            continue
+        match = _PERIOD.search(sentence)
+        if match:
+            unit = match.group(2).rstrip("s")
+            unit = "mes" if unit.startswith("mes") else unit
+            return int(match.group(1)) * _UNIT_DAYS[unit], False
+        if "hasta la fecha de caducidad" in sentence:
+            no_limit = True
+    return None, no_limit
+
+
+def parse_recorded_shelf_life(medicine_code: str, directory) -> str | None:
+    """Section 6.3 recorded on disk (``ficha63_<nregistro>.html``), as plain text; None when absent."""
+    path = Path(directory) / f"ficha63_{medicine_code}.html"
+    return plain_text(path.read_text(encoding="utf-8")) if path.exists() else None
 
 
 def _section_key(entry) -> str:
@@ -482,3 +567,15 @@ def fetch_leaflet(medicine_code: str) -> list[dict] | None:
         key = _section_key(entry)
         contenidos[key] = _get_text(f"docSegmentado/contenido/{LEAFLET_DOC_TYPE}", {**params, "seccion": key})
     return parse_leaflet(secciones, contenidos)
+
+
+def fetch_shelf_life(medicine_code: str) -> str | None:
+    """Section 6.3 of the medicine's summary of product characteristics, as plain text.
+
+    One call. ``None`` when CIMA has no such section (204 or an empty answer).
+    """
+    if not settings.REGULATORY_FETCH_ENABLED:
+        raise FetchDisabled("Regulatory fetching is disabled (REGULATORY_FETCH_ENABLED)")
+    params = {"nregistro": medicine_code, "seccion": SHELF_LIFE_SECTION}
+    text = plain_text(_get_text(f"docSegmentado/contenido/{SPC_DOC_TYPE}", params))
+    return text or None

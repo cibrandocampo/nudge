@@ -26,8 +26,11 @@ import forms from '../styles/forms.module.css'
 import layout from '../styles/layout.module.css'
 import s from './StockFormPage.module.css'
 import BackLink from '../components/BackLink'
+import OptionCards from '../components/OptionCards'
+import UseWithinField from '../components/UseWithinField'
+import { periodBody, periodOf } from '../utils/containers'
 
-const EMPTY_FORM = { name: '', gtin: '', national_code: '', default_lot_quantity: '' }
+const EMPTY_FORM = { name: '', gtin: '', national_code: '', default_lot_quantity: '', kind: 'units' }
 // `crypto.randomUUID` requires a secure context (HTTPS or localhost).
 // Production may run over plain HTTP on a LAN (Synology) and e2e hits
 // `host.docker.internal`, where the API is unavailable. The fallback
@@ -82,6 +85,10 @@ export default function StockFormPage() {
   const formRef = useRef(null)
   const [submitting, setSubmitting] = useState(false)
   const disclosure = useFieldDisclosure(FOLDABLE)
+  const [useWithin, setUseWithin] = useState({ days: null, noLimit: false })
+  // Remounts the period field when an edited stock arrives, so it shows the
+  // stored period rather than the empty one it started with.
+  const [loadedVersion, setLoadedVersion] = useState(0)
 
   useEffect(() => {
     if (!isEditing || !stock) return
@@ -90,7 +97,10 @@ export default function StockFormPage() {
       gtin: stock.gtin ?? '',
       national_code: stock.national_code ?? '',
       default_lot_quantity: stock.default_lot_quantity ?? '',
+      kind: stock.kind ?? 'units',
     })
+    setUseWithin(periodOf(stock))
+    setLoadedVersion((v) => v + 1)
     setMyGroupIds(stock.my_groups ?? [])
     setSharedWith(Array.isArray(stock.shared_with) ? stock.shared_with : [])
   }, [isEditing, stock])
@@ -159,10 +169,15 @@ export default function StockFormPage() {
    * plain strings, so the `code` does not survive and one translated message
    * covers both cases. Anything else stays a form-level error.
    */
-  const submitErrors = (err) =>
-    err?.body?.national_code
-      ? { national_code: t('stockForm.errorNationalCode') }
-      : { submit: errorToastMessage(err, t) }
+  const submitErrors = (err) => {
+    if (err?.body?.national_code) return { national_code: t('stockForm.errorNationalCode') }
+    if (err?.body?.kind) return { kind: t('stockForm.kindLocked') }
+    return { submit: errorToastMessage(err, t) }
+  }
+
+  // Units and bottles cannot be converted into each other once the stock has
+  // anything recorded; the server enforces it (`kind_locked`), the form says so.
+  const kindLocked = isEditing && ((stock?.lots ?? []).length > 0 || (stock?.open_containers ?? []).length > 0)
 
   const handleSubmit = async (e) => {
     e.preventDefault()
@@ -186,6 +201,8 @@ export default function StockFormPage() {
               gtin: form.gtin.trim(),
               ...nationalCodeBody,
               default_lot_quantity: parseIntSafe(String(form.default_lot_quantity).trim(), 0) || null,
+              ...(!kindLocked && { kind: form.kind }),
+              ...(form.kind === 'container' && periodBody(useWithin)),
             },
             updatedAt: stock?.updated_at,
           })
@@ -203,6 +220,8 @@ export default function StockFormPage() {
         gtin: form.gtin.trim(),
         nationalCode: nationalCodeBody.national_code ?? '',
         defaultLotQuantity: resolvedDefaultLotQuantity(),
+        kind: form.kind,
+        useWithin: form.kind === 'container' ? useWithin : null,
       })
       const newStockId = created?.id
       if (!newStockId) {
@@ -378,6 +397,33 @@ export default function StockFormPage() {
               </>
             )}
           </section>
+
+          {isOwner && (
+            <section className={forms.formSection}>
+              <FormField
+                label={t('stockForm.kindLabel')}
+                error={errors.kind}
+                hint={kindLocked ? t('stockForm.kindLocked') : undefined}
+              >
+                <OptionCards
+                  name="kind"
+                  label={t('stockForm.kindLabel')}
+                  value={form.kind}
+                  disabled={kindLocked}
+                  options={[
+                    { value: 'units', label: t('stockForm.kindUnits'), hint: t('stockForm.kindUnitsHint') },
+                    { value: 'container', label: t('stockForm.kindContainer'), hint: t('stockForm.kindContainerHint') },
+                  ]}
+                  onChange={(kind) => setForm((f) => ({ ...f, kind }))}
+                />
+              </FormField>
+              {form.kind === 'container' && (
+                <FormField label={t('container.useWithin')} hint={t('container.useWithinHint')}>
+                  <UseWithinField key={loadedVersion} value={useWithin} onChange={setUseWithin} />
+                </FormField>
+              )}
+            </section>
+          )}
 
           {isOwner && (
             <ShareWithSection
