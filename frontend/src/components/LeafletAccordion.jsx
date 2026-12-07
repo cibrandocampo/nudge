@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { useLeaflet } from '../hooks/useLeaflet'
 import { useServerReachable } from '../hooks/useServerReachable'
 import cx from '../utils/cx'
+import { leafletHeadings } from '../utils/leafletHeadings'
 import Icon from './Icon'
 import buttons from '../styles/buttons.module.css'
 import s from './LeafletAccordion.module.css'
@@ -116,7 +117,7 @@ export default function LeafletAccordion({ stockId, summary, onAvailableChange }
                       id={panelId}
                       className={s.leafletHtml}
                       lang={data.language}
-                      dangerouslySetInnerHTML={{ __html: section.html }}
+                      dangerouslySetInnerHTML={{ __html: leafletHeadings(section.html) }}
                       data-testid="leaflet-section-html"
                     />
                   )}

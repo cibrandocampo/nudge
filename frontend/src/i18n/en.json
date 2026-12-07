@@ -668,7 +668,7 @@
   "container.openedQueued": "A bottle of {{name}} will be opened when you are back online",
   "container.lotTitle": "Which bottle?",
   "container.lotSubtitle": "Choose the lot of the {{name}} you open",
-  "container.askAnotherTitle": "{{name}} is finished",
+  "container.askAnotherTitle": "A bottle of {{name}} is finished",
   "container.askAnotherBody_one": "There is {{count}} sealed one left. Open it now?",
   "container.askAnotherBody_other": "There are {{count}} sealed ones left. Open one now?",
   "container.openToday": "Yes, today",

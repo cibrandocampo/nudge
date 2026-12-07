@@ -229,7 +229,7 @@ describe('OpenContainers', () => {
     )
     const { user } = renderList()
     await user.click(screen.getByRole('button', { name: 'Home is empty' }))
-    expect(await screen.findByText('Eye drops is finished')).toBeInTheDocument()
+    expect(await screen.findByText('A bottle of Eye drops is finished')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Yes, today' }))
     await waitFor(() => expect(opened).toBe(true))
   })
@@ -241,7 +241,7 @@ describe('OpenContainers', () => {
     const { user } = renderList()
     await user.click(screen.getByRole('button', { name: 'Home is empty' }))
     await user.click(await screen.findByRole('button', { name: 'Not yet' }))
-    expect(screen.queryByText('Eye drops is finished')).not.toBeInTheDocument()
+    expect(screen.queryByText('A bottle of Eye drops is finished')).not.toBeInTheDocument()
   })
 
   it('emptying the last bottle with nothing sealed asks nothing', async () => {
@@ -253,7 +253,7 @@ describe('OpenContainers', () => {
     const { user } = renderList(baseStock({ quantity: 0, quantity_available: 0, lots: [] }))
     await user.click(screen.getByRole('button', { name: 'Home is empty' }))
     await waitFor(() => expect(screen.getByText('No bottle open.')).toBeInTheDocument())
-    expect(screen.queryByText('Eye drops is finished')).not.toBeInTheDocument()
+    expect(screen.queryByText('A bottle of Eye drops is finished')).not.toBeInTheDocument()
   })
 
   it('a refused "empty" shows an error', async () => {
@@ -279,9 +279,9 @@ describe('OpenContainers', () => {
     await user.keyboard('{Escape}')
     expect(screen.queryByRole('textbox', { name: /Name/ })).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Home is empty' }))
-    await screen.findByText('Eye drops is finished')
+    await screen.findByText('A bottle of Eye drops is finished')
     await user.keyboard('{Escape}')
-    await waitFor(() => expect(screen.queryByText('Eye drops is finished')).not.toBeInTheDocument())
+    await waitFor(() => expect(screen.queryByText('A bottle of Eye drops is finished')).not.toBeInTheDocument())
   })
 
   it('a stock that knows no count has nothing sealed', () => {

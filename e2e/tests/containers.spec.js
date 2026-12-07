@@ -85,7 +85,7 @@ test.describe('Container stocks', () => {
     await goToStockDetail(page, 'emadine')
     const reserveBottle = bottles(page).filter({ has: page.getByRole('slider', { name: /Opened/ }) })
     await reserveBottle.getByRole('button', { name: /is empty/ }).click()
-    await expect(page.getByRole('dialog', { name: `${SEED.stocks.emadine} is finished` })).toBeVisible()
+    await expect(page.getByRole('dialog', { name: `A bottle of ${SEED.stocks.emadine} is finished` })).toBeVisible()
     const opened = page.waitForResponse((r) => /\/containers\/$/.test(r.url()) && r.request().method() === 'POST')
     await page.getByRole('button', { name: 'Yes, today' }).click()
     expect((await opened).ok()).toBe(true)

@@ -5,6 +5,7 @@ import ModalFrame from './ModalFrame'
 import { allocateFromGroup } from '../utils/lotsForSelection'
 import buttons from '../styles/buttons.module.css'
 import cx from '../utils/cx'
+import { formatShortDate } from '../utils/time'
 import s from './LotConsumeModal.module.css'
 
 /**
@@ -101,6 +102,8 @@ export default function LotConsumeModal({
   }
 
   const groupLabel = (group) => group.lot_number ?? t('lot.modal.noId')
+  // As in the lots list: «exp. 19 Dec 2026», in the user's language.
+  const expiryLabel = (group) => t('inventory.lotExpiryDate', { date: formatShortDate(group.expiry_date) })
 
   return (
     <ModalFrame onClose={onCancel} size="lg" title={heading} subtitle={subheading}>
@@ -125,7 +128,7 @@ export default function LotConsumeModal({
                 <span className={s.available}>
                   {group.quantity} {t('lot.modal.available')}
                 </span>
-                {group.expiry_date && <span className={s.expiry}>{group.expiry_date}</span>}
+                {group.expiry_date && <span className={s.expiry}>{expiryLabel(group)}</span>}
               </li>
             ) : (
               <li key={group.key} className={s.itemMulti} data-testid="lot-group-row">
@@ -134,7 +137,7 @@ export default function LotConsumeModal({
                   <span className={s.available}>
                     {group.quantity} {t('lot.modal.available')}
                   </span>
-                  {group.expiry_date && <span className={s.expiry}>{group.expiry_date}</span>}
+                  {group.expiry_date && <span className={s.expiry}>{expiryLabel(group)}</span>}
                 </div>
                 <div className={s.qtyRow}>
                   <button
