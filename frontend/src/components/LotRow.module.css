@@ -74,6 +74,13 @@
   min-width: 0;
 }
 
+/* A list with trailing controls (boxes expander, «Edit» deletes, all 44 px):
+ * every row takes the control's height, with one or without it, so a row
+ * without a control does not look squeezed next to the others (#194). */
+.list[data-trailing] .cardLotMain {
+  min-height: 44px;
+}
+
 /* margin-left: auto pushes meta (expiry + lot pill) to the right edge.
  * In rows with a trailing control it sits next to it; in rows without one
  * (the inventory card) it is flush right. */
