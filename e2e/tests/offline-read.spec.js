@@ -134,10 +134,13 @@ test.describe('offline-read', () => {
     })
     expect(servedFrom).toEqual({ ok: true, marker: 'offline' })
     await expectOfflineBanner(page, { visible: true })
+    // The bottom bar's tabs (the product page has a History of its own, locked too).
+    const nav = page.getByRole('navigation')
     for (const name of ['History', 'Settings']) {
-      await expect(page.getByRole('button', { name, exact: true })).toHaveAttribute('aria-disabled', 'true')
-      await expect(page.getByRole('link', { name, exact: true })).toHaveCount(0)
+      await expect(nav.getByRole('button', { name, exact: true })).toHaveAttribute('aria-disabled', 'true')
+      await expect(nav.getByRole('link', { name, exact: true })).toHaveCount(0)
     }
+    await expect(page.getByTestId('stock-history')).toHaveAttribute('aria-disabled', 'true')
   })
 
   test('warm de stock permite seleccionar lote offline sin /lots-for-selection', async ({ page, context }) => {

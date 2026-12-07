@@ -5,7 +5,6 @@ import AddLotForm from '../components/AddLotForm'
 import ConfirmModal from '../components/ConfirmModal'
 import ContainerOfferModal from '../components/ContainerOfferModal'
 import EditToggle from '../components/EditToggle'
-import HistoryEntryCard from '../components/HistoryEntryCard'
 import Icon from '../components/Icon'
 import QueryHandler from '../components/QueryHandler'
 import RegulatoryInfoSection from '../components/RegulatoryInfoSection'
@@ -22,7 +21,6 @@ import { useConsumeOne } from '../hooks/useConsumeOne'
 import { useServerReachable } from '../hooks/useServerReachable'
 import { afterOverlayClosed } from '../hooks/useOverlay'
 import { useStock, useStockGroups, useStockList } from '../hooks/useStock'
-import { useStockConsumptions } from '../hooks/useEntries'
 import { useCreateStockLot } from '../hooks/mutations/useCreateStockLot'
 import { useDeleteStock } from '../hooks/mutations/useDeleteStock'
 import { useDeleteStockLot } from '../hooks/mutations/useDeleteStockLot'
@@ -35,7 +33,6 @@ import cx from '../utils/cx'
 import { avatarInitial } from '../utils/displayName'
 import { OfflineError } from '../api/errors'
 import { errorToastMessage } from '../utils/errors'
-import { groupEntriesByDate } from '../utils/historyGroups'
 import { reconcileStockFromLot } from '../utils/stockScanReconcile'
 import { stockRowReasons } from '../utils/stockAlerts'
 import { borderTokensFromStock } from '../utils/stockSeverity'
@@ -58,7 +55,6 @@ export default function StockDetailPage() {
   // Polls while the stock's regulatory data is being fetched (see `useStock`).
   const { data: stock, isLoading, isError, error } = useStock(stockId, { pollWhilePending: true })
   const { data: groups = [] } = useStockGroups()
-  const { data: consumptions = [] } = useStockConsumptions({ stock: String(stockId), enabled: !isNaN(stockId) })
   const deleteStock = useDeleteStock()
   const createLot = useCreateStockLot()
   const deleteLot = useDeleteStockLot()
@@ -337,33 +333,64 @@ export default function StockDetailPage() {
         <div className={s.container}>
           <div className={cx(layout.topBar, s.topBarFlush)}>
             <BackLink to="/inventory">{t('common.backToInventory')}</BackLink>
-            {/* Rare actions in «More» (T152, UX-018/034); the frequent ones
-                — consume, edit — are text buttons on the card below. */}
-            <OverflowMenu
-              items={[
-                {
-                  key: 'history',
-                  label: t('menu.viewHistory'),
-                  icon: 'history',
-                  to: `/history?type=consumptions&stock=${stockId}`,
-                  testId: 'menu-history',
-                },
-                ...(isOwner
-                  ? [
-                      {
-                        key: 'delete',
-                        label: t('stockDetail.deleteStock'),
-                        icon: 'trash',
-                        danger: true,
-                        disabled: !reachable,
-                        onDisabledSelect: () => showToast({ type: 'error', message: t('offline.pageUnavailable') }),
-                        onSelect: () => setConfirmDelete(true),
-                        testId: 'menu-delete',
-                      },
-                    ]
-                  : []),
-              ]}
-            />
+            <div className={s.topActions}>
+              {/* Every use of the product is a consumption, whoever made it
+                  and however: its history is the consumptions list. History
+                  is locked offline (as in the bottom bar), so then it only
+                  says why. */}
+              {reachable ? (
+                <Link
+                  to={`/history?type=consumptions&stock=${stockId}`}
+                  className={cx(buttons.btn, buttons.secondary)}
+                  data-testid="stock-history"
+                >
+                  <Icon name="history" size="sm" />
+                  {t('stockDetail.history')}
+                </Link>
+              ) : (
+                <button
+                  type="button"
+                  className={cx(buttons.btn, buttons.secondary, buttons.disabled)}
+                  aria-disabled="true"
+                  title={t('offline.pageUnavailable')}
+                  onClick={() => showToast({ type: 'error', message: t('offline.pageUnavailable') })}
+                  data-testid="stock-history"
+                >
+                  <Icon name="history" size="sm" />
+                  {t('stockDetail.history')}
+                </button>
+              )}
+              {/* Rare actions in «More» (T152). Edit is everyone's: a recipient
+                  files the product in their own categories there (the rest of
+                  the form is locked for them); Delete is the owner's. */}
+              <OverflowMenu
+                items={[
+                  {
+                    key: 'edit',
+                    label: t('stockDetail.edit'),
+                    icon: 'pencil',
+                    disabled: !reachable,
+                    onDisabledSelect: () => showToast({ type: 'error', message: t('offline.pageUnavailable') }),
+                    onSelect: () => navigate(`/inventory/${stockId}/edit`),
+                    testId: 'menu-edit',
+                  },
+                  ...(isOwner
+                    ? [
+                        {
+                          key: 'delete',
+                          label: t('stockDetail.deleteStock'),
+                          icon: 'trash',
+                          danger: true,
+                          disabled: !reachable,
+                          onDisabledSelect: () => showToast({ type: 'error', message: t('offline.pageUnavailable') }),
+                          onSelect: () => setConfirmDelete(true),
+                          testId: 'menu-delete',
+                        },
+                      ]
+                    : []),
+                ]}
+              />
+            </div>
           </div>
 
           <div className={cx(cards.card, s.headerCard)}>
@@ -454,14 +481,51 @@ export default function StockDetailPage() {
                 ))}
               </div>
             )}
-            {/* The two frequent actions, as text (T152, UX-018/034), on the
-                card that shows the number they change and within the thumb's
-                reach. «Consume 1» is the main one, hidden at zero units: it
-                could only fail. */}
-            <div className={s.cardActions}>
-              {/* A bottle is not taken one unit at a time: its stock moves by
-                  opening bottles and saying how full they are (below). */}
-              {stock.kind !== 'container' && (stock.quantity_available ?? stock.quantity ?? 0) > 0 && (
+            {/* Who else has it. A recipient sees the owner and the other
+                recipients; the owner sees whom it is shared with. */}
+            {stock.is_owner === false && stock.owner_display_name && (
+              <div className={s.people} data-testid="people-info">
+                <div className={s.peopleColumn} data-testid="owner-info">
+                  <span className={s.peopleLabel}>{t('sharing.owner')}</span>
+                  <div className={forms.formChipsRow}>
+                    <span className={forms.formChip}>
+                      <span className={forms.formChipAvatar} aria-hidden="true">
+                        {avatarInitial({ first_name: stock.owner_display_name })}
+                      </span>
+                      <span>{stock.owner_display_name}</span>
+                    </span>
+                  </div>
+                </div>
+                {otherStockRecipients.length > 0 && (
+                  <div className={s.peopleColumn} data-testid="shared-with-info">
+                    <span className={s.peopleLabel}>{t('sharing.sharedWith')}</span>
+                    <SharedWithChips contacts={otherStockRecipients} />
+                  </div>
+                )}
+              </div>
+            )}
+            {isOwner && otherStockRecipients.length > 0 && (
+              <div className={s.people}>
+                <div className={s.peopleColumn} data-testid="shared-with-info">
+                  <span className={s.peopleLabel}>{t('sharing.sharedWith')}</span>
+                  <SharedWithChips contacts={otherStockRecipients} />
+                </div>
+              </div>
+            )}
+            {/* The medicine's identity and its folds: a warning opens its fold,
+                so nothing the agency warns about is hidden. Keyed by product:
+                another one starts from its own defaults. */}
+            {stock.regulatory && (
+              <div className={s.medicine}>
+                <RegulatoryInfoSection key={stock.id} stock={stock} isOwner={isOwner} reachable={reachable} />
+              </div>
+            )}
+            {/* «Consume 1», last on the card, within the thumb's reach; hidden
+                at zero units (it could only fail). A bottle is not taken one
+                unit at a time: its stock moves by opening bottles and saying
+                how full they are (below), so it has no actions row. */}
+            {stock.kind !== 'container' && (stock.quantity_available ?? stock.quantity ?? 0) > 0 && (
+              <div className={s.cardActions}>
                 <button
                   type="button"
                   className={cx(buttons.btn, buttons.primary, s.consumeBtn, consumingId && buttons.disabled)}
@@ -476,33 +540,9 @@ export default function StockDetailPage() {
                   </span>
                   {t('inventory.consumeOne')}
                 </button>
-              )}
-              <button
-                type="button"
-                className={cx(buttons.btn, buttons.secondary, s.editBtn, !reachable && buttons.disabled)}
-                onClick={() => {
-                  if (!reachable) {
-                    showToast({ type: 'error', message: t('offline.pageUnavailable') })
-                    return
-                  }
-                  navigate(`/inventory/${stockId}/edit`)
-                }}
-                aria-disabled={!reachable}
-                title={!reachable ? t('offline.pageUnavailable') : undefined}
-                data-testid="edit-stock"
-              >
-                <Icon name="pencil" size="sm" />
-                {t('stockDetail.edit')}
-              </button>
-            </div>
+              </div>
+            )}
           </div>
-
-          {/* The medicine's identity and its folds, right under the header: a
-              warning opens its fold, so nothing the agency warns about is
-              hidden. Keyed by product: another one starts from its defaults. */}
-          {stock.regulatory && (
-            <RegulatoryInfoSection key={stock.id} stock={stock} isOwner={isOwner} reachable={reachable} />
-          )}
 
           {stock.kind === 'container' && (
             <section className={s.section} aria-labelledby="open-containers-title">
@@ -548,63 +588,6 @@ export default function StockDetailPage() {
           <section className={s.section}>
             <AddLotForm stock={stock} today={today} onSubmit={handleAddLot} />
           </section>
-
-          {consumptions.length > 0 && (
-            <section className={s.section}>
-              <h2 className={layout.sectionTitle}>{t('stockDetail.recentConsumption')}</h2>
-              <div className={s.entryList}>
-                {groupEntriesByDate(consumptions.slice(0, 5).map((c) => ({ ...c, _type: 'consumption' }))).map(
-                  ({ dateLabel, items }) => (
-                    <section key={dateLabel} className={s.dayGroup}>
-                      <p className={s.dayHeader}>{dateLabel}</p>
-                      <div className={s.dayList}>
-                        {items.map((entry) => (
-                          <HistoryEntryCard key={entry.id} entry={entry} showTitle={false} compact />
-                        ))}
-                      </div>
-                    </section>
-                  ),
-                )}
-              </div>
-            </section>
-          )}
-
-          {/* Non-owner viewer: single card with the owner chip on the left
-              and (if any) the other recipients on the right. Mirrors
-              RoutineDetailPage. */}
-          {stock.is_owner === false && stock.owner_display_name && (
-            <section className={cx(forms.formSection, s.sharedBlock)} data-testid="people-info">
-              <div className={s.peopleSplit}>
-                <div className={s.peopleColumn} data-testid="owner-info">
-                  <span className={forms.formSectionTitle}>{t('sharing.owner')}</span>
-                  <div className={forms.formChipsRow}>
-                    <span className={forms.formChip}>
-                      <span className={forms.formChipAvatar} aria-hidden="true">
-                        {avatarInitial({ first_name: stock.owner_display_name })}
-                      </span>
-                      <span>{stock.owner_display_name}</span>
-                    </span>
-                  </div>
-                </div>
-                {otherStockRecipients.length > 0 && (
-                  <div className={s.peopleColumn} data-testid="shared-with-info">
-                    <span className={forms.formSectionTitle}>{t('sharing.sharedWith')}</span>
-                    <SharedWithChips contacts={otherStockRecipients} />
-                  </div>
-                )}
-              </div>
-            </section>
-          )}
-
-          {/* Owner viewer keeps the standalone "Shared with" card. */}
-          {isOwner && otherStockRecipients.length > 0 && (
-            <section className={cx(forms.formSection, s.sharedBlock)} data-testid="shared-with-info">
-              <div className={forms.formSectionHeader}>
-                <span className={forms.formSectionTitle}>{t('sharing.sharedWith')}</span>
-              </div>
-              <SharedWithChips contacts={otherStockRecipients} />
-            </section>
-          )}
 
           {confirmRemoveLot && (
             <ConfirmModal

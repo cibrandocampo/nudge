@@ -77,7 +77,7 @@ export function getCurrentResourceId(page) {
  * Choose an item of a detail page's «More» menu (T152): history, delete,
  * deactivate live there now. By test id, so it works in any session
  * language (user2/user3 are not English, T148).
- * @param {'menu-history'|'menu-delete'|'menu-toggle-active'} itemTestId
+ * @param {'menu-history'|'menu-edit'|'menu-delete'|'menu-toggle-active'} itemTestId
  */
 export async function chooseFromMoreMenu(page, itemTestId) {
   await page.getByTestId('more-menu').click()

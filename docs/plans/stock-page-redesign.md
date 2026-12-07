@@ -26,7 +26,7 @@ Two problems reported on 2026-12-07 after v2.11.1 went to production.
 | The History button | Opens the History page on the product's consumptions (`/history?type=consumptions&stock=<id>`, the link the page has today): direct ones and routine ones, by date. | With every use a consumption, «Consumptions» of a product *is* its history. |
 | History «All» | Routine entries plus the consumptions that do not come from a routine: a routine's consumption shows inside its entry's card, never as a second card. | No use listed twice. |
 | Top bar | «Back to inventory» + **History** button + **⋮** with **Edit** and **Delete**. | The user's layout. |
-| Edit and Delete | Owner only, in ⋮. | The backend already refuses both to anyone else (`StockViewSet.get_permissions`, views.py ~L130); the page today shows «Edit» to a recipient, who then fails on save. |
+| Edit and Delete | In ⋮. **Edit for everyone, Delete for the owner only.** | The user (2026-12-07, during T246): a recipient files a shared product in their own categories through the edit form (the rest of the form is locked for them; `StockFormPage` saves only `my-groups` for a recipient). An earlier draft said «owner only» on the wrong belief that a recipient's save fails. |
 | First block (the card) | Name, total, category as now; then the people (owner / shared with); then the regulatory folds; then «Consume 1». | The user's layout. |
 | Medicine identity | **Always visible, never folded**, above the folds: official name, pack, status icons (supply, marketed, authorisation, driving), and under them one small line with the source and date, «View on CIMA» and «Refresh» (owner). The fetch states (pending, not found, error) show in its place. | The user (2026-12-07): the identity is what the user checks first; a fold holding only the source line was not worth one. |
 | Regulatory folds | Up to three, each only when it applies: **Supply problems**, **Safety notices**, **Leaflet**. They unfold inside the card, under the identity. | The user's layout; the leaflet is a fold of its own. |
@@ -126,7 +126,7 @@ ADD BATCH   [Automatic] [Manual]
 ```
 
 - **Top bar**: History navigates to `/history?type=consumptions&stock=<id>`. ⋮ (`OverflowMenu`)
-  carries Edit and Delete and shows only to the owner; a recipient sees no ⋮.
+  carries Edit (everyone: a recipient edits their own categories there) and Delete (owner only).
 - **People**: today's two blocks (recipient: owner + other recipients; owner: shared with) move into
   the card, same content and conditions, compacted to fit it.
 - **Folds**: one shared pattern, the full-width title button «Medicine information» uses today
@@ -162,7 +162,7 @@ ADD BATCH   [Automatic] [Manual]
 
 - Model, migrations and writes so every use is a consumption; reads, estimate and seed updated.
 - History page: origin and read-only consumptions from routines; «All» without duplicates.
-- Product page layout as above; Edit/Delete owner-only in ⋮; regulatory folds; removal of recent
+- Product page layout as above; Edit (everyone) and Delete (owner) in ⋮; regulatory folds; removal of recent
   consumption and of `RegulatoryAlerts` (closes #200).
 - Unit, E2E and a11y updates; screenshots of the affected scenes; docs (`docs/upgrade.md` for the
   migration).

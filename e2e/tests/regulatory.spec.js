@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { SEED } from './helpers/constants.js'
 import { loginAsUser1, loginAsUser2, resetSeed } from './helpers/session.js'
-import { goToStockDetail } from './helpers/navigation.js'
+import { chooseFromMoreMenu, goToStockDetail } from './helpers/navigation.js'
 import { createStock } from './helpers/stocks.js'
 
 /**
@@ -121,7 +121,7 @@ test.describe('Regulatory data on the product page', () => {
     const name = 'Insulin pen T114'
     await createStock(page, { name })
     await goToStockDetail(page, name)
-    await page.getByRole('button', { name: 'Edit', exact: true }).click()
+    await chooseFromMoreMenu(page, 'menu-edit')
     await page.getByTestId('national-code-input').fill(`${REG.fastInsulin.cn}.4`)
     await page.getByRole('button', { name: 'Save' }).click()
     await page.waitForURL(/\/inventory\/\d+$/)
@@ -132,14 +132,14 @@ test.describe('Regulatory data on the product page', () => {
     await page.getByTestId('stock-values-keep').click()
     await expect(section(page).getByTestId('regulatory-official-name')).toHaveText(REG.fastInsulin.officialName)
 
-    await page.getByRole('button', { name: 'Edit', exact: true }).click()
+    await chooseFromMoreMenu(page, 'menu-edit')
     await expect(page.getByTestId('national-code-input')).toHaveValue(REG.fastInsulin.cn)
   })
 
   test("the CN of a Spanish GTIN is shown derived and locked in the form", async ({ page }) => {
     await loginAsUser1(page)
     await goToStockDetail(page, 'ibuprofen')
-    await page.getByRole('button', { name: 'Edit', exact: true }).click()
+    await chooseFromMoreMenu(page, 'menu-edit')
     const cn = page.getByTestId('national-code-input')
     await expect(cn).toHaveValue(REG.ibuprofen.cn)
     await expect(cn).toHaveAttribute('readonly', '')

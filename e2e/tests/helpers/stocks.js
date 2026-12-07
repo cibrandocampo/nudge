@@ -99,12 +99,12 @@ export async function consumeStock(page, stockKeyOrName, quantity = 1) {
 /**
  * Share (or toggle — call twice to unshare) a stock with a contact.
  * The card on the inventory list has no share button after T090+; sharing
- * is edited from the stock detail page via the "Edit" action → StockFormPage
+ * is edited from the stock detail page via «More» → Edit → StockFormPage
  * → ShareWithSection → ShareModal.
  */
 export async function shareStockWith(page, stockKeyOrName, username) {
   await goToStockDetail(page, stockKeyOrName)
-  await page.getByRole('button', { name: 'Edit', exact: true }).click()
+  await chooseFromMoreMenu(page, 'menu-edit')
   await page.waitForURL(/\/inventory\/\d+\/edit$/)
   // The ShareWithSection header button label is "Share with…" (with the
   // ellipsis). Match it exactly so the "Unshare with <name>" chip remove
