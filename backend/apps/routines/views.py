@@ -692,8 +692,15 @@ class RoutineViewSet(OptimisticLockingMixin, viewsets.ModelViewSet):
 
             if consumes:
                 consumed_lots = routine.stock.consume_lots(routine.stock_usage, lot_selections)
-                entry.consumed_lots = consumed_lots
-                entry.save(update_fields=["consumed_lots"])
+                # Every use of a product is a consumption: this one is the entry's.
+                StockConsumption.objects.create(
+                    stock=routine.stock,
+                    routine_entry=entry,
+                    consumed_by=request.user,
+                    quantity=sum(lot["quantity"] for lot in consumed_lots),
+                    consumed_lots=consumed_lots,
+                    client_created_at=entry.client_created_at,
+                )
                 routine.stock.save(update_fields=["updated_at"])
 
             # Reset notification state so the worker doesn't send stale reminders
@@ -709,7 +716,7 @@ class RoutineViewSet(OptimisticLockingMixin, viewsets.ModelViewSet):
     def entries(self, request, pk=None):
         """Return the full entry history for a single routine."""
         routine = self.get_object()
-        qs = routine.entries.all()
+        qs = routine.entries.select_related("consumption")
         # Pagination is global (`DEFAULT_PAGINATION_CLASS`), so a page always exists.
         page = self.paginate_queryset(qs)
         return self.get_paginated_response(RoutineEntrySerializer(page, many=True).data)
@@ -796,7 +803,7 @@ class RoutineEntryViewSet(
                 Q(routine__user=self.request.user) | Q(routine__shared_with=self.request.user),
             )
             .distinct()
-            .select_related("routine", "routine__stock", "completed_by")
+            .select_related("routine", "routine__stock", "completed_by", "consumption")
         )
         routine_id = self.request.query_params.get("routine")
         if routine_id:
@@ -827,9 +834,12 @@ class RoutineEntryViewSet(
             )
 
         with transaction.atomic():
-            stock = entry.routine.stock
-            if stock and entry.consumed_lots:
-                restore_consumed_lots(stock, entry.consumed_lots)
+            # What the entry took is on its consumption, locked and read again so
+            # two Undo requests racing cannot give the units back twice; the
+            # consumption goes with the entry (CASCADE).
+            consumption = StockConsumption.objects.select_for_update().filter(routine_entry=entry).first()
+            if consumption is not None and consumption.consumed_lots:
+                restore_consumed_lots(consumption.stock, consumption.consumed_lots)
             entry.delete()
 
         return Response(status=status.HTTP_204_NO_CONTENT)

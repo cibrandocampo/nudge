@@ -1034,6 +1034,9 @@ class RoutineEntrySerializer(FlexFieldsModelSerializer):
     stock_name = serializers.CharField(source="routine.stock.name", read_only=True, default=None)
     completed_by_id = serializers.IntegerField(source="completed_by.id", read_only=True, default=None)
     completed_by_display_name = serializers.CharField(source="completed_by.display_name", read_only=True, default=None)
+    # What the entry took lives on its consumption; the field keeps its shape so
+    # clients and their offline caches read it as before.
+    consumed_lots = serializers.SerializerMethodField()
 
     class Meta:
         model = RoutineEntry
@@ -1061,3 +1064,7 @@ class RoutineEntrySerializer(FlexFieldsModelSerializer):
             "completed_by_id",
             "completed_by_display_name",
         ]
+
+    def get_consumed_lots(self, entry):
+        consumption = getattr(entry, "consumption", None)
+        return consumption.consumed_lots if consumption is not None else []

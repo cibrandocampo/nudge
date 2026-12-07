@@ -547,7 +547,14 @@ def restore_consumed_lots(stock, consumed_lots):
 
 
 class StockConsumption(models.Model):
-    """Audit record of a direct stock consumption (outside routines)."""
+    """Audit record of a use of a stock: a direct consumption, or the one a routine entry made.
+
+    Every use of a product is one of these, whatever started it, so a product's
+    history is its consumptions. `routine_entry` links the ones a routine log
+    made; deleting the entry (its Undo) takes its consumption with it. A dose
+    from a bottle product's routine takes nothing off the lots: 0 units, allowed
+    only with a routine entry.
+    """
 
     stock = models.ForeignKey(
         Stock,
@@ -562,12 +569,20 @@ class StockConsumption(models.Model):
         related_name="stock_consumptions",
     )
     quantity = models.PositiveIntegerField(
-        validators=[MinValueValidator(1)],
+        validators=[MinValueValidator(0)],
     )
     consumed_lots = models.JSONField(
         default=list,
         blank=True,
         help_text="Lots consumed: [{lot_number, expiry_date, quantity}]",
+    )
+    routine_entry = models.OneToOneField(
+        "RoutineEntry",
+        null=True,
+        blank=True,
+        on_delete=models.CASCADE,
+        related_name="consumption",
+        help_text="The routine entry that made this consumption; empty for a direct one.",
     )
     notes = models.CharField(max_length=1000, blank=True)
     created_at = models.DateTimeField(default=timezone.now)
@@ -580,6 +595,12 @@ class StockConsumption(models.Model):
 
     class Meta:
         ordering = ["-created_at"]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(quantity__gte=1) | Q(routine_entry__isnull=False),
+                name="consumption_quantity_positive_unless_routine",
+            ),
+        ]
 
     def __str__(self):
         return f"{self.stock.name} — consumed {self.quantity} — {self.created_at:%Y-%m-%d %H:%M}"
@@ -839,11 +860,8 @@ class RoutineEntry(models.Model):
     # remains audit-only — see docs/plans/client-time-as-source-of-truth.md.
     client_created_at = models.DateTimeField(default=timezone.now)
     notes = models.CharField(max_length=1000, blank=True)
-    consumed_lots = models.JSONField(
-        default=list,
-        blank=True,
-        help_text="Lots consumed in this entry: [{lot_number, expiry_date, quantity}]",
-    )
+    # What the entry took from its product lives on its consumption
+    # (`self.consumption`, a `StockConsumption`), like every other use.
 
     class Meta:
         ordering = ["-created_at"]

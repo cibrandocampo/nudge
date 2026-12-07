@@ -912,7 +912,7 @@ class Command(BaseCommand):
             routines["take_antihistamine"]: ("morning dose", 3),
         }
 
-        # `consumed_lots` snapshots make the history show *which* lot each
+        # The consumptions' `consumed_lots` snapshots make the history show *which* lot each
         # completion took from — and, for a scanned pack, which physical box.
         # Three shapes coexist on purpose, because `HistoryEntryCard` renders
         # each differently and all three exist in real data:
@@ -937,14 +937,26 @@ class Command(BaseCommand):
             for i in range(count):
                 offset = latest + timedelta(hours=routine.interval_hours * i)
                 timestamp = now - offset
-                RoutineEntry.objects.create(
+                entry = RoutineEntry.objects.create(
                     routine=routine,
                     completed_by=completed_by,
                     created_at=timestamp,
                     client_created_at=timestamp,
                     notes=note_text if (note_text and i % note_every == 0) else "",
-                    consumed_lots=consumed,
                 )
+                # What a log writes: the entry's use of its product is a
+                # consumption — its lots, or 0 units for a dose from a bottle.
+                bottle = routine.stock is not None and routine.stock.kind == Stock.Kind.CONTAINER
+                if consumed or bottle:
+                    StockConsumption.objects.create(
+                        stock=routine.stock,
+                        routine_entry=entry,
+                        consumed_by=completed_by,
+                        quantity=0 if bottle else sum(lot["quantity"] for lot in consumed),
+                        consumed_lots=[] if bottle else consumed,
+                        created_at=timestamp,
+                        client_created_at=timestamp,
+                    )
 
         # Direct StockConsumption rows surface a "consumption"-typed row in
         # `/history` and exercise the Stock filter on the History page.

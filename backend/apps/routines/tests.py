@@ -103,6 +103,17 @@ def make_stock_group(user, name="Diabetes", display_order=0):
     return StockGroup.objects.create(user=user, name=name, display_order=display_order)
 
 
+def give_entry_lots(entry, lots):
+    """The consumption a routine log makes: the entry's lots, on its routine's stock."""
+    return StockConsumption.objects.create(
+        stock=entry.routine.stock,
+        routine_entry=entry,
+        consumed_by=entry.completed_by,
+        quantity=sum(lot["quantity"] for lot in lots),
+        consumed_lots=lots,
+    )
+
+
 def make_stock_consumption(stock, quantity=1, notes=""):
     return StockConsumption.objects.create(stock=stock, quantity=quantity, notes=notes)
 
@@ -2532,7 +2543,7 @@ class RoutineViewSetTest(APITestCase):
         self.assertEqual(response.status_code, 201)
         self.assertEqual(sum(c["quantity"] for c in response.json()["consumed_lots"]), 3)
         entry = RoutineEntry.objects.get(routine=r)
-        self.assertEqual(sum(c["quantity"] for c in entry.consumed_lots), 3)
+        self.assertEqual(sum(c["quantity"] for c in entry.consumption.consumed_lots), 3)
         self.assertEqual(stock.quantity, 3)
 
     def test_log_fefo_stores_consumed_lots(self):
@@ -2872,8 +2883,7 @@ class SerializedLotUndoTest(APITestCase):
         """Entries written before T023 have no `serial_number` key at all."""
         lot = make_lot(self.stock, quantity=3, lot_number="OLD", expiry_date=self.expiry)
         entry = make_entry(self.routine)
-        entry.consumed_lots = [{"lot_number": "OLD", "expiry_date": self.expiry.isoformat(), "quantity": 2}]
-        entry.save(update_fields=["consumed_lots"])
+        give_entry_lots(entry, [{"lot_number": "OLD", "expiry_date": self.expiry.isoformat(), "quantity": 2}])
 
         response = self.client.delete(f"/api/entries/{entry.id}/")
         self.assertEqual(response.status_code, 204)
@@ -2885,15 +2895,17 @@ class SerializedLotUndoTest(APITestCase):
         """A snapshot row of quantity 0 restores nothing."""
         lot = make_lot(self.stock, quantity=3, lot_number="ZERO", expiry_date=self.expiry)
         entry = make_entry(self.routine)
-        entry.consumed_lots = [
-            {
-                "lot_number": "ZERO",
-                "expiry_date": self.expiry.isoformat(),
-                "serial_number": None,
-                "quantity": 0,
-            }
-        ]
-        entry.save(update_fields=["consumed_lots"])
+        give_entry_lots(
+            entry,
+            [
+                {
+                    "lot_number": "ZERO",
+                    "expiry_date": self.expiry.isoformat(),
+                    "serial_number": None,
+                    "quantity": 0,
+                }
+            ],
+        )
 
         response = self.client.delete(f"/api/entries/{entry.id}/")
         self.assertEqual(response.status_code, 204)
@@ -3835,6 +3847,113 @@ class MultiCategoryMigrationTest(TransactionTestCase):
         apps.get_model("routines", "Stock").objects.filter(pk=filed).update(group=None)
         apps = self._migrate(self.before)
         self.assertEqual(apps.get_model("routines", "Stock").objects.get(pk=filed).group_id, owner_group)
+
+
+class RoutineEntryConsumptionMigrationTest(TransactionTestCase):
+    """0021–0023: past routine uses become consumptions, forwards and backwards (T244)."""
+
+    before = [("routines", "0020_container_stocks")]
+    after = [("routines", "0023_remove_routineentry_consumed_lots")]
+    SNAPSHOT = [
+        {"lot_number": "A", "expiry_date": None, "serial_number": None, "quantity": 2},
+        {"lot_number": "B", "expiry_date": None, "serial_number": None, "quantity": 1},
+    ]
+
+    def setUp(self):
+        self.owner = User.objects.create_user(username="mig-owner", password="pw", email="mig-owner@example.com")
+
+    def tearDown(self):
+        executor = MigrationExecutor(connection)
+        executor.loader.build_graph()
+        executor.migrate(executor.loader.graph.leaf_nodes())
+
+    def _migrate(self, target):
+        executor = MigrationExecutor(connection)
+        executor.migrate(target)
+        return MigrationExecutor(connection).loader.project_state(target).apps
+
+    def _old_fixture(self):
+        """Entries as 0020 stored them: the lots on the entry, no consumption."""
+        apps = self._migrate(self.before)
+        Stock, Routine, Entry, Consumption = (
+            apps.get_model("routines", n) for n in ("Stock", "Routine", "RoutineEntry", "StockConsumption")
+        )
+        units = Stock.objects.create(user_id=self.owner.id, name="Filters", kind="units")
+        bottle = Stock.objects.create(user_id=self.owner.id, name="Drops", kind="container")
+        when = timezone.now() - timedelta(days=3)
+
+        def entry(stock, lots):
+            routine = Routine.objects.create(
+                user_id=self.owner.id, name=f"R{Routine.objects.count()}", interval_hours=24, stock=stock
+            )
+            return Entry.objects.create(
+                routine=routine,
+                completed_by_id=self.owner.id,
+                created_at=when,
+                client_created_at=when,
+                consumed_lots=lots,
+            ).id
+
+        ids = {
+            "used": entry(units, self.SNAPSHOT),
+            "dose": entry(bottle, []),
+            "took_nothing": entry(units, []),
+            "no_stock": entry(None, self.SNAPSHOT),
+        }
+        direct = Consumption.objects.create(stock=units, quantity=1, consumed_lots=[]).id
+        return ids, direct, units.id, bottle.id, when
+
+    def test_a_units_entry_that_took_lots_gets_its_consumption(self):
+        ids, _, units, _, when = self._old_fixture()
+        apps = self._migrate(self.after)
+        consumption = apps.get_model("routines", "StockConsumption").objects.get(routine_entry_id=ids["used"])
+        self.assertEqual(
+            (consumption.stock_id, consumption.quantity, consumption.consumed_lots),
+            (units, 3, self.SNAPSHOT),
+        )
+        self.assertEqual((consumption.consumed_by_id, consumption.client_created_at), (self.owner.id, when))
+
+    def test_a_dose_from_a_bottle_is_a_consumption_of_zero_units(self):
+        ids, _, _, bottle, _ = self._old_fixture()
+        apps = self._migrate(self.after)
+        consumption = apps.get_model("routines", "StockConsumption").objects.get(routine_entry_id=ids["dose"])
+        self.assertEqual((consumption.stock_id, consumption.quantity, consumption.consumed_lots), (bottle, 0, []))
+
+    def test_an_entry_that_took_nothing_or_has_no_stock_gets_none(self):
+        ids, _, _, _, _ = self._old_fixture()
+        apps = self._migrate(self.after)
+        linked = apps.get_model("routines", "StockConsumption").objects.filter(
+            routine_entry_id__in=[ids["took_nothing"], ids["no_stock"]]
+        )
+        self.assertFalse(linked.exists())
+
+    def test_backwards_puts_the_lots_back_on_the_entry_and_keeps_direct_consumptions(self):
+        ids, direct, _, _, _ = self._old_fixture()
+        self._migrate(self.after)
+        apps = self._migrate(self.before)
+        self.assertEqual(
+            apps.get_model("routines", "RoutineEntry").objects.get(pk=ids["used"]).consumed_lots, self.SNAPSHOT
+        )
+        self.assertEqual(
+            list(apps.get_model("routines", "StockConsumption").objects.values_list("id", flat=True)), [direct]
+        )
+
+
+class StockConsumptionQuantityConstraintTest(TestCase):
+    """0 units only for a consumption a routine entry made (a bottle dose) (T244)."""
+
+    def setUp(self):
+        self.user = make_user()
+        self.stock = make_stock(self.user)
+
+    def test_a_direct_consumption_of_zero_units_is_refused(self):
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            StockConsumption.objects.create(stock=self.stock, quantity=0)
+
+    def test_a_routine_consumption_of_zero_units_is_kept(self):
+        entry = make_entry(make_routine(self.user, stock=self.stock))
+        consumption = StockConsumption.objects.create(stock=self.stock, quantity=0, routine_entry=entry)
+        self.assertEqual(entry.consumption, consumption)
 
 
 # ── UserStockGroup serializer / my-group action ──────────────────────────────

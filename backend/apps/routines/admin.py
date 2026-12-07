@@ -29,7 +29,7 @@ class StockGroupAdmin(admin.ModelAdmin):
 class StockConsumptionInline(admin.TabularInline):
     model = StockConsumption
     extra = 0
-    readonly_fields = ["created_at", "quantity", "consumed_lots", "notes"]
+    readonly_fields = ["created_at", "quantity", "consumed_lots", "notes", "routine_entry"]
     ordering = ["-created_at"]
 
 
