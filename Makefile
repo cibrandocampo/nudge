@@ -104,12 +104,12 @@ coverage-backend: ## Run backend tests with coverage and print the report
 
 test-e2e:         ## Run Playwright e2e tests (reads credentials from .env)
 	$(DEV) exec -T backend python manage.py seed
+	$(DEV) --profile preview up -d --force-recreate --wait frontend-preview
 	docker build -f e2e/Dockerfile -t nudge-e2e ./e2e
 	docker run --rm --network host \
 		-e E2E_USERNAME=admin \
 		-e E2E_PASSWORD=$(E2E_PASSWORD) \
 		-e DEMO_USERS_PASSWORD=$(DEMO_USERS_PASSWORD) \
-		-e BASE_URL=http://localhost:15173 \
 		nudge-e2e npx playwright test
 
 # ── Lint & format ─────────────────────────────────────────────────────────────

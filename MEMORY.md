@@ -184,7 +184,8 @@ them.
 - **Build** `docker build -f e2e/Dockerfile -t nudge-e2e ./e2e`; run with `--network host`. Two
   projects: `chromium-dev` → 15173, `chromium-preview` → 14173 (needs
   `--profile preview up -d frontend-preview`). **`BASE_URL` overrides both projects**: for a full run
-  leave it unset, or the preview specs hit the dev server and `csp.spec` fails.
+  leave it unset, or the preview specs hit the dev server and `csp.spec` fails. The preview builds
+  only when it starts: `make test-e2e` recreates it so it serves the working tree.
 - **`e2e/.dockerignore` must exclude `node_modules`**, or `COPY . .` overwrites the image's
   Playwright. `@playwright/test` must match the `mcr.microsoft.com/playwright:v<X>-jammy` base tag
   (1.64.1 on 2026-11-28). The image copies `tests/`: mount `-v "$PWD/e2e/tests":/e2e/tests` to run
