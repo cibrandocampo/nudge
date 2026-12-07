@@ -129,11 +129,12 @@ commands run locally:
 - **End-to-end** — Playwright specs covering online and offline flows
   (dashboard, inventory, history, sharing, i18n, push, plus dedicated offline
   read / mutations / sync suites). CI runs the whole suite on every pull
-  request to `main`, with no retries; run it locally with `make test-e2e`.
-- **Accessibility** — `e2e/tests/a11y.spec.js` runs axe-core (WCAG 2.2 A/AA)
-  over every screen state in `e2e/tests/a11y/scenes.js`, in three passes — a phone (Pixel 7, touch),
-  a 1280 px desktop and the phone in dark mode (m412, d1280, m412dark) — and
-  **fails on any `serious` or `critical` violation**. The failure message names
+  request to `main` that touches code, with no retries, split over five
+  parallel runners; run it locally with `make test-e2e`.
+- **Accessibility** — axe-core (WCAG 2.2 A/AA) runs over every screen state in
+  `e2e/tests/a11y/scenes.js`, in three passes — a phone (Pixel 7, touch), a 1280 px desktop and the
+  phone in dark mode — one spec file each (`e2e/tests/a11y-m412.spec.js`, `-d1280`, `-m412dark`,
+  sharing `e2e/tests/a11y/pass.js`). It **fails on any `serious` or `critical` violation**. The failure message names
   the rule, the impact and the first offending elements; the full axe result is
   attached to the test in the Playwright report. The states live in
   `e2e/tests/a11y/scenes.js`: a new screen or modal should get a scene there.

@@ -7,16 +7,21 @@
  * the report (axe.json). The failure message lists rule, impact, node count
  * and the first nodes, so a red CI says what to fix without opening artifacts.
  *
+ * One spec file per pass (`a11y-<pass>.spec.js`): together the passes are
+ * over half the E2E time, and CI runs each file on its own runner. A new pass
+ * needs its file and its entry in the `test-e2e` matrix of ci.yml: the other
+ * parts skip every `@a11y` test.
+ *
  * The scenes mutate a little data (a note, a queued completion that is
- * cleared): the suite reseeds when it is done, so the specs after it start
+ * cleared): each pass reseeds when it is done, so the specs after it start
  * from the seed as they always did.
  */
 import { test, expect, devices } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
-import { buildFakeCameraVideo, fakeCameraArgs } from '../fakeCamera.js'
-import { SEED } from './helpers/constants.js'
-import { loginAs, resetSeed } from './helpers/session.js'
-import { SCENES, lookupIds, settle } from './a11y/scenes.js'
+import { buildFakeCameraVideo, fakeCameraArgs } from '../../fakeCamera.js'
+import { SEED } from '../helpers/constants.js'
+import { loginAs, resetSeed } from '../helpers/session.js'
+import { SCENES, lookupIds, settle } from './scenes.js'
 
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']
 const BLOCKING = new Set(['serious', 'critical'])
@@ -34,11 +39,8 @@ const PASSES = {
 }
 
 // The scanner needs a camera: the demo DataMatrix as a fake capture device.
-// Built once per worker; ffmpeg ships with the Playwright image. Launch flags
-// can only be set for the whole file; they are harmless for every other
-// scene, which never touches the camera (as in screenshots.js).
+// Built once per worker; ffmpeg ships with the Playwright image.
 const cameraVideo = await buildFakeCameraVideo()
-test.use({ launchOptions: { args: fakeCameraArgs(cameraVideo) } })
 
 function formatViolations(violations) {
   if (violations.length === 0) return 'no serious or critical violations'
@@ -84,14 +86,22 @@ function defineSceneTest(scene, pass) {
   })
 }
 
-test.describe('a11y', () => {
-  test.afterAll(async ({ browser }) => {
-    const context = await browser.newContext()
-    await resetSeed(context)
-    await context.close()
-  })
+/** The tests of one pass (a key of PASSES). Call it at the top level of its spec file. */
+export function defineA11yPass(pass) {
+  const { width, options } = PASSES[pass]
+  // Launch flags can only be set for the whole file, so here and not at module
+  // level: the module runs once per worker, and a spec file may be the second
+  // one it loads. Harmless for every scene that never touches the camera (as
+  // in screenshots.js).
+  test.use({ launchOptions: { args: fakeCameraArgs(cameraVideo) } })
 
-  for (const [pass, { width, options }] of Object.entries(PASSES)) {
+  test.describe('a11y', { tag: '@a11y' }, () => {
+    test.afterAll(async ({ browser }) => {
+      const context = await browser.newContext()
+      await resetSeed(context)
+      await context.close()
+    })
+
     test.describe(pass, () => {
       test.use(options)
 
@@ -107,5 +117,5 @@ test.describe('a11y', () => {
         }
       }
     })
-  }
-})
+  })
+}

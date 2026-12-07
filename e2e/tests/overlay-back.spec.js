@@ -20,7 +20,7 @@ import {
  * against is a step too many or too few in the history.
  */
 
-// Launch flags can only be set for the whole file (as in a11y.spec.js).
+// Launch flags can only be set for the whole file (as in a11y/pass.js).
 const cameraVideo = await buildFakeCameraVideo()
 test.use({ launchOptions: { args: fakeCameraArgs(cameraVideo) } })
 

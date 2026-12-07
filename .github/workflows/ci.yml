@@ -146,8 +146,28 @@ jobs:
     needs: changes
     if: needs.changes.outputs.e2e == 'true'
     runs-on: ubuntu-latest
-    # One worker over both projects takes about 21 min on a hosted runner.
-    timeout-minutes: 35
+    name: test-e2e (${{ matrix.part }})
+    # The whole suite on one runner took 20-28 min (one worker: the specs reset
+    # one shared seed, so they cannot run in parallel on one stack). It is split
+    # over five runners, each with its own stack: the three a11y passes (about
+    # 5 min each, over half the suite) and the rest in two halves. `--shard`
+    # alone fills shards by test count, whole files at a time, and put every
+    # a11y pass on the first one. fail-fast off: each part reports its failures.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: a11y-m412
+            args: tests/a11y-m412.spec.js
+          - part: a11y-d1280
+            args: tests/a11y-d1280.spec.js
+          - part: a11y-m412dark
+            args: tests/a11y-m412dark.spec.js
+          - part: rest-1
+            args: --grep-invert @a11y --shard=1/2
+          - part: rest-2
+            args: --grep-invert @a11y --shard=2/2
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
       - name: Write the dev stack's .env
@@ -195,13 +215,13 @@ jobs:
           done
       # The config records no traces, which keeps local runs light; CI keeps
       # one per failed test so the artifact opens in `playwright show-trace`.
-      - name: Run Playwright (chromium-dev + chromium-preview)
+      - name: Run Playwright (${{ matrix.part }})
         run: >
           docker run --rm --network host
           -e E2E_USERNAME=admin -e E2E_PASSWORD=adminpass -e DEMO_USERS_PASSWORD=change-me
           -v "$PWD/e2e/playwright-report:/e2e/playwright-report"
           -v "$PWD/e2e/test-results:/e2e/test-results"
-          nudge-e2e npx playwright test --retries=0 --trace=retain-on-failure
+          nudge-e2e npx playwright test --retries=0 --trace=retain-on-failure ${{ matrix.args }}
       - name: Dump service logs
         if: failure()
         run: docker compose --env-file .env -f dev/docker-compose.yml --profile preview logs --no-color > e2e-stack.log
@@ -209,7 +229,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.part }}
           path: |
             e2e/playwright-report/
             e2e/test-results/

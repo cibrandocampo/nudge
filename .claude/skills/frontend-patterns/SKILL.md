@@ -265,7 +265,7 @@ border on the current tab. Sizes in rem: four tabs fit at 320 px with Extra larg
 Follow this section and the `frontend-design` skill's process (plan → review → build → critique), and
 read the matching `modern-web-guidance` guides first. Critique with screenshots of the dev stack in
 light, dark and at 320 px with Extra large text before calling the work done. The a11y gate
-(`e2e/tests/a11y.spec.js`, three passes: m412, d1280, m412dark) must stay green.
+(`e2e/tests/a11y-<pass>.spec.js`, three passes: m412, d1280, m412dark) must stay green.
 
 ### Inputs
 
