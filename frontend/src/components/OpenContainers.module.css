@@ -55,7 +55,7 @@
   align-items: center;
   gap: 0.5rem;
 }
-.bottleControls > fieldset {
+.bottleControls > [role='slider'] {
   flex: 1 1 14rem;
 }
 .emptyBtn {

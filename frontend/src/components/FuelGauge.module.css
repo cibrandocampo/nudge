@@ -1,147 +1,121 @@
-/* A fuel gauge: five segments, Reserve on the left, Full on the right.
-   Filled up to the level with the primary colour; Reserve alone is the
-   warning colour (the reserve light). */
+/* A car's fuel gauge: a half-circle dial, R on the left, F on the right, a
+   needle on the level. Filled segments in the primary colour; the reserve
+   zone in the warning colours, lit when the needle is on it. */
 .gauge {
-  display: flex;
-  align-items: stretch;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  min-width: 0;
+  display: inline-block;
 }
 
-.segment {
-  flex: 1 1 0;
-  background: var(--c-surface);
-  border: 1px solid var(--c-outline);
+.svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
 }
-.segment.filled {
-  background: var(--c-primary);
-  border-color: var(--c-primary);
+
+.track {
+  fill: none;
+  stroke: var(--c-border);
+  stroke-width: 14;
+  stroke-linecap: butt;
 }
-.segment.reserveFilled {
-  background: var(--c-warning);
-  border-color: var(--c-warning-text);
+.track.filled {
+  stroke: var(--c-primary);
+}
+
+.reserveZone {
+  fill: none;
+  stroke: var(--c-warning);
+  stroke-width: 4;
+}
+.reserveZone.reserveLit {
+  stroke-width: 14;
+}
+
+.needle {
+  stroke: var(--c-text);
+  stroke-width: 4;
+  stroke-linecap: round;
+  transform-box: view-box;
+  transform-origin: 110px 104px;
+  transition: transform 150ms ease-out;
+}
+
+.hub {
+  fill: var(--c-text);
+}
+
+.label {
+  fill: var(--c-text-2);
+  font-size: 14px;
+  font-weight: 600;
+  text-anchor: middle;
+  dominant-baseline: middle;
+}
+.labelCurrent {
+  fill: var(--c-text);
+  font-size: 16px;
+}
+
+.pump {
+  color: var(--c-warning-text);
 }
 
 /* ── Interactive ──────────────────────────────────────────────────────────── */
 
 .md {
-  container-type: inline-size;
-  display: flex;
-  flex-direction: column;
-  gap: 0.2rem;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  min-width: 0;
   width: 100%;
+  max-width: 16rem;
+  touch-action: none;
+  cursor: grab;
+  border-radius: var(--radius-lg);
+  user-select: none;
+  -webkit-user-select: none;
 }
-
-.segments {
-  gap: 0.25rem;
+.md:active {
+  cursor: grabbing;
 }
-
-.md .segment {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 2.75rem;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  color: var(--c-text);
-  font-size: var(--fs-sm);
-  font-weight: 600;
-  transition:
-    background var(--transition),
-    border-color var(--transition);
-}
-.md .segment:first-child {
-  border-radius: var(--radius-lg) var(--radius-sm) var(--radius-sm) var(--radius-lg);
-}
-.md .segment:last-child {
-  border-radius: var(--radius-sm) var(--radius-lg) var(--radius-lg) var(--radius-sm);
-}
-.md .segment.filled {
-  color: var(--c-on-primary);
-}
-.md .segment.reserveFilled {
-  color: var(--c-brand-text);
-}
-.md .segment:has(input:checked) {
-  box-shadow: inset 0 -0.2rem 0 var(--c-on-primary);
-}
-.md .segment.reserveFilled:has(input:checked) {
-  box-shadow: inset 0 -0.2rem 0 var(--c-brand-text);
-}
-.md .segment:has(input:focus-visible) {
+.md:focus-visible {
   outline: 2px solid var(--c-primary);
   outline-offset: 2px;
 }
-.md:disabled .segment {
+.disabled {
   cursor: default;
   opacity: 0.6;
-}
-
-.text {
-  padding: 0 0.15rem;
-  overflow-wrap: anywhere;
-  text-align: center;
-}
-
-/* The end segments draw a symbol, not a word: Reserve the fuel pump of a
-   car's reserve light, Full nothing (it is the end of the scale below). Their
-   words stay as the radios' accessible names. */
-.md .segment:first-child .text,
-.md .segment:last-child .text {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
-.reserveIcon {
-  flex-shrink: 0;
-}
-
-.scale {
-  display: flex;
-  justify-content: space-between;
-  gap: 0.5rem;
-  font-size: var(--fs-xs);
-  color: var(--c-text-2);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .md .segment {
-    transition: none;
-  }
 }
 
 /* ── Read-only, for lists ─────────────────────────────────────────────────── */
 
 .sm {
-  gap: 0.125rem;
-  width: 2.5rem;
-  height: 0.75rem;
+  width: 2.75rem;
   flex-shrink: 0;
 }
-.sm .segment {
-  border-radius: 1px;
+.sm .track {
+  stroke-width: 18;
 }
-.sm .segment:first-child {
-  border-radius: var(--radius-sm) 1px 1px var(--radius-sm);
+.sm .reserveZone {
+  stroke-width: 6;
 }
-.sm .segment:last-child {
-  border-radius: 1px var(--radius-sm) var(--radius-sm) 1px;
+.sm .reserveZone.reserveLit {
+  stroke-width: 18;
+}
+.sm .needle {
+  stroke-width: 9;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .needle {
+    transition: none;
+  }
 }
 
 @media (forced-colors: active) {
-  .segment.filled,
-  .segment.reserveFilled {
-    background: CanvasText;
+  .track.filled,
+  .reserveZone.reserveLit {
+    stroke: CanvasText;
+  }
+  .needle,
+  .hub {
+    stroke: CanvasText;
+    fill: CanvasText;
   }
 }

@@ -2090,7 +2090,7 @@ describe('StockDetailPage — container stocks', () => {
     serve(container())
     renderDetail()
     expect(await screen.findByRole('heading', { level: 2, name: 'Open bottles' })).toBeInTheDocument()
-    expect(screen.getByRole('group', { name: 'How much is left in Home' })).toBeInTheDocument()
+    expect(screen.getByRole('slider', { name: 'How much is left in Home' })).toBeInTheDocument()
     expect(screen.queryByTestId('consume-one')).not.toBeInTheDocument()
   })
 

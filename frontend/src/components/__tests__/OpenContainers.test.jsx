@@ -75,9 +75,9 @@ describe('OpenContainers', () => {
     expect(rows).toHaveLength(2)
     expect(within(rows[0]).getByText('Home')).toBeInTheDocument()
     expect(within(rows[0]).getByText(/^Opened /)).toBeInTheDocument()
-    expect(within(rows[0]).getByRole('group', { name: 'How much is left in Home' })).toBeInTheDocument()
+    expect(within(rows[0]).getByRole('slider', { name: 'How much is left in Home' })).toBeInTheDocument()
     // Without a label, the opening day names the bottle.
-    expect(within(rows[1]).getByRole('group', { name: /How much is left in Opened / })).toBeInTheDocument()
+    expect(within(rows[1]).getByRole('slider', { name: /How much is left in Opened / })).toBeInTheDocument()
   })
 
   it('tints the discard-by date like a lot expiry', () => {
@@ -107,19 +107,21 @@ describe('OpenContainers', () => {
     server.use(
       http.patch(`${BASE}/stock/7/containers/11/`, async ({ request: req }) => {
         request = { body: await req.json(), since: req.headers.get('If-Unmodified-Since') }
-        return HttpResponse.json(baseStock({ open_containers: [bottle(11, { label: 'Home', level: 1 })] }))
+        return HttpResponse.json(baseStock({ open_containers: [bottle(11, { label: 'Home', level: 2 })] }))
       }),
     )
     const { user } = renderList()
-    await user.click(screen.getByRole('radio', { name: '¼' }))
-    await waitFor(() => expect(request?.body.level).toBe(1))
+    screen.getByRole('slider').focus()
+    await user.keyboard('{ArrowLeft}')
+    await waitFor(() => expect(request?.body.level).toBe(2))
     expect(request.since).toBe(new Date('2026-12-01T10:00:00Z').toUTCString())
   })
 
   it('shows an error when a level change is refused', async () => {
     server.use(http.patch(`${BASE}/stock/7/containers/11/`, () => HttpResponse.json({}, { status: 409 })))
     const { user } = renderList()
-    await user.click(screen.getByRole('radio', { name: '½' }))
+    screen.getByRole('slider').focus()
+    await user.keyboard('{ArrowLeft}')
     expect(await screen.findByTestId('toast-error')).toBeInTheDocument()
   })
 
@@ -317,7 +319,7 @@ describe('OpenContainers', () => {
 
   it('a pending bottle cannot be set or emptied yet', () => {
     renderList(baseStock({ open_containers: [bottle('pending-1', { pending: true, level: 4 })] }))
-    expect(screen.getByRole('group', { name: /How much is left/ })).toBeDisabled()
+    expect(screen.getByRole('slider', { name: /How much is left/ })).toHaveAttribute('aria-disabled', 'true')
     expect(screen.getByRole('button', { name: /is empty/ })).toBeDisabled()
   })
 })

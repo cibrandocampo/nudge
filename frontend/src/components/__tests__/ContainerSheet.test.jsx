@@ -22,7 +22,7 @@ describe('ContainerSheet', () => {
     server.use(http.get(`${BASE}/stock/7/`, () => HttpResponse.json(stock)))
     renderWithProviders(<ContainerSheet stockId={7} onClose={() => {}} />)
     expect(await screen.findByRole('dialog', { name: 'How much Eye drops is left?' })).toBeInTheDocument()
-    expect(screen.getByRole('radio', { name: '½' })).toBeChecked()
+    expect(screen.getByRole('slider')).toHaveAttribute('aria-valuetext', '½')
   })
 
   it('shows a spinner until the stock is known, and closes', async () => {
