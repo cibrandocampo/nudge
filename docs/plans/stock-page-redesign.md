@@ -1,5 +1,10 @@
 # Product page redesign, and every use of a product recorded as a consumption
 
+> **Status: implemented** (2026-12-07, branch `feat/stock-page-redesign`, T244–T249). Deviations
+> from the design below: a recipient also gets «More», with Edit only (their categories; decided
+> during T246); the product's History is locked offline like the bottom bar's; the 409
+> `routine_consumption` got its three translations for stale clients.
+
 ## Context
 
 Two problems reported on 2026-12-07 after v2.11.1 went to production.
