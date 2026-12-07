@@ -3911,7 +3911,10 @@ class RoutineEntryConsumptionMigrationTest(TransactionTestCase):
             (consumption.stock_id, consumption.quantity, consumption.consumed_lots),
             (units, 3, self.SNAPSHOT),
         )
-        self.assertEqual((consumption.consumed_by_id, consumption.client_created_at), (self.owner.id, when))
+        self.assertEqual(
+            (consumption.consumed_by_id, consumption.created_at, consumption.client_created_at),
+            (self.owner.id, when, when),
+        )
 
     def test_a_dose_from_a_bottle_is_a_consumption_of_zero_units(self):
         ids, _, _, bottle, _ = self._old_fixture()
@@ -3954,6 +3957,153 @@ class StockConsumptionQuantityConstraintTest(TestCase):
         entry = make_entry(make_routine(self.user, stock=self.stock))
         consumption = StockConsumption.objects.create(stock=self.stock, quantity=0, routine_entry=entry)
         self.assertEqual(entry.consumption, consumption)
+
+
+class RoutineConsumptionAPITest(APITestCase):
+    """Every use is a consumption: what a routine log writes, and what the API lets do with it (T248)."""
+
+    def setUp(self):
+        self.user = make_user()
+        self.client.force_authenticate(user=self.user)
+        self.stock = make_stock(self.user)
+        self.lot = make_lot(self.stock, quantity=10, lot_number="L1")
+        self.routine = make_routine(self.user, name="Change filter", stock=self.stock)
+
+    def _log(self, routine=None, **payload):
+        routine = routine or self.routine
+        response = self.client.post(f"/api/routines/{routine.id}/log/", payload, format="json")
+        self.assertEqual(response.status_code, 201)
+        return RoutineEntry.objects.get(pk=response.json()["id"]), response.json()
+
+    def test_a_log_on_a_bottle_product_is_a_consumption_of_zero_units(self):
+        bottle = Stock.objects.create(user=self.user, name="Drops", kind=Stock.Kind.CONTAINER)
+        entry, _ = self._log(make_routine(self.user, name="Drops", stock=bottle))
+        self.assertEqual(
+            (entry.consumption.stock_id, entry.consumption.quantity, entry.consumption.consumed_lots),
+            (bottle.id, 0, []),
+        )
+
+    def test_a_log_on_a_units_product_records_who_when_and_how_many(self):
+        self.routine.stock_usage = 2
+        self.routine.save()
+        when = timezone.now() - timedelta(hours=3)
+        entry, body = self._log(client_created_at=when.isoformat())
+        consumption = entry.consumption
+        self.assertEqual(
+            (consumption.consumed_by_id, consumption.client_created_at, consumption.quantity),
+            (self.user.id, when, 2),
+        )
+        self.assertEqual(body["consumed_lots"], consumption.consumed_lots)
+
+    def test_a_log_on_a_routine_without_product_makes_no_consumption(self):
+        entry, _ = self._log(make_routine(self.user, name="Stretch"))
+        self.assertFalse(StockConsumption.objects.filter(routine_entry=entry).exists())
+
+    def test_undoing_a_routine_consumption_alone_is_refused(self):
+        entry, _ = self._log()
+        response = self.client.delete(f"/api/stock-consumptions/{entry.consumption.id}/")
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json()["code"], "routine_consumption")
+        self.lot.refresh_from_db()
+        self.assertEqual(self.lot.quantity, 9)
+        self.assertTrue(StockConsumption.objects.filter(routine_entry=entry).exists())
+
+    def test_editing_a_routine_consumptions_notes_is_refused(self):
+        entry, _ = self._log()
+        response = self.client.patch(f"/api/stock-consumptions/{entry.consumption.id}/", {"notes": "x"}, format="json")
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json()["code"], "routine_consumption")
+        entry.consumption.refresh_from_db()
+        self.assertEqual(entry.consumption.notes, "")
+
+    def test_editing_a_direct_consumptions_notes_still_works(self):
+        consumption = make_stock_consumption(self.stock)
+        response = self.client.patch(f"/api/stock-consumptions/{consumption.id}/", {"notes": "x"}, format="json")
+        self.assertEqual(response.status_code, 200)
+
+    def test_undoing_the_entry_gives_the_lots_back_and_removes_its_consumption(self):
+        entry, _ = self._log()
+        response = self.client.delete(f"/api/entries/{entry.id}/")
+        self.assertEqual(response.status_code, 204)
+        self.lot.refresh_from_db()
+        self.assertEqual(self.lot.quantity, 10)
+        self.assertFalse(StockConsumption.objects.exists())
+
+    def test_undoing_the_entry_gives_back_to_the_product_it_took_from(self):
+        """The routine now names another product: the units still go where they came from."""
+        entry, _ = self._log()
+        self.routine.stock = make_stock(self.user, name="New filter")
+        self.routine.save()
+        response = self.client.delete(f"/api/entries/{entry.id}/")
+        self.assertEqual(response.status_code, 204)
+        self.lot.refresh_from_db()
+        self.assertEqual(self.lot.quantity, 10)
+        self.assertFalse(StockConsumption.objects.filter(stock=self.stock).exists())
+
+    def test_the_list_says_which_routine_made_a_consumption(self):
+        entry, _ = self._log()
+        make_stock_consumption(self.stock)
+        results = self.client.get(f"/api/stock-consumptions/?stock={self.stock.id}").json()["results"]
+        origins = {(c["routine_entry"], c["routine_name"]) for c in results}
+        self.assertEqual(origins, {(entry.id, "Change filter"), (None, None)})
+
+    def test_direct_true_lists_only_the_consumptions_no_routine_made(self):
+        self._log()
+        direct = make_stock_consumption(self.stock)
+        results = self.client.get("/api/stock-consumptions/?direct=true").json()["results"]
+        self.assertEqual([c["id"] for c in results], [direct.id])
+
+    def test_a_recipient_of_the_product_sees_the_owners_routine_consumption(self):
+        entry, _ = self._log()
+        recipient = make_user(username="recipient")
+        self.stock.shared_with.add(recipient)
+        self.client.force_authenticate(user=recipient)
+        results = self.client.get("/api/stock-consumptions/").json()["results"]
+        self.assertEqual([c["routine_entry"] for c in results], [entry.id])
+
+
+class RoutineConsumptionEstimateTest(APITestCase):
+    """A routine's consumptions are already in its rate: the direct branch must not count them (T248)."""
+
+    def setUp(self):
+        self.user = make_user()
+        self.client.force_authenticate(user=self.user)
+        self.stock = self._daily_product("Logged")
+        routine = self.stock.routines.get()
+        # 40 days of daily logs: enough in both halves of the window to trigger
+        # the direct branch, were these consumptions counted as direct.
+        for days_ago in range(40):
+            entry = make_entry(routine, offset_hours=-24 * days_ago)
+            StockConsumption.objects.create(
+                stock=self.stock,
+                routine_entry=entry,
+                consumed_by=self.user,
+                quantity=1,
+                client_created_at=entry.client_created_at,
+            )
+        # The same product and routine with no consumption at all: what the
+        # estimate must say when routine uses are not counted twice.
+        self.baseline = self._daily_product("Never logged")
+
+    def _daily_product(self, name):
+        stock = make_stock(self.user, name=name)
+        make_lot(stock, quantity=100)
+        make_routine(self.user, name=name, interval_hours=24, stock=stock)
+        return stock
+
+    @staticmethod
+    def _estimate(data):
+        return data["daily_consumption_own"], data["depletion_is_estimated"], data["estimated_depletion_date"]
+
+    def test_the_stock_api_counts_the_routine_once(self):
+        logged, baseline = (self.client.get(f"/api/stock/{s.id}/").json() for s in (self.stock, self.baseline))
+        self.assertEqual(self._estimate(logged), self._estimate(baseline))
+        self.assertEqual(self._estimate(logged)[:2], (1.0, False))
+
+    def test_the_serializer_without_prefetch_counts_the_routine_once(self):
+        logged, baseline = (StockSerializer(s).data for s in (self.stock, self.baseline))
+        self.assertEqual(self._estimate(logged), self._estimate(baseline))
+        self.assertEqual(self._estimate(logged)[:2], (1.0, False))
 
 
 # ── UserStockGroup serializer / my-group action ──────────────────────────────

@@ -28,8 +28,9 @@ Two problems reported on 2026-12-07 after v2.11.1 went to production.
 | Top bar | «Back to inventory» + **History** button + **⋮** with **Edit** and **Delete**. | The user's layout. |
 | Edit and Delete | Owner only, in ⋮. | The backend already refuses both to anyone else (`StockViewSet.get_permissions`, views.py ~L130); the page today shows «Edit» to a recipient, who then fails on save. |
 | First block (the card) | Name, total, category as now; then the people (owner / shared with); then the regulatory folds; then «Consume 1». | The user's layout. |
-| Regulatory folds | Up to four, each only when it applies: **Medicine information**, **Supply problems**, **Safety notices**, **Leaflet**. They unfold inside the card. | The user's layout; the leaflet is a fold of its own. |
-| A fold with a warning | **Starts open**: Medicine information when the medicine is suspended, revoked or not marketed; Supply problems when one is active; Safety notices whenever there are any (the fold only exists then). The rest start folded. | Folding must not hide a warning (the rule T206 kept with the alerts under the header). |
+| Medicine identity | **Always visible, never folded**, above the folds: official name, pack, status icons (supply, marketed, authorisation, driving), and under them one small line with the source and date, «View on CIMA» and «Refresh» (owner). The fetch states (pending, not found, error) show in its place. | The user (2026-12-07): the identity is what the user checks first; a fold holding only the source line was not worth one. |
+| Regulatory folds | Up to three, each only when it applies: **Supply problems**, **Safety notices**, **Leaflet**. They unfold inside the card, under the identity. | The user's layout; the leaflet is a fold of its own. |
+| A fold with a warning | **Starts open**: Supply problems when one is active; Safety notices whenever there are any (the fold only exists then). The rest start folded. | Folding must not hide a warning (the rule T206 kept with the alerts under the header). |
 | Second block | Lots and «Add batch»; on a bottle product, its open bottles come first in this block. | «Open bottles go where the lots are.» |
 | Nothing else | «Recent consumption» and the regulatory alerts under the header go. | The History button covers the first; the folds the second. |
 
@@ -109,7 +110,8 @@ doses, 4 unit entries that took nothing; 152 direct consumptions.
 ┌──────────────────────────────────────────────┐
 │ Name · total · category                      │
 │ Owner / shared with                          │
-│ ▸ Medicine information                       │
+│ Official name · pack · status icons          │
+│ CIMA · date · View on CIMA · Refresh         │
 │ ▸ Supply problems      (only if any)         │
 │ ▸ Safety notices       (only if any; open)   │
 │ ▸ Leaflet              (with CIMA data)      │
@@ -130,8 +132,10 @@ ADD BATCH   [Automatic] [Manual]
 - **Folds**: one shared pattern, the full-width title button «Medicine information» uses today
   (`h2 > button[aria-expanded]` with a chevron), moved to `styles/layout.module.css`. Each fold's
   content stays mounted while folded.
-  - *Medicine information*: identity, chips (supply summary, marketed, authorisation, driving), fetch
-    states (pending, not found, error), source note with the agency link and «Refresh».
+  - *Medicine identity* (not a fold, always visible, above the folds): official name, pack, chips
+    (supply summary, marketed, authorisation, driving), one line with the source note, the agency link
+    and «Refresh»; the fetch states (pending, not found, error) in its place. A suspended, revoked or
+    unmarketed medicine is visible in its chips, so nothing has to start open for it.
   - *Supply problems*: the active problem and the past ones; only when there is at least one.
   - *Safety notices*: the list; only when there is at least one.
   - *Leaflet*: `LeafletAccordion` with its states, without its own title (the fold's is enough);

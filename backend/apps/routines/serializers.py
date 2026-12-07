@@ -519,7 +519,8 @@ class StockSerializer(SharedWithMixin, FlexFieldsModelSerializer):
 
         Combines two sources:
           1. Active routines linked to the stock (24/interval × usage).
-          2. Direct `StockConsumption` rows in the last 60 days, when
+          2. Direct `StockConsumption` rows (no routine entry: the routines
+             already count by their rate) in the last 60 days, when
              trigger B is met (≥1 unit in last 30d AND ≥1 in prev 30d).
 
         The direct branch contribution is split between `_own` and
@@ -558,7 +559,7 @@ class StockSerializer(SharedWithMixin, FlexFieldsModelSerializer):
         recent = getattr(obj, "recent_consumptions", None)
         if recent is None:
             window_start = timezone.now() - timedelta(days=settings.STOCK_DIRECT_CONSUMPTION_WINDOW_DAYS)
-            recent = list(obj.consumptions.filter(client_created_at__gte=window_start))
+            recent = list(obj.consumptions.filter(client_created_at__gte=window_start, routine_entry__isnull=True))
 
         half_ago = timezone.now() - timedelta(days=settings.STOCK_DIRECT_CONSUMPTION_HALF_DAYS)
         last_month_units = sum(c.quantity for c in recent if c.client_created_at >= half_ago)
@@ -796,6 +797,8 @@ class StockConsumptionSerializer(FlexFieldsModelSerializer):
     stock_name = serializers.CharField(source="stock.name", read_only=True)
     consumed_by_id = serializers.IntegerField(source="consumed_by.id", read_only=True, default=None)
     consumed_by_display_name = serializers.CharField(source="consumed_by.display_name", read_only=True, default=None)
+    # Where it comes from: the routine entry that made it, or null for a direct one.
+    routine_name = serializers.CharField(source="routine_entry.routine.name", read_only=True, default=None)
 
     class Meta:
         model = StockConsumption
@@ -808,6 +811,8 @@ class StockConsumptionSerializer(FlexFieldsModelSerializer):
             "notes",
             "consumed_by_id",
             "consumed_by_display_name",
+            "routine_entry",
+            "routine_name",
             "created_at",
             "updated_at",
             "client_created_at",
@@ -815,6 +820,8 @@ class StockConsumptionSerializer(FlexFieldsModelSerializer):
         read_only_fields = [
             "id",
             "stock",
+            "routine_entry",
+            "routine_name",
             "stock_name",
             "quantity",
             "consumed_lots",
