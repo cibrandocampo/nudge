@@ -54,7 +54,7 @@ before calling it ready.
 ## 6 — CI
 
 `gh pr checks <n> --watch`. Failure → `gh run view <id> --log-failed` (the E2E job uploads a
-`playwright-report` artifact with traces and `e2e-stack.log`), diagnose, fix locally, verify, new
+`playwright-report-<part>` artifact per failed part, with traces and `e2e-stack.log`), diagnose, fix locally, verify, new
 commit, push, watch again. Don't hand a red PR to the user.
 
 ## 7 — Report (in the user's language)

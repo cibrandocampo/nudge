@@ -227,8 +227,9 @@ them.
   `If-Unmodified-Since` as `new Date(iso).toUTCString()`, not ISO (T114).
 - **Forcing a queue `error`** (T155): `setReachable(false)` alone still reaches the server; abort the
   route first, wait for `pending-badge`, swap to a 400, `setReachable(true)` and dispatch `online`.
-- **Accessibility gate** (T138, `e2e/tests/a11y.spec.js`): axe over the audit scenes × Pixel 7,
-  1280 px and Pixel 7 dark; fails on serious/critical; reseeds in `afterAll`. A scene must assert it
+- **Accessibility gate** (T138, `e2e/tests/a11y-<pass>.spec.js` over `a11y/pass.js`): axe over the audit
+  scenes × Pixel 7, 1280 px and Pixel 7 dark, one file per pass so CI runs each on its own runner;
+  fails on serious/critical; each pass reseeds in `afterAll`. A scene must assert it
   reached its state before axe runs; each scene is analysed from `scrollTo(0,0)` (controls straddling
   the sticky header or the fixed bar are reported otherwise).
 - **axe `target-size`** (T141): `pointer-events: none` does not exempt a focusable widget; a target

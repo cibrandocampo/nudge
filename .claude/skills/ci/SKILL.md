@@ -11,7 +11,7 @@ description: GitHub Actions of Nudge — what ci.yml, site-deploy.yml, weekly-re
 changes ──► test-backend ──┐
         │                  ├──► build-backend, build-frontend   (push to main / release only)
         ├─► test-frontend ─┘
-        ├─► test-e2e        (gates the PR; the image builds do not depend on it)
+        ├─► test-e2e ×5     (gates the PR; the image builds do not depend on it)
         └─► audit           (informative: continue-on-error)
 ```
 
@@ -34,7 +34,7 @@ area appears (a new top-level folder that tests depend on), add it to the patter
 |---|---|---|
 | `test-backend` | Python 3.13, installs `backend/requirements.txt` + `dev/requirements.txt` with `--require-hashes`; `ruff check`, `ruff format --check`, `coverage run manage.py test` against Postgres and Redis services; uploads coverage to Codecov | `exec backend ruff check .`, `ruff format --check .`, `coverage run manage.py test` |
 | `test-frontend` | Node 24, npm 11; `npm ci`, `npm run lint -- --max-warnings 0`, `npm run test:coverage` (thresholds in `frontend/vitest.config.js`: statements/functions/lines 95, branches 93); Codecov | `exec frontend npm run lint -- --max-warnings 0`, `npm run test:coverage` |
-| `test-e2e` | Writes a CI `.env`, builds `nudge-e2e`, starts the dev stack with `--profile preview`, waits for backend, dev server and preview, runs both Playwright projects with `--retries=0 --trace=retain-on-failure`; on failure uploads `playwright-report` (report, traces, videos) and `e2e-stack.log`. ~21 min, limit 35 | the E2E command in the `qa` agent (`.claude/agents/qa.md`) |
+| `test-e2e` | Writes a CI `.env`, builds `nudge-e2e`, starts the dev stack with `--profile preview`, waits for backend, dev server and preview, runs both Playwright projects with `--retries=0 --trace=retain-on-failure`. A matrix of five parts, each on its own runner and stack: the three a11y passes (`tests/a11y-<pass>.spec.js`) and the rest in two halves (`--grep-invert @a11y --shard=N/2`); about 10 min in all instead of 20-28 on one runner, limit 25. A new a11y pass needs its own matrix entry, or no part runs it. On failure each part uploads `playwright-report-<part>` (report, traces, videos) and `e2e-stack.log` | the E2E command in the `qa` agent (`.claude/agents/qa.md`) |
 | `audit` | `pip-audit -r backend/requirements.txt --require-hashes`, `npm audit --omit=dev --audit-level=high`; does not block yet | — |
 | `build-backend`, `build-frontend` | buildx with the app version from `git describe --tags`; push to Docker Hub `cibrandocampo/nudge-backend` / `nudge-frontend` | `docker build` of `backend/` / `frontend/` |
 
@@ -68,8 +68,8 @@ Codecov (`codecov.yml`): the patch must reach 95 % (threshold 1 %), the project 
 
 ## A red run
 
-`gh pr checks <n>`, then `gh run view <id> --log-failed`. For E2E, download the `playwright-report`
-artifact (`gh run download <id> -n playwright-report`): open `index.html`, read `e2e-stack.log` for
+`gh pr checks <n>`, then `gh run view <id> --log-failed`. For E2E, download the failed part's
+`playwright-report-<part>` artifact (`gh run download <id> -n playwright-report-<part>`): open `index.html`, read `e2e-stack.log` for
 backend errors, and open a `trace.zip` at https://trace.playwright.dev (processed locally in the
 page). Reproduce locally through Docker before changing anything (`test-discipline`): a CI failure has
 a cause to find, not a retry to add.
