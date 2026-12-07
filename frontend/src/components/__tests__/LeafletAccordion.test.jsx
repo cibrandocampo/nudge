@@ -214,6 +214,17 @@ describe('LeafletAccordion — sections', () => {
     expect(html.innerHTML).toBe('<p>Lea todo el prospecto.</p>')
   })
 
+  it("the leaflet's headings start at h3, below the page's own", async () => {
+    serveLeaflet(
+      ok(leaflet({ sections: [{ key: '0', title: 'Introducción', html: '<h1>Prospecto</h1><h2>Qué es</h2>' }] })),
+    )
+    const { user } = renderAccordion()
+    await user.click(await screen.findByRole('button', { name: 'Introducción' }))
+    const html = screen.getByTestId('leaflet-section-html')
+    expect(within(html).getByRole('heading', { name: 'Prospecto' })).toHaveProperty('tagName', 'H3')
+    expect(within(html).getByRole('heading', { name: 'Qué es' })).toHaveProperty('tagName', 'H4')
+  })
+
   it('opening another section closes the first', async () => {
     serveLeaflet(ok())
     const { user } = renderAccordion()
