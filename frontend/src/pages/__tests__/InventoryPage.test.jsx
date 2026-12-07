@@ -758,3 +758,32 @@ describe('InventoryPage — empty state action (T156)', () => {
     expect(await screen.findByText('This section is not available offline.')).toBeInTheDocument()
   })
 })
+
+describe('InventoryPage — bottle products', () => {
+  const bottles = [
+    { id: 11, label: 'Home', level: 3, opened_on: '2026-12-01', discard_by: null },
+    { id: 12, label: '', level: 0, opened_on: '2026-11-20', discard_by: null },
+  ]
+
+  it('the row button of a bottle asks how much is left, in a sheet; a units row consumes', async () => {
+    const drops = stock({
+      id: 7,
+      name: 'Emadine',
+      kind: 'container',
+      quantity: 1,
+      quantity_available: 1,
+      open_containers: bottles,
+    })
+    mockStocks([drops, stock({ id: 2, name: 'Vitamin D' })])
+    mockGroups([])
+    server.use(http.get(`${BASE}/stock/7/`, () => HttpResponse.json(drops)))
+    const { user } = renderPage()
+    await screen.findByText('Emadine')
+    const row = screen.getByText('Emadine').closest('[data-testid="product-card"]')
+    await user.click(within(row).getByRole('button', { name: 'How much is left?' }))
+    expect(await screen.findByRole('dialog', { name: 'How much Emadine is left?' })).toBeInTheDocument()
+    expect(screen.getAllByRole('slider')).toHaveLength(2)
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  })
+})

@@ -275,3 +275,58 @@ describe('stockRowReasons', () => {
     }
   })
 })
+
+describe('stockRowReasons — a bottle product', () => {
+  // Discard dates are judged against today in UTC (`expiryToday`), so the
+  // fixtures are UTC days too.
+  const day = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10)
+  const bottle = (discard) => ({ id: 1, level: 2, discard_by: discard })
+  const container = (over = {}) => ({
+    kind: 'container',
+    quantity_available: 0,
+    stock_severity: 'ok',
+    expiry_severity: 'ok',
+    quantity_expired: 0,
+    ...over,
+  })
+
+  it('a bottle past its discard date is a reason in red', () => {
+    expect(stockRowReasons(container({ open_containers: [bottle(day(-2))], expiry_severity: 'reached' }))).toEqual([
+      { kind: 'expiry', key: 'container.rowDiscardReached', tone: 'danger' },
+    ])
+  })
+
+  it('a bottle to discard soon says by when', () => {
+    const [reason] = stockRowReasons(
+      container({ open_containers: [bottle(day(40)), bottle(day(10))], expiry_severity: 'soon' }),
+    )
+    expect(reason).toMatchObject({ key: 'container.rowDiscardSoon', tone: 'warning' })
+    expect(reason.params.date).toEqual(expect.any(String))
+  })
+
+  it('without a bottles list the lots speak as usual', () => {
+    expect(stockRowReasons(container({ expiry_severity: 'soon' }))).toEqual([
+      { kind: 'expiry', key: 'inventory.rowExpiringSoon', tone: 'warning' },
+    ])
+  })
+
+  it('a far discard date says nothing; the lots speak as usual', () => {
+    expect(stockRowReasons(container({ open_containers: [bottle(day(90))], expiry_severity: 'soon' }))).toEqual([
+      { kind: 'expiry', key: 'inventory.rowExpiringSoon', tone: 'warning' },
+    ])
+  })
+
+  it('an expired lot outranks a bottle to discard soon', () => {
+    expect(
+      stockRowReasons(
+        container({ open_containers: [bottle(day(10))], expiry_severity: 'reached', quantity_expired: 1 }),
+      ),
+    ).toEqual([{ kind: 'expiry', key: 'inventory.expiredCount', params: { count: 1 }, tone: 'danger' }])
+  })
+
+  it('open bottles keep a low stock with nothing sealed from reading as empty', () => {
+    expect(stockRowReasons(container({ open_containers: [bottle(null)], stock_severity: 'low' }))).toEqual([
+      { kind: 'stock', key: 'inventory.rowLowStock', tone: 'warning' },
+    ])
+  })
+})

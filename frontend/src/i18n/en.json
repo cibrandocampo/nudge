@@ -696,5 +696,10 @@
   "stockForm.kindLocked": "It already has lots or history, so it can no longer change.",
   "routine.form.containerNoUsage": "A dose from a bottle takes nothing off the stock: after each one you can say how much is left.",
   "container.sealedTotal_one": "{{count}} sealed",
-  "container.sealedTotal_other": "{{count}} sealed"
+  "container.sealedTotal_other": "{{count}} sealed",
+  "container.howMuchLeft": "How much is left?",
+  "container.bottlesPerMonth": "{{rate}} bottles a month",
+  "container.bottlesPerMonthShared": "{{rate}} bottles a month (shared)",
+  "container.rowDiscardReached": "a bottle to throw away",
+  "container.rowDiscardSoon": "discard a bottle by {{date}}"
 }

@@ -910,3 +910,90 @@ describe('DashboardPage — empty state action (T156)', () => {
     expect(screen.queryByRole('heading', { name: 'Upcoming' })).not.toBeInTheDocument()
   })
 })
+
+describe('DashboardPage — a routine on a bottle', () => {
+  const bottleRoutine = {
+    id: 5,
+    name: 'Eye drops',
+    next_due_at: new Date(Date.now() - 3600000).toISOString(),
+    created_at: '2025-01-01T00:00:00Z',
+    interval_hours: 8,
+    is_due: true,
+    is_overdue: true,
+    hours_until_due: -1,
+    stock: 7,
+    stock_name: 'Emadine',
+    stock_kind: 'container',
+    stock_usage: 1,
+    stock_quantity: 0,
+    stock_quantity_available: 0,
+  }
+  const bottleStock = {
+    id: 7,
+    name: 'Emadine',
+    kind: 'container',
+    quantity: 0,
+    quantity_available: 0,
+    lots: [],
+    open_containers: [{ id: 11, label: 'Home', level: 3, opened_on: '2026-12-01', discard_by: null }],
+  }
+
+  let activeClient
+  const renderDashboard = () => {
+    const view = renderWithProviders(<DashboardPage />)
+    activeClient = view.queryClient
+    return view
+  }
+
+  beforeEach(() => {
+    reachableRef.current = true
+    server.use(
+      http.get(`${BASE}/dashboard/`, () => HttpResponse.json({ due: [bottleRoutine], upcoming: [] })),
+      http.get(`${BASE}/stock/`, () => HttpResponse.json([bottleStock])),
+      http.get(`${BASE}/stock/7/`, () => HttpResponse.json(bottleStock)),
+    )
+  })
+
+  afterEach(async () => {
+    await waitFor(() => expect(activeClient.isFetching() + activeClient.isMutating()).toBe(0))
+    await clear()
+  })
+
+  const checkOf = () =>
+    within(screen.getByText('Eye drops').closest('[data-testid="routine-card"]')).getByRole('button', {
+      name: 'Mark as done',
+    })
+
+  it('is never refused for lack of units, and its card shows the bottle by name', async () => {
+    renderDashboard()
+    await waitFor(() => expect(screen.getByText('Eye drops')).toBeInTheDocument())
+    const card = screen.getByText('Eye drops').closest('[data-testid="routine-card"]')
+    expect(within(card).getByTestId('stock-line')).toHaveTextContent('Emadine')
+    expect(within(card).getByTestId('stock-line')).not.toHaveTextContent('×')
+    expect(checkOf()).not.toHaveAttribute('aria-disabled')
+  })
+
+  it('the done toast offers "How much is left?" beside Undo, which opens the bottles sheet', async () => {
+    server.use(http.post(`${BASE}/routines/5/log/`, () => HttpResponse.json({ id: 78 }, { status: 201 })))
+    const { user } = renderDashboard()
+    await waitFor(() => expect(screen.getByText('Eye drops')).toBeInTheDocument())
+    await user.click(checkOf())
+    const toast = (await screen.findByText('Marked as done')).closest('[role="status"]')
+    expect(within(toast).getByRole('button', { name: 'Undo' })).toBeInTheDocument()
+    await user.click(within(toast).getByRole('button', { name: 'How much is left?' }))
+    expect(await screen.findByRole('dialog', { name: 'How much Emadine is left?' })).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  })
+
+  it('queued offline, the toast still offers "How much is left?"', async () => {
+    server.use(mockNetworkError('post', '/routines/5/log/'))
+    const { user } = renderDashboard()
+    await waitFor(() => expect(screen.getByText('Eye drops')).toBeInTheDocument())
+    await user.click(checkOf())
+    const toast = (await screen.findByText("Done — will be saved when you're back online")).closest('[role="status"]')
+    expect(within(toast).getByRole('button', { name: 'How much is left?' })).toBeInTheDocument()
+    expect(within(toast).queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument()
+    await screen.findByTestId('sync-status-badge')
+  })
+})

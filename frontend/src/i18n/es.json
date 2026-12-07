@@ -696,5 +696,10 @@
   "stockForm.kindLocked": "Ya tiene lotes o historial, así que no se puede cambiar.",
   "routine.form.containerNoUsage": "Una toma de un envase no descuenta nada: tras cada una puedes indicar cuánto queda.",
   "container.sealedTotal_one": "{{count}} cerrado",
-  "container.sealedTotal_other": "{{count}} cerrados"
+  "container.sealedTotal_other": "{{count}} cerrados",
+  "container.howMuchLeft": "¿Cuánto queda?",
+  "container.bottlesPerMonth": "{{rate}} envases al mes",
+  "container.bottlesPerMonthShared": "{{rate}} envases al mes (compartido)",
+  "container.rowDiscardReached": "un envase para tirar",
+  "container.rowDiscardSoon": "tirar un envase antes del {{date}}"
 }

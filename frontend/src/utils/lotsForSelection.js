@@ -166,6 +166,9 @@ export function needsLotChoice(groups) {
  */
 export function routineLotDecision(routine, stock, today) {
   if (!routine?.stock) return { action: 'log' }
+  // A dose from a bottle takes nothing off the lots: never a lot to choose,
+  // never refused for lack of units.
+  if (routine.stock_kind === 'container' || stock?.kind === 'container') return { action: 'log' }
   if (!Array.isArray(stock?.lots)) {
     return routine.requires_lot_selection ? { action: 'unavailable' } : { action: 'log' }
   }
