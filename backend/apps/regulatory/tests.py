@@ -1198,7 +1198,7 @@ class LinkRegulatoryStocksCommandTests(TestCase):
 
 @override_settings(DEBUG=True)
 class SeedRegulatoryDataTests(TestCase):
-    """The seed links three stocks to recorded AEMPS data — and stays offline."""
+    """The seed links five stocks to recorded AEMPS data — and stays offline."""
 
     def setUp(self):
         with (
@@ -1232,12 +1232,20 @@ class SeedRegulatoryDataTests(TestCase):
         ibuprofen = Stock.objects.get(name="Ibuprofen 600mg")
         self.assertFalse(MedicineLeaflet.objects.filter(medicine=ibuprofen.presentation.medicine).exists())
 
-    def test_links_the_three_regulatory_stocks_with_a_baseline(self):
+    def test_links_the_five_regulatory_stocks_with_a_baseline(self):
         linked = Stock.objects.filter(presentation__isnull=False)
         self.assertEqual(
             sorted(linked.values_list("name", "presentation__code")),
-            [("Fast-acting insulin", FIASP_CN), ("Hidroferol drops", HIDROFEROL_CN), ("Ibuprofen 600mg", "661426")],
+            [
+                ("Avancort nasal spray", "765607"),
+                ("Emadine eye drops", "753608"),
+                ("Fast-acting insulin", FIASP_CN),
+                ("Hidroferol drops", HIDROFEROL_CN),
+                ("Ibuprofen 600mg", "661426"),
+            ],
         )
+        # Every medicine had its shelf-life section looked for (recorded or not).
+        self.assertFalse(Medicine.objects.filter(shelf_life_fetched_at__isnull=True).exists())
         self.assertFalse(Presentation.objects.filter(fetched_at__isnull=True).exists())
         self.assertEqual(set(Presentation.objects.values_list("fetch_status", flat=True)), {"ok"})
 
@@ -1265,8 +1273,8 @@ class SeedRegulatoryDataTests(TestCase):
 
     def test_reseeding_replaces_the_catalogue(self):
         call_command("seed", stdout=io.StringIO())
-        self.assertEqual(Presentation.objects.count(), 3)
-        self.assertEqual(Medicine.objects.count(), 3)
+        self.assertEqual(Presentation.objects.count(), 5)
+        self.assertEqual(Medicine.objects.count(), 5)
         self.assertEqual(SafetyNotice.objects.count(), 3)
         self.assertEqual(MedicineLeaflet.objects.count(), 2)
 

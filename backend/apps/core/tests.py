@@ -1,6 +1,7 @@
 import importlib
 import os
 from datetime import datetime, timezone
+from decimal import Decimal
 from io import StringIO
 from unittest import mock
 
@@ -10,6 +11,7 @@ from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.test import RequestFactory, TestCase, override_settings
 from django.urls import clear_url_caches
+from django.utils import timezone as dj_timezone
 from rest_framework import serializers as drf_serializers
 from rest_framework.permissions import AllowAny
 from rest_framework.test import APIRequestFactory, APITestCase
@@ -25,6 +27,7 @@ from apps.idempotency.models import IdempotencyRecord
 from apps.notifications.models import PushSubscription
 from apps.routines.exceptions import DomainError, InsufficientStock, InvalidLotSelection, LotUnavailable
 from apps.routines.models import (
+    OpenContainer,
     Routine,
     RoutineEntry,
     Stock,
@@ -248,6 +251,7 @@ class SeedCommandTest(TestCase):
         "IPL hair removal",
         "Descale coffee machine",
         "Take birth control pill",
+        "Eye drops",
     }
 
     EXPECTED_STOCK_NAMES = {
@@ -264,6 +268,8 @@ class SeedCommandTest(TestCase):
         "Orchid fertilizer",
         "Descaler tablets",
         "Birth control pills",
+        "Emadine eye drops",
+        "Avancort nasal spray",
     }
 
     def test_creates_expected_fixture(self):
@@ -278,11 +284,13 @@ class SeedCommandTest(TestCase):
 
         # 3 demo users (cibran/maria/laura) plus the seeded admin = 4 total.
         self.assertEqual(User.objects.filter(is_superuser=False).count(), 3)
-        self.assertEqual(Routine.objects.count(), 10)
-        self.assertEqual(Stock.objects.count(), 13)
-        # 25 = 23 + SEN-NEW (the mixed stock) + the opened Paracetamol box (T127).
-        self.assertEqual(StockLot.objects.count(), 25)
-        self.assertEqual(RoutineEntry.objects.count(), 50)
+        # 11 and 15 since the container stocks added "Eye drops", Emadine and Avancort.
+        self.assertEqual(Routine.objects.count(), 11)
+        self.assertEqual(Stock.objects.count(), 15)
+        # 27 = 23 + SEN-NEW (the mixed stock) + the opened Paracetamol box (T127)
+        # + the sealed bottles of Emadine and Avancort.
+        self.assertEqual(StockLot.objects.count(), 27)
+        self.assertEqual(RoutineEntry.objects.count(), 51)
         # 8 = 6 + the two Metformin consumptions that give history a serialised
         # snapshot and a pre-serial one.
         self.assertEqual(StockConsumption.objects.count(), 8)
@@ -447,6 +455,31 @@ class SeedCommandTest(TestCase):
         call_command("seed")
         self.assertEqual(set(Routine.objects.values_list("name", flat=True)), self.EXPECTED_ROUTINE_NAMES)
         self.assertEqual(set(Stock.objects.values_list("name", flat=True)), self.EXPECTED_STOCK_NAMES)
+
+    def test_emadine_is_a_bottle_product_with_two_open_bottles_and_an_estimate(self):
+        """The container-stocks showcase: one sealed bottle, "Home" at 3/4, an
+        unnamed one on Reserve 4 days from its discard-by date, and readings
+        that give a run-out date. Its routine consumes nothing."""
+        call_command("seed")
+        emadine = Stock.objects.get(name="Emadine eye drops")
+        self.assertEqual(emadine.kind, Stock.Kind.CONTAINER)
+        self.assertEqual((emadine.use_within_days, emadine.use_within_set), (28, True))
+        self.assertEqual(emadine.quantity, 1)
+        bottles = {bottle.label: bottle for bottle in emadine.open_containers.all()}
+        self.assertEqual(bottles["Home"].level, OpenContainer.Level.THREE_QUARTERS)
+        self.assertEqual(bottles[""].level, OpenContainer.Level.RESERVE)
+        self.assertEqual((bottles[""].discard_by - dj_timezone.localdate()).days, 4)
+        self.assertEqual(emadine.level_readings.count(), 4)
+        self.assertEqual(emadine.remaining_quarters(), Decimal("7.5"))
+        self.assertEqual(Routine.objects.get(name="Eye drops").stock, emadine)
+
+    def test_avancort_waits_for_its_container_offer(self):
+        call_command("seed")
+        avancort = Stock.objects.get(name="Avancort nasal spray")
+        self.assertEqual(avancort.kind, Stock.Kind.CONTAINER)
+        self.assertEqual((avancort.quantity, avancort.use_within_set), (1, False))
+        self.assertTrue(avancort.container_offer_pending)
+        self.assertEqual(list(Stock.objects.filter(container_offer_pending=True)), [avancort])
 
     def test_change_pump_cannula_is_blocked_by_empty_cannulas(self):
         """`Change pump cannula` must be vinculated to a stock summing 0 units."""

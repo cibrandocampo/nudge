@@ -2,9 +2,9 @@
 /*
  * Regenerate docs/screenshots/*.png for the README and the landing.
  *
- * Fifteen scenes captured in a single run from the unified seed
- * fixture (`manage.py seed` — cibran + maria + laura, 12 stocks,
- * 10 routines, 50 entries). Seeding is the Makefile target's
+ * Sixteen scenes captured in a single run from the unified seed
+ * fixture (`manage.py seed` — cibran + maria + laura, 15 stocks,
+ * 11 routines). Seeding is the Makefile target's
  * responsibility — this script only logs in and captures.
  *
  * Env:
@@ -14,7 +14,7 @@
  *   DEMO_PASSWORD         Required. Fails fast if missing.
  *
  * Scenes: login, dashboard, dashboard-sharing, routine-detail,
- * new-routine, inventory, stock-detail, history, settings,
+ * new-routine, inventory, stock-detail, bottles, history, settings,
  * shared-dashboard, offline-banner, conflict-modal, lot-selection,
  * scan-lot, pending-actions.
  *
@@ -82,6 +82,12 @@ async function screenshot(page, name) {
 
 async function login(page, email, password) {
   await page.goto(`${BASE}/login`)
+  // A context that already holds the session is sent from /login to the
+  // dashboard (#192): there is no form to fill.
+  // The form shows for a moment while the session is restored: decide once the
+  // page has settled.
+  await page.waitForLoadState('networkidle')
+  if (!new URL(page.url()).pathname.startsWith('/login')) return
   await page.getByPlaceholder('Email').fill(email)
   await page.getByRole('button', { name: 'Continue' }).click()
   await page.getByPlaceholder('Password').fill(password)
@@ -210,6 +216,13 @@ async function main() {
     await page.goto(`${BASE}/inventory/${metformin.id}`)
     await page.waitForLoadState('networkidle')
     await screenshot(page, 'stock-detail')
+
+    // 8b. Bottles — Emadine eye drops, tracked by bottle: two open bottles with
+    //     their fuel-gauge dials, one on Reserve and due to be thrown away.
+    const emadine = stocks.find((s) => s.name === 'Emadine eye drops')
+    await page.goto(`${BASE}/inventory/${emadine.id}`)
+    await page.getByRole('heading', { name: 'Open bottles' }).scrollIntoViewIfNeeded()
+    await screenshot(page, 'bottles')
 
     // 9. History.
     await page.goto(`${BASE}/history`)

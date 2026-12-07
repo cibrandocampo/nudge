@@ -427,6 +427,41 @@ export const SCENES = [
   },
 
   {
+    // Container stocks: a bottle product's open bottles and their dials.
+    id: 'product__bottles',
+    user: 'user1',
+    run: async ({ page, ids }) => {
+      await go(page, `/inventory/${ids.stock(S.emadine)}`)
+      await expect(page.getByRole('heading', { name: 'Open bottles' })).toBeVisible()
+      await expect(page.getByRole('slider')).toHaveCount(2)
+    },
+  },
+  {
+    // The same dials in the sheet the inventory row opens.
+    id: 'inventory__bottles-sheet',
+    user: 'user1',
+    run: async ({ page }) => {
+      await go(page, '/inventory')
+      await page.locator('[data-testid="stock-filter-chip"][data-chip="all"]').click()
+      const row = page.getByTestId('product-card').filter({ hasText: S.emadine }).first()
+      // The row's side button sits under the row (a swipe reveals it): press it.
+      await row.getByRole('button', { name: 'How much is left?' }).focus()
+      await page.keyboard.press('Enter')
+      await expect(page.getByTestId('container-sheet')).toBeVisible()
+    },
+  },
+  {
+    // The agency's suggestion: track it by bottle, quoting its sentence.
+    id: 'product__container-offer',
+    user: 'user1',
+    run: async ({ page, ids }) => {
+      await go(page, `/inventory/${ids.stock(S.avancort)}`)
+      await expect(page.getByTestId('container-offer')).toBeVisible()
+      await expect(page.getByTestId('container-offer-text')).toBeVisible()
+    },
+  },
+
+  {
     id: 'stock-form__new',
     user: 'user1',
     run: async ({ page }) => {

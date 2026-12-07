@@ -15,6 +15,15 @@ them.
   `(lot_number, expiry_date)` group). The frontend mirror is `consumptionOrder(lots, expiryToday())`
   in `utils/lotsForSelection.js`, used by the picker and the optimistic consume; the picker asks for
   the lot, never the box (T125).
+- **Container stocks** (`docs/plans/container-stocks.md`, T234–T242): `Stock.kind` `units` /
+  `container` (locked once `has_history()`). Opening a bottle is a one-unit `StockConsumption`
+  (consumption order, Undo for free) that creates an `OpenContainer`; its level is 0 Reserve … 4
+  Full, set by the user only (never counted). Each change writes a `LevelReading`
+  (`remaining_quarters` = sealed × 4 + levels, Reserve ½); the estimate is the sum of the drops over
+  the 60-day window, ≥ 2 readings ≥ 2 days apart. A routine on a bottle never consumes and is never
+  refused (`log`, `routineLotDecision`, `RoutineCard`). The CIMA suggestion
+  (`container_offer_pending`) comes from the form (`Medicine.form_simplified`) and section 6.3
+  (`parse_use_within`), raised by the backend, cleared only by the owner's answer.
 - **Lot selection on routines**: confirming a routine that consumes lot-numbered stock opens
   `LotConsumeModal` (one step, the lot). Backend: `consumed_lots` JSONField on `RoutineEntry`,
   `requires_lot_selection` on `Routine`.
@@ -243,6 +252,12 @@ them.
   times in the seed); diff the md5s and review what really changed. A feature that only renders with
   data is absent unless the seed creates it.
 
+- **The stock viewset prefetches the unfinished bottles into `_unfinished_containers`**
+  (`to_attr`), so `stock.open_containers` keeps meaning every bottle. Read open bottles through
+  `unfinished_containers(stock)` / `Stock.remaining_quarters()`, never `open_containers.all()` in a
+  serializer. `Stock.record_level()` reads a fresh row: the viewset's instance has its lots
+  prefetched before the change being recorded.
+
 ### Docker and git
 
 - **Always `--env-file .env`** with the dev compose: without it `POSTGRES_PASSWORD` is blank.
@@ -317,6 +332,8 @@ them.
   #163–#173, the 6 bugs fixed in #177). Phase 4a (idempotency reserve-first) merged in #178; phase 4b
   (refresh token in an httpOnly cookie, T081–T083) in #180. Phone pass and its fixes (#186–#193),
   release docs (#195): **v2.10.0 released 2026-12-06**. The plan is complete.
+- **Container stocks** (`docs/plans/container-stocks.md`, `feat/container-stocks`, T234–T242,
+  2026-12-07): bottles with a fuel-gauge dial; phone checks in `docs/tasks/PHONE_QA_PENDING.md`.
 - **UX roadmap** (`docs/plans/ux-audit-roadmap.md`): phases 1–3 done (T144–T158, T207–T214); phase 4
   next. The audit report is `docs/plans/frontend-ux-audit-report.md`; its captures and tools
   (`docs/plans/frontend-ux-audit/`, local only) include `tools/palette.mjs`, which re-checks a palette

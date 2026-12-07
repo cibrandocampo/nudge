@@ -1,5 +1,20 @@
 # Upgrading Nudge
 
+## Next release (after v2.10.0) — bottles with a level
+
+Nothing to do: `docker compose pull && docker compose up -d`. The migrations
+apply on start and are additive — every existing product stays counted in
+units, exactly as before.
+
+- **Bottle products.** A product can now be tracked by bottle (syrups, drops,
+  sprays, creams): choose it in the product form, or accept the suggestion.
+- **The suggestion for products already linked to CIMA** comes after the first
+  daily sync following the upgrade: that run reads each medicine's
+  pharmaceutical form and the "period of validity" section of its summary of
+  product characteristics (one more request per medicine, through the usual
+  throttle). With `REGULATORY_FETCH_ENABLED=False` no suggestion is raised; the
+  kind can still be chosen by hand.
+
 ## v2.9.x → v2.10.0
 
 Four things, in this order. Only the first needs care; the rest is automatic

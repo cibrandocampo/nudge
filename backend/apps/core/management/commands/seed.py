@@ -57,6 +57,8 @@ from apps.regulatory import services as regulatory
 from apps.regulatory.clients import aemps
 from apps.regulatory.models import Medicine, MedicineLeaflet, Presentation, SafetyNotice, SupplyProblem
 from apps.routines.models import (
+    LevelReading,
+    OpenContainer,
     Routine,
     RoutineEntry,
     Stock,
@@ -608,6 +610,61 @@ class Command(BaseCommand):
             lot_number="BCP-2026",
         )
 
+        # Emadine eye drops — a bottle product (docs/plans/container-stocks.md):
+        # counted by bottle, used within 28 days of opening. Two bottles open
+        # ("Home" at 3/4, an unnamed one on Reserve and 4 days from its
+        # discard-by date) and one sealed. Readings over three weeks give it a
+        # run-out estimate. Linked to its CIMA record in `_create_regulatory`.
+        stocks["emadine"] = Stock.objects.create(
+            user=cibran,
+            name="Emadine eye drops",
+            group=groups[("cibran", "Medicine cabinet")],
+            national_code="753608",
+            national_code_source=aemps.SOURCE,
+            kind=Stock.Kind.CONTAINER,
+            use_within_days=28,
+            use_within_set=True,
+        )
+        StockLot.objects.create(
+            stock=stocks["emadine"], quantity=1, expiry_date=today + timedelta(days=300), lot_number="EMA-1"
+        )
+        for label, opened_days_ago, level in (
+            ("Home", 9, OpenContainer.Level.THREE_QUARTERS),
+            ("", 24, OpenContainer.Level.RESERVE),
+        ):
+            OpenContainer.objects.create(
+                stock=stocks["emadine"],
+                label=label,
+                opened_on=today - timedelta(days=opened_days_ago),
+                level=level,
+                lot_number="EMA-1",
+                expiry_date=today + timedelta(days=300),
+                opened_by=cibran,
+            )
+        now = timezone.now()
+        for days_ago, quarters in ((21, "11.5"), (14, "10"), (7, "9"), (0, "7.5")):
+            LevelReading.objects.create(
+                stock=stocks["emadine"],
+                remaining_quarters=quarters,
+                recorded_by=cibran,
+                recorded_at=now - timedelta(days=days_ago),
+            )
+
+        # Avancort nasal spray — a bottle product with one sealed bottle whose
+        # period after opening is not set yet: CIMA's suggestion ("2 months once
+        # opened", quoting its summary of product characteristics) is pending.
+        stocks["avancort"] = Stock.objects.create(
+            user=cibran,
+            name="Avancort nasal spray",
+            group=groups[("cibran", "Medicine cabinet")],
+            national_code="765607",
+            national_code_source=aemps.SOURCE,
+            kind=Stock.Kind.CONTAINER,
+        )
+        StockLot.objects.create(
+            stock=stocks["avancort"], quantity=1, expiry_date=today + timedelta(days=500), lot_number="AVC-1"
+        )
+
         # Each owner's category also lives in UserStockGroup, the source of truth.
         for stock in stocks.values():
             if stock.group_id:
@@ -625,7 +682,7 @@ class Command(BaseCommand):
     # ── Regulatory data ─────────────────────────────────────────────────────
 
     def _create_regulatory(self, stocks):
-        """Link three stocks to real AEMPS data, without the network.
+        """Link five stocks to real AEMPS data, without the network.
 
         Each recorded answer goes through the client's parser and
         `apply_presentation`, the path a live fetch takes, so `fetched_at` is
@@ -634,21 +691,32 @@ class Command(BaseCommand):
         - Fast-acting insulin: active supply problem, official-name offer pending.
         - Hidroferol drops: two safety notices, typed national code.
         - Ibuprofen 600mg: ordinary marketed medicine, code from its NTIN.
+        - Emadine eye drops: a bottle product, its period after opening
+          confirmed (4 weeks, as its summary of product characteristics says).
+        - Avancort nasal spray: a bottle product with no period after opening
+          yet, so the container offer ("2 months once opened") is raised by the
+          same path a real fetch takes.
 
-        The insulin and Hidroferol also get their recorded leaflets. Ibuprofen
-        has none, so its leaflet is fetched the first time it is refreshed.
+        Every medicine also gets its recorded shelf-life section (6.3) where
+        there is one, which is what raises that offer.
+
+        The insulin and Hidroferol also get their recorded leaflets; the others
+        have none, so theirs is fetched the first time they are refreshed.
         """
-        for key in ("fast_insulin", "hidroferol", "ibuprofen"):
+        for key in ("fast_insulin", "hidroferol", "ibuprofen", "emadine", "avancort"):
             code = stocks[key].national_code
             data = aemps.parse_recorded(code, _CIMA_FIXTURES)
             presentation = Presentation.objects.create(source=aemps.SOURCE, code=code)
             # No background leaflet fetch: the seed must never reach the agency.
             presentation = regulatory.apply_presentation(presentation.pk, data, enqueue_leaflet=False)
-            if key != "ibuprofen":
+            if key in ("fast_insulin", "hidroferol"):
                 medicine = presentation.medicine
                 regulatory.apply_leaflet(medicine.pk, aemps.parse_recorded_leaflet(medicine.code, _CIMA_FIXTURES))
             # Background-style write: the seeded `updated_at` stays as created.
             Stock.objects.filter(pk=stocks[key].pk).update(presentation=presentation)
+            # After the link, as a live fetch of the documents would land.
+            medicine = presentation.medicine
+            regulatory.apply_shelf_life(medicine.pk, aemps.parse_recorded_shelf_life(medicine.code, _CIMA_FIXTURES))
 
         # Exactly one pending offer, on a stock only `regulatory.spec` opens.
         Stock.objects.filter(pk=stocks["fast_insulin"].pk).update(name_offer_pending=True)
@@ -706,6 +774,16 @@ class Command(BaseCommand):
             reminder_mode="intensive",
             reminder_interval_minutes=60,
             respect_quiet_hours=False,
+        )
+
+        # Eye drops — every 12 hours from the Emadine bottle: completing it
+        # takes nothing off the stock and offers "How much is left?".
+        routines["eye_drops"] = Routine.objects.create(
+            user=cibran,
+            name="Eye drops",
+            interval_hours=12,
+            stock=stocks["emadine"],
+            stock_usage=1,
         )
 
         # ── Cibran — shared with maria ──────────────────────────────────────
@@ -815,6 +893,8 @@ class Command(BaseCommand):
             (routines["change_cannula"], cibran, "due", 8),
             (routines["replace_sensor"], cibran, "upcoming", 2),
             (routines["take_antihistamine"], cibran, "due", 14),
+            # One entry: enough to be upcoming without filling the history screenshot.
+            (routines["eye_drops"], cibran, "upcoming", 1),
             (routines["change_brita"], cibran, "due", 2),
             (routines["fertilize_orchid"], cibran, "upcoming", 2),
             (routines["water_cactus"], cibran, "due", 1),

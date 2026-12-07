@@ -280,3 +280,27 @@ What the refuting changed:
   reads `Medicine.raw`. Rolling back drops the new tables and fields with no effect on lots.
 - **The extra CIMA request** per medicine goes through the existing throttle and the fetch's retry
   policy, and is skipped with `REGULATORY_FETCH_ENABLED=False`.
+
+## Implemented
+
+**2026-12-07**, `feat/container-stocks`, T234–T242. Deviations from the design above and decisions taken
+while building:
+
+- **The gauge is a dial you drag** (T242, the owner's request after seeing five buttons): a half-circle
+  fuel gauge, R on the left, F on the right, a needle that snaps to the five levels with a 40 ms tick per
+  level crossed (the same felt tick as a swipe), saved on release; a `role="slider"` for keyboard and
+  screen readers. Its labels scale with the dial, not with «Text size» (a recorded exception in
+  `frontend-patterns`).
+- **The CIMA offer is a prompt of its own** (`ContainerOfferModal`), asked once after the name offer:
+  the kind (only while it can change) and the period, quoting the agency's sentence. An offer with
+  nothing left to ask (a units stock that already has lots) is cleared without being shown.
+- **Existing linked stocks get the offer at the first daily sync**, when the shelf-life section is
+  read for the first time (`_refresh_shelf_lives`), not in the data migration, which only fills the
+  form from `Medicine.raw`. With `REGULATORY_FETCH_ENABLED=False` nothing is suggested.
+- **«Consume 1» is hidden on a bottle product's page**, and its inventory swipe opens the bottles
+  sheet; the consume endpoint still accepts a bottle (throwing a sealed one away).
+- **The inventory row shows one dial** (the emptiest bottle) and «+N»: two dials pushed the name out at
+  320 px with Extra large text. The sealed count is on the second line.
+- **The estimate** sums the drops between consecutive readings over 60 days (an increase is an opening
+  or an undo, never consumption) and needs two readings at least two days apart.
+- Phone checks: `docs/tasks/PHONE_QA_PENDING.md`, sections T239, T240 and T242.

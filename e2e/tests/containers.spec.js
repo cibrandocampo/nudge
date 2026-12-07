@@ -1,0 +1,182 @@
+import { test, expect } from '@playwright/test'
+import {
+  SEED,
+  expectPendingBadge,
+  goOffline,
+  goOnline,
+  goToDashboard,
+  goToInventory,
+  goToStockDetail,
+  loginAsUser1,
+  resetSeed,
+  routineCard,
+  stockCard,
+  waitForSyncDrain,
+} from './helpers.js'
+
+/**
+ * Container stocks (docs/plans/container-stocks.md): a bottle product's open
+ * bottles, their dial, opening and emptying, the inventory swipe, the routine
+ * toast, the CIMA suggestion and an offline level change. Real touch events for
+ * the dial and the swipe (CDP), like swipe-to-consume.spec.
+ */
+test.use({ viewport: { width: 412, height: 915 }, hasTouch: true, isMobile: true })
+
+const EMADINE = SEED.containers.emadine
+const bottles = (page) => page.getByTestId('open-container')
+const dial = (page, name) => page.getByRole('slider', { name: `How much is left in ${name}` })
+const isLevelPatch = (r) => /\/stock\/\d+\/containers\/\d+\/$/.test(r.url()) && r.request().method() === 'PATCH'
+
+/** Touch-drag from one point to another in `steps` moves, then lift. */
+async function drag(page, from, to, steps = 10) {
+  const cdp = await page.context().newCDPSession(page)
+  const touch = (type, x, y) =>
+    cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] })
+  await touch('touchStart', from.x, from.y)
+  for (let i = 1; i <= steps; i += 1) {
+    await touch('touchMove', from.x + ((to.x - from.x) * i) / steps, from.y + ((to.y - from.y) * i) / steps)
+    await page.waitForTimeout(16)
+  }
+  await touch('touchEnd')
+}
+
+test.describe('Container stocks', () => {
+  test.beforeEach(async ({ page, context }) => {
+    await resetSeed(context)
+    await loginAsUser1(page)
+  })
+
+  test('the product page shows the open bottles with their dials and the sealed count', async ({ page }) => {
+    await goToStockDetail(page, 'emadine')
+    await expect(page.getByRole('heading', { name: 'Open bottles' })).toBeVisible()
+    await expect(bottles(page)).toHaveCount(2)
+    await expect(dial(page, EMADINE.home.label)).toHaveAttribute('aria-valuetext', '¾')
+    await expect(page.getByText(`${EMADINE.sealed} sealed`).first()).toBeVisible()
+    await expect(page.getByTestId('consume-one')).toHaveCount(0)
+    // The unnamed bottle is 4 days from its discard-by date: amber.
+    const reserveBottle = bottles(page).filter({ has: page.getByRole('slider', { name: /Opened/ }) })
+    await expect(reserveBottle).toHaveAttribute('data-severity', 'soon')
+  })
+
+  test('dragging the needle to F saves Full once, on release', async ({ page }) => {
+    await goToStockDetail(page, 'emadine')
+    const gauge = dial(page, EMADINE.home.label)
+    await gauge.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+    const box = await gauge.boundingBox()
+    let patches = 0
+    page.on('request', (r) => {
+      if (/\/containers\/\d+\/$/.test(r.url()) && r.method() === 'PATCH') patches += 1
+    })
+    const saved = page.waitForResponse(isLevelPatch)
+    // From the top of the dial (½) to its right end (F).
+    await drag(
+      page,
+      { x: box.x + box.width / 2, y: box.y + box.height * 0.2 },
+      { x: box.x + box.width - 4, y: box.y + box.height * 0.82 },
+    )
+    const response = await saved
+    expect(response.ok()).toBe(true)
+    expect(JSON.parse(response.request().postData()).level).toBe(4)
+    await expect(gauge).toHaveAttribute('aria-valuetext', 'Full')
+    expect(patches).toBe(1)
+  })
+
+  test('emptying the bottle on Reserve asks to open another, which opens a full one', async ({ page }) => {
+    await goToStockDetail(page, 'emadine')
+    const reserveBottle = bottles(page).filter({ has: page.getByRole('slider', { name: /Opened/ }) })
+    await reserveBottle.getByRole('button', { name: /is empty/ }).click()
+    await expect(page.getByRole('dialog', { name: `${SEED.stocks.emadine} is finished` })).toBeVisible()
+    const opened = page.waitForResponse((r) => /\/containers\/$/.test(r.url()) && r.request().method() === 'POST')
+    await page.getByRole('button', { name: 'Yes, today' }).click()
+    expect((await opened).ok()).toBe(true)
+    await expect(bottles(page)).toHaveCount(2)
+    await expect(page.getByText('No sealed bottle left.')).toBeVisible()
+    await expect(page.getByTestId('toast-success').getByRole('button', { name: 'Undo' })).toBeVisible()
+  })
+
+  test('opening with a name, then Undo, gives the sealed bottle back', async ({ page }) => {
+    await goToStockDetail(page, 'emadine')
+    await page.getByTestId('open-container-button').click()
+    await page.getByRole('textbox', { name: /Name/ }).fill('Bag')
+    await page.getByRole('button', { name: 'Open', exact: true }).click()
+    await expect(dial(page, 'Bag')).toHaveAttribute('aria-valuetext', 'Full')
+    await page.getByTestId('toast-success').getByRole('button', { name: 'Undo' }).click()
+    await expect(dial(page, 'Bag')).toHaveCount(0)
+    await expect(page.getByTestId('open-container-button')).toContainText('1 sealed')
+  })
+
+  test('swiping a bottle row in the inventory opens the sheet and takes nothing', async ({ page }) => {
+    await goToInventory(page)
+    const row = stockCard(page, 'emadine').first()
+    await expect(row.getByTestId('row-bottles').getByRole('img', { name: 'Level: Reserve' })).toBeVisible()
+    let consumed = false
+    page.on('request', (r) => {
+      if (/\/consume\/$/.test(r.url())) consumed = true
+    })
+    const link = row.getByTestId('row-open-detail')
+    await link.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+    const box = await link.boundingBox()
+    const y = box.y + box.height / 2
+    await drag(page, { x: box.x + box.width / 3, y }, { x: box.x + box.width / 3 + 240, y }, 12)
+    await expect(page.getByTestId('container-sheet')).toBeVisible()
+    await expect(page.getByTestId('container-sheet').getByRole('slider')).toHaveCount(2)
+    expect(consumed).toBe(false)
+  })
+
+  test('the inventory row says a bottle is to be discarded soon', async ({ page }) => {
+    await goToInventory(page)
+    await expect(stockCard(page, 'emadine').first().getByTestId('row-reason')).toContainText('discard a bottle by')
+  })
+
+  test('completing the eye-drops routine offers "How much is left?" beside Undo', async ({ page }) => {
+    await goToDashboard(page)
+    const card = routineCard(page, 'eyeDrops')
+    await expect(card.getByTestId('stock-line')).toHaveText(SEED.stocks.emadine)
+    // On a phone the check sits under the card (the swipe reveals it): press it.
+    await card.getByRole('button', { name: 'Mark as done' }).focus()
+    await page.keyboard.press('Enter')
+    const toast = page.getByTestId('toast-success')
+    await expect(toast.getByRole('button', { name: 'Undo' })).toBeVisible()
+    await toast.getByRole('button', { name: 'How much is left?' }).click()
+    await expect(page.getByRole('dialog', { name: `How much ${SEED.stocks.emadine} is left?` })).toBeVisible()
+  })
+
+  test('a level set offline is queued and synced when back online', async ({ page, context }) => {
+    await goToStockDetail(page, 'emadine')
+    await goOffline(page, context)
+    const gauge = dial(page, EMADINE.home.label)
+    await gauge.focus()
+    await page.keyboard.press('ArrowLeft')
+    await expect(gauge).toHaveAttribute('aria-valuetext', '½')
+    await expectPendingBadge(page, { count: 1 })
+    await goOnline(page, context)
+    await waitForSyncDrain(page)
+    await page.reload()
+    await expect(dial(page, EMADINE.home.label)).toHaveAttribute('aria-valuetext', '½')
+  })
+
+  test('the CIMA suggestion sets the Avancort period after opening, as the owner corrects it', async ({ page }) => {
+    await goToStockDetail(page, 'avancort')
+    const offer = page.getByTestId('container-offer')
+    await expect(offer).toBeVisible()
+    // Already a bottle product: only the period is asked, not the kind.
+    await expect(offer.getByRole('checkbox', { name: /says it is a/ })).toHaveCount(0)
+    await expect(offer.getByTestId('container-offer-text')).toContainText(SEED.regulatory.avancort.shelfLifeSentence)
+    await expect(offer.getByRole('spinbutton', { name: 'Amount' })).toHaveValue('2')
+    await expect(offer.getByRole('combobox', { name: 'Unit' })).toHaveValue('months')
+    // The owner corrects the period: 3 months instead of the 2 read.
+    await offer.getByRole('spinbutton', { name: 'Amount' }).fill('3')
+    const answered = page.waitForResponse(
+      (r) => /\/container-offer\/$/.test(r.url()) && r.request().method() === 'POST',
+    )
+    await offer.getByRole('button', { name: 'Confirm' }).click()
+    const answer = await answered
+    expect(JSON.parse(answer.request().postData())).toEqual({ accept: true, kind: 'container', use_within_days: 90 })
+    const saved = await answer.json()
+    expect(saved).toMatchObject({ kind: 'container', use_within_days: 90, use_within_set: true })
+    await expect(offer).toHaveCount(0)
+    await page.reload()
+    await expect(page.getByTestId('container-offer')).toHaveCount(0)
+    await expect(page.getByRole('heading', { name: 'Open bottles' })).toBeVisible()
+  })
+})

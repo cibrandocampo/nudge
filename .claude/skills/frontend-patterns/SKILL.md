@@ -224,6 +224,10 @@ that is small on purpose takes `buttons.hit` (an invisible 44 × 44 `::after`). 
 
 ### Exceptions kept for now
 
+- **The fuel-gauge dial's labels** (`FuelGauge`, T242: R ¼ ½ ¾ F) are SVG text sized by the
+  dial's viewBox, not `--fs-*` tokens: they scale with the dial (max 16 rem), not with «Text size».
+  The level is also the slider's `aria-valuetext`; checked readable at 320 px with Extra large text.
+
 Decided with the user on 2026-11-28: these depart from the template's system and stay until a future
 redesign. The full inventory is `docs/design/template-differences.md` (phase 3, 2026-12-05). It
 lists every departure with its location and count, marked "keep for now" or "problem", plus the
