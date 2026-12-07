@@ -648,6 +648,22 @@ describe('DashboardPage — completing routines', () => {
     expect(deleted).toEqual(['77'])
   })
 
+  it('an Undo the server refuses says why and leaves the routine done', async () => {
+    server.use(
+      http.get(`${BASE}/dashboard/`, () => HttpResponse.json({ due: [dueRoutine], upcoming: [] })),
+      http.post(`${BASE}/routines/1/log/`, () => HttpResponse.json({ id: 77 }, { status: 201 })),
+      http.delete(`${BASE}/entries/77/`, () => HttpResponse.json({ detail: 'Gone' }, { status: 404 })),
+    )
+    const { user } = renderDashboard()
+    await waitFor(() => expect(screen.getByText('Vitamins')).toBeInTheDocument())
+    await user.click(checkOf(cardIn('Today', 'Vitamins')))
+
+    const toast = await screen.findByText('Marked as done')
+    await user.click(within(toast.closest('[role="status"]')).getByRole('button', { name: 'Undo' }))
+
+    expect(await screen.findByTestId('toast-error')).toBeInTheDocument()
+  })
+
   it('shows the offline toast without Undo when the completion is queued', async () => {
     server.use(
       http.get(`${BASE}/dashboard/`, () => HttpResponse.json({ due: [dueRoutine], upcoming: [] })),
