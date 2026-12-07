@@ -35,9 +35,16 @@ describe('LotConsumeModal', () => {
     renderWithProviders(<LotConsumeModal needed={1} groups={mockGroups} onConfirm={onConfirm} onCancel={onCancel} />)
     expect(screen.getByText('LOT-A')).toBeInTheDocument()
     expect(screen.getByText('No ID')).toBeInTheDocument()
-    expect(screen.getByText('2027-01-01')).toBeInTheDocument()
+    // Formatted as in the lots list (#204), not the API's ISO date.
+    expect(screen.getByText('exp. 1 Jan 2027')).toBeInTheDocument()
+    expect(screen.queryByText('2027-01-01')).not.toBeInTheDocument()
     expect(screen.getByText(/5 available/)).toBeInTheDocument()
     expect(screen.getByText(/3 available/)).toBeInTheDocument()
+  })
+
+  it('multi mode shows the formatted expiry too', () => {
+    renderWithProviders(<LotConsumeModal needed={2} groups={mockGroups} onConfirm={onConfirm} onCancel={onCancel} />)
+    expect(screen.getByText('exp. 1 Jan 2027')).toBeInTheDocument()
   })
 
   // 3. Single mode — radio selection works
