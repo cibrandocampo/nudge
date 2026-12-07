@@ -146,6 +146,7 @@
   "history.consumed": "consumido",
   "history.notesPlaceholder": "Añadir nota…",
   "history.addNote": "Añadir nota",
+  "history.fromRoutine": "De la rutina: {{name}}",
   "dateRange.label": "Rango de fechas",
   "dateRange.from": "Desde",
   "dateRange.to": "Hasta",

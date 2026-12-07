@@ -35,6 +35,7 @@ export function useUndoLogRoutine() {
       qc.invalidateQueries({ queryKey: ['entries'] })
       qc.invalidateQueries({ queryKey: ['routine-entries'] })
       qc.invalidateQueries({ queryKey: ['stock'] })
+      qc.invalidateQueries({ queryKey: ['stock-consumptions'] })
     },
   })
 }

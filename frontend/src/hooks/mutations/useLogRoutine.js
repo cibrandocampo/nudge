@@ -144,6 +144,7 @@ export function useLogRoutine() {
       qc.invalidateQueries({ queryKey: ['routine-entries', Number(routineId)] })
       qc.invalidateQueries({ queryKey: ['entries'] })
       qc.invalidateQueries({ queryKey: ['stock'] })
+      qc.invalidateQueries({ queryKey: ['stock-consumptions'] })
     },
   })
 }
