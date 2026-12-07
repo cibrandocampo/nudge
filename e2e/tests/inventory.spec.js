@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { chooseFromMoreMenu, enterEditMode, login } from './helpers.js'
+import { chooseFromMoreMenu, enterEditMode, goToStockDetail, login, loginAsUser1 } from './helpers.js'
 
 test.describe('Inventory', () => {
   test.beforeEach(async ({ page }) => {
@@ -90,5 +90,24 @@ test.describe('Inventory', () => {
     await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click()
 
     await expect(page.getByText('0 total', { exact: false })).toBeVisible({ timeout: 10_000 })
+  })
+})
+
+test.describe('Inventory — lot rows', () => {
+  // #194: a row with a boxes expander (a 44 px control) and a row without one
+  // are the same height, so the last row of a mixed list does not look squeezed.
+  // Read-only on the seed's Metformin (MET-A has boxes, MET-C has none).
+  test('lot rows with and without a boxes expander share one height', async ({ page }) => {
+    await loginAsUser1(page)
+    await goToStockDetail(page, 'metformin')
+    const withBoxes = page.getByTestId('lot-row').filter({ hasText: 'MET-A' })
+    const withoutBoxes = page.getByTestId('lot-row').filter({ hasText: 'MET-C' })
+    await expect(withBoxes.getByTestId('group-expander')).toBeVisible()
+    await expect(withoutBoxes.getByTestId('group-expander')).toHaveCount(0)
+
+    // clientHeight: without the separator line, which only rows after the first carry.
+    const heightWith = await withBoxes.evaluate((row) => row.clientHeight)
+    const heightWithout = await withoutBoxes.evaluate((row) => row.clientHeight)
+    expect(heightWithout).toBe(heightWith)
   })
 })
