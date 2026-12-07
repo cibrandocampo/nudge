@@ -105,6 +105,26 @@ describe('lot_expired', () => {
   })
 })
 
+describe('routine_consumption', () => {
+  // A routine's consumption is undone and annotated from the routine only: a
+  // stale client that still offers it gets the 409, said in the user's language.
+  const body = { detail: 'Undo it from the routine.', code: 'routine_consumption' }
+
+  it('translates a live refusal instead of showing its English detail', () => {
+    const t = vi.fn((key) => `[${key}]`)
+    const err = new Error('HTTP 409')
+    err.body = body
+    expect(errorToastMessage(err, t)).toBe('[errors.routineConsumption]')
+  })
+
+  it('translates a queue entry refused with routine_consumption', () => {
+    const t = vi.fn((key) => `[${key}]`)
+    expect(queueErrorMessage({ errorMessage: 'routine_consumption', errorArgs: body }, t)).toBe(
+      '[errors.routineConsumption]',
+    )
+  })
+})
+
 describe('lotDecisionError', () => {
   it('reads nothing consumable as insufficient stock, with the routine usage as required', () => {
     const t = vi.fn((key, args) => `[${key}] required=${args.required} available=${args.available}`)

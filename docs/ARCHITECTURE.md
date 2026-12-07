@@ -185,9 +185,10 @@ and fields, and it returns the standard shape of `clients/types.py`.
   storage with an `nh3` allowlist (`apps/regulatory/sanitize.py`: no styles,
   scripts, handlers or remote images; spacer paragraphs dropped and bullet
   paragraphs turned into real lists) and stored in its own table, so no list
-  query loads it. The product page renders it as an accordion, with the
-  agency's PDF to download beside its title; it is the only remote HTML in
-  the app.
+  query loads it. The product page renders it as accordion sections
+  inside its own fold (folded by default, still loaded, reachable by find in
+  page), with the agency's PDF to download above them; it is the only remote
+  HTML in the app.
 - **Change detection.** `apply_presentation` compares the stored state with
   each new answer (supply started / changed / resolved, new safety notice,
   marketing stopped / resumed, authorisation suspended / revoked / reinstated)
@@ -225,7 +226,9 @@ Each lot is decremented partially until the required `stock_usage` units are sat
 
 The client applies the same rule when a routine is confirmed, from the cached stock so it works offline (`routineLotDecision` in `frontend/src/utils/lotsForSelection.js`): more than one consumable lot opens the picker; one is logged without a selection and the server picks it; none is refused with the `insufficient_stock` message. If the stock is not cached, the routine's `requires_lot_selection` decides.
 
-A consumption is all or nothing. `Stock.consume_lots` (used by `POST /api/stock/{id}/consume/`, `POST /api/routines/{id}/log/` and opening a bottle, `POST /api/stock/{id}/containers/`; the routine log skips it for a container stock) either takes exactly the requested units or raises `InsufficientStock`, which the API returns as `422` with `code: "insufficient_stock"`, `required` and `available`. The method is atomic, so a failure leaves every lot as it was. This applies when FEFO runs out of lots and when an explicit lot selection asks a lot for more than it holds. A selected lot that no longer exists (emptied, and so deleted, after the user picked it) answers `422` with `code: "lot_unavailable"` and its `lot_ids`; a selected lot that has expired answers `422` with `code: "lot_expired"` and its `lot_ids`; a lot of another stock is still a `400`. As a result, the audit rows (`RoutineEntry.consumed_lots`, `StockConsumption`) always add up to the quantity they record. Both request bodies go through `ConsumeInputSerializer` / `LogInputSerializer`: `quantity >= 1`, no repeated `lot_id`, and `lot_selections` null or `[]` means FEFO.
+A consumption is all or nothing. `Stock.consume_lots` (used by `POST /api/stock/{id}/consume/`, `POST /api/routines/{id}/log/` and opening a bottle, `POST /api/stock/{id}/containers/`; the routine log skips it for a container stock) either takes exactly the requested units or raises `InsufficientStock`, which the API returns as `422` with `code: "insufficient_stock"`, `required` and `available`. The method is atomic, so a failure leaves every lot as it was. This applies when FEFO runs out of lots and when an explicit lot selection asks a lot for more than it holds. A selected lot that no longer exists (emptied, and so deleted, after the user picked it) answers `422` with `code: "lot_unavailable"` and its `lot_ids`; a selected lot that has expired answers `422` with `code: "lot_expired"` and its `lot_ids`; a lot of another stock is still a `400`. As a result, a consumption's `consumed_lots` always adds up to the quantity it records. Both request bodies go through `ConsumeInputSerializer` / `LogInputSerializer`: `quantity >= 1`, no repeated `lot_id`, and `lot_selections` null or `[]` means FEFO.
+
+Every use of a product is a `StockConsumption`: the ones logged by hand, opening a bottle, and each routine log on a routine with a product. A routine's consumption points at its entry (`routine_entry`, one to one, deleted with it) and holds the lots it took; a dose from a bottle is a 0-unit consumption (`quantity >= 1` unless it has a `routine_entry`, a database constraint). Undoing the routine (`DELETE /api/entries/{id}/`) restores its lots and deletes the consumption; the consumptions endpoint refuses to edit or delete it with `409` `code: "routine_consumption"` (no `Retry-After`: final). The entry's API keeps a read-only `consumed_lots`, read from its consumption. A consumption carries `routine_entry` and `routine_name` (History shows "From routine: …" and leaves it read-only); `?direct=true` lists only the hand-logged ones, which History's «All» uses so a routine's use shows once, as the routine's entry. The depletion estimate counts direct consumptions only: the routine's own rate already covers its uses.
 
 ### Timezone handling
 

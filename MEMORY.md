@@ -25,8 +25,15 @@ them.
   (`container_offer_pending`) comes from the form (`Medicine.form_simplified`) and section 6.3
   (`parse_use_within`), raised by the backend, cleared only by the owner's answer.
 - **Lot selection on routines**: confirming a routine that consumes lot-numbered stock opens
-  `LotConsumeModal` (one step, the lot). Backend: `consumed_lots` JSONField on `RoutineEntry`,
-  `requires_lot_selection` on `Routine`.
+  `LotConsumeModal` (one step, the lot). Backend: the lots go on the log's consumption
+  (`StockConsumption.consumed_lots`), `requires_lot_selection` on `Routine`.
+- **Every use of a product is a `StockConsumption`** (2026-12-07, plan `stock-page-redesign`; prod
+  bug: routine uses never reached the product's history). A routine log creates one linked to its
+  entry (`routine_entry`, 1:1, CASCADE; 0 units for a bottle dose); it is undone only from the
+  routine (the consumptions API answers 409 `routine_consumption`). History «All» asks
+  `direct=true`, so a routine use shows once; the depletion estimate counts direct consumptions only
+  (the routine's rate covers its uses). The product page has no recent-consumption list: its History
+  button is the product's consumptions.
 - **Stock mutations always run inside `transaction.atomic()`**.
 - **Audience and accessibility** (UX audit, 2026-11-18): users are the account owner and family,
   older people included, and the general public; **WCAG 2.2 AA is mandatory**, 44–48 px targets a
@@ -181,6 +188,10 @@ them.
 
 ### E2E
 
+- **Seeded medicines and their folds** (T247): `fastInsulin` has an active supply problem and the
+  first-link name offer pending (a spec that opens it must answer it and reseed); `hidroferol` and
+  `ibuprofen` have safety notices (their notices fold opens); `emadine` has no warning, only the
+  leaflet: the case for "every fold folded".
 - **Build** `docker build -f e2e/Dockerfile -t nudge-e2e ./e2e`; run with `--network host`. Two
   projects: `chromium-dev` → 15173, `chromium-preview` → 14173 (needs
   `--profile preview up -d frontend-preview`). **`BASE_URL` overrides both projects**: for a full run

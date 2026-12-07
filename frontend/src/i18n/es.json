@@ -494,6 +494,7 @@
   "errors.insufficientStock": "No hay stock suficiente (necesario {{required}}, disponible {{available}}).",
   "errors.lotUnavailable": "El lote ya no está disponible.",
   "errors.lotExpired": "Este lote ha caducado y no se puede usar.",
+  "errors.routineConsumption": "Este uso lo registró una rutina: deshazlo desde la rutina.",
   "toast.error.generic": "Algo salió mal",
   "toast.success.generic": "Listo",
   "toast.region": "Notificaciones",

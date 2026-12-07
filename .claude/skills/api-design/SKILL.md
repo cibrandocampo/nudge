@@ -33,7 +33,7 @@ description: REST conventions of Nudge's API — routes under /api, DRF viewsets
 | 401 | missing or expired access token: the client refreshes once and retries |
 | 403 | authenticated but not allowed (not the owner, not shared) |
 | 404 | not found **or not visible to this user** (querysets are filtered by owner/shared) |
-| 409 | a request with the same `Idempotency-Key` is still running: `{"error": "in_progress"}` + `Retry-After: 1` (the offline queue resends the same key); a domain conflict with a `code` and no `Retry-After` (`official_name_unavailable`) is final |
+| 409 | a request with the same `Idempotency-Key` is still running: `{"error": "in_progress"}` + `Retry-After: 1` (the offline queue resends the same key); a domain conflict with a `code` and no `Retry-After` (`official_name_unavailable`; `routine_consumption`: editing or deleting a routine's consumption, undone only from the routine) is final |
 | 412 | precondition failed: the resource changed since the client read it (`If-Unmodified-Since`) |
 | 422 | well-formed but refused by the domain: `insufficient_stock`, `lot_unavailable`, `lot_expired`; a reused `Idempotency-Key` with a different body |
 | 429 | throttled (`DEFAULT_THROTTLE_RATES` in `settings.py`) |

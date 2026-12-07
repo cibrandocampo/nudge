@@ -350,6 +350,26 @@ export const SCENES = [
     },
   },
   {
+    // A recipient's «More»: only Edit (their own categories), no Delete.
+    id: 'product__recipient-menu',
+    user: 'user2',
+    run: async ({ page, ids }) => {
+      await go(page, `/inventory/${ids.sharedStock}`)
+      await page.getByTestId('more-menu').click()
+      await expect(page.getByRole('menuitem')).toHaveCount(1)
+    },
+  },
+  {
+    // The product's History: its routine uses carry the routine as origin.
+    id: 'product__history',
+    user: 'user1',
+    run: async ({ page, ids }) => {
+      await go(page, `/inventory/${ids.stock(S.ebastine)}`)
+      await page.getByTestId('stock-history').click()
+      await expect(page.getByTestId('entry-origin').first()).toBeVisible()
+    },
+  },
+  {
     id: 'product__add-lot-entry',
     user: 'user1',
     run: async ({ page, ids }) => {
