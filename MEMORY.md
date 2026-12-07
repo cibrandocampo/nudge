@@ -340,8 +340,9 @@ them.
   #163–#173, the 6 bugs fixed in #177). Phase 4a (idempotency reserve-first) merged in #178; phase 4b
   (refresh token in an httpOnly cookie, T081–T083) in #180. Phone pass and its fixes (#186–#193),
   release docs (#195): **v2.10.0 released 2026-12-06**. The plan is complete.
-- **Container stocks** (`docs/plans/container-stocks.md`, `feat/container-stocks`, T234–T242,
-  2026-12-07): bottles with a fuel-gauge dial; phone checks in `docs/tasks/PHONE_QA_PENDING.md`.
+- **Container stocks** (`docs/plans/container-stocks.md`, T234–T242, #203): bottles with a
+  fuel-gauge dial, checked on the real phone 2026-12-07. Shipped in **v2.11.0** with fixes #206–#210
+  and the E2E split over five CI runners (#211).
 - **UX roadmap** (`docs/plans/ux-audit-roadmap.md`): phases 1–3 done (T144–T158, T207–T214); phase 4
   next. The audit report is `docs/plans/frontend-ux-audit-report.md`; its captures and tools
   (`docs/plans/frontend-ux-audit/`, local only) include `tools/palette.mjs`, which re-checks a palette
