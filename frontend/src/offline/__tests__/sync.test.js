@@ -827,10 +827,29 @@ describe('offline sync worker', () => {
       const calls = qc.invalidateQueries.mock.calls.map(([arg]) => arg.queryKey)
       // Focal keys for a routine, not a blanket invalidate.
       expect(calls).toEqual(
-        expect.arrayContaining([['dashboard'], ['routines'], ['routine', 7], ['routine-entries', 7], ['entries']]),
+        expect.arrayContaining([
+          ['dashboard'],
+          ['routines'],
+          ['routine', 7],
+          ['routine-entries', 7],
+          ['entries'],
+          // The log made a consumption: the product's history changed too.
+          ['stock-consumptions'],
+        ]),
       )
       // The blanket "no queryKey" call is the old behaviour we removed.
       expect(qc.invalidateQueries).not.toHaveBeenCalledWith()
+    })
+
+    it('refreshes the consumptions when a queued entry Undo drains', async () => {
+      const qc = fakeQueryClient()
+      initSyncWorker(qc)
+      server.use(http.delete(`${BASE}/entries/5/`, () => new HttpResponse(null, { status: 204 })))
+      await enqueue(pendingEntry({ method: 'DELETE', endpoint: '/entries/5/', body: null, resourceKey: 'entry:5' }))
+      await processQueue()
+
+      const calls = qc.invalidateQueries.mock.calls.map(([arg]) => arg.queryKey)
+      expect(calls).toEqual(expect.arrayContaining([['entries'], ['stock-consumptions']]))
     })
 
     it('falls back to dashboard when resourceKey is missing', async () => {
@@ -1071,7 +1090,7 @@ describe('offline sync worker', () => {
 
     it.each([
       ['stock:4', [['dashboard'], ['stock'], ['stock', 4], ['stock-consumptions'], ['stock-lots', 4]]],
-      ['entry:4', [['entries'], ['routine-entries']]],
+      ['entry:4', [['entries'], ['routine-entries'], ['stock-consumptions']]],
       ['consumption:4', [['stock-consumptions']]],
     ])('a drained "%s" entry invalidates exactly its keys', async (resourceKey, keys) => {
       const qc = fakeQueryClient()

@@ -163,6 +163,14 @@ export default function HistoryEntryCard({
               <span className={cards.clampName}>{title}</span>
             </span>
           )}
+          {/* A consumption a routine made says which routine: it is undone and
+              annotated from that routine's entry, never from here. */}
+          {!isRoutine && entry.routine_name && (
+            <span className={cx(cards.cardStockBadge, s.entryStockBadge)} data-testid="entry-origin">
+              <Icon name="badge-check" size="sm" />
+              <span>{t('history.fromRoutine', { name: entry.routine_name })}</span>
+            </span>
+          )}
           {entry.consumed_lots?.length > 0 && (
             <span className={cx(cards.cardStockBadge, s.entryStockBadge)} data-testid="entry-stock-badge">
               <Icon name="package" size="sm" />

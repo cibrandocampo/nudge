@@ -148,22 +148,20 @@ describe('StockDetailPage', () => {
     expect(screen.queryByDisplayValue('Water filter')).not.toBeInTheDocument()
   })
 
-  it('navigates to /inventory/:id/edit when the Edit button is clicked', async () => {
+  it("navigates to /inventory/:id/edit from the menu's Edit", async () => {
     const { user } = renderDetail()
     await screen.findByText('Water filter')
-    await user.click(screen.getByRole('button', { name: 'Edit' }))
+    await user.click(await menuItem(user, 'Edit'))
     expect(await screen.findByText('Edit form stub')).toBeInTheDocument()
   })
 
-  it('marks the Edit button as aria-disabled when offline', async () => {
+  it("marks the menu's Edit as aria-disabled when offline", async () => {
     reachableRef.current = false
-    renderDetail()
+    const { user } = renderDetail()
     await screen.findByText('Water filter')
-    const btn = screen.getByRole('button', { name: 'Edit' })
-    // Not `disabled`: the click handler still fires, surfacing a toast
-    // ``offline.pageUnavailable`` instead of silently swallowing the click.
-    expect(btn).toHaveAttribute('aria-disabled', 'true')
-    expect(btn).toHaveAttribute('title', 'This section is not available offline.')
+    // Not `disabled`: selecting it still surfaces the offline toast instead
+    // of silently swallowing the tap.
+    expect(await menuItem(user, 'Edit')).toHaveAttribute('aria-disabled', 'true')
   })
 
   it('offline: clicking Edit / Delete stock / Add lot / Delete lot surfaces the offline toast', async () => {
@@ -184,10 +182,11 @@ describe('StockDetailPage', () => {
       priorToastCount = toasts.length
     }
 
-    await user.click(screen.getByRole('button', { name: 'Edit' }))
+    await user.click(await menuItem(user, 'Edit'))
     await expectNewToast()
 
-    await user.click(await menuItem(user, 'Delete stock'))
+    // A disabled item keeps the menu open: Delete is right there.
+    await user.click(screen.getByRole('menuitem', { name: 'Delete stock' }))
     await expectNewToast()
 
     await user.click(screen.getByTestId('add-lot-manual'))
@@ -200,15 +199,14 @@ describe('StockDetailPage', () => {
     expect(screen.queryByTestId('row-delete')).not.toBeInTheDocument()
   })
 
-  it('keeps the Edit button visible for non-owners (recipients edit their group there) but hides Delete', async () => {
+  it('gives a recipient only Edit in the menu (their categories), never Delete', async () => {
     server.use(
       http.get(`${BASE}/stock/1/`, () => HttpResponse.json({ ...stock, is_owner: false, owner_display_name: 'alice' })),
     )
     const { user } = renderDetail()
     await screen.findByText('Water filter')
-    expect(screen.getByRole('button', { name: 'Edit' })).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'More actions' }))
-    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['View history'])
+    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Edit'])
   })
 
   it('ignores add-lot submission with an invalid quantity', async () => {
@@ -487,35 +485,18 @@ describe('StockDetailPage', () => {
     await waitFor(() => expect(screen.getByText(/Something went wrong/i)).toBeInTheDocument())
   })
 
-  it('renders recent consumption rows when the API returns entries', async () => {
+  it('shows no recent consumption and does not ask for it: History covers it', async () => {
+    const requests = vi.fn()
     server.use(
-      http.get(`${BASE}/stock-consumptions/`, () =>
-        HttpResponse.json({
-          results: [
-            {
-              id: 1,
-              quantity: 2,
-              created_at: '2026-04-15T10:00:00Z',
-              consumed_by_id: 99,
-              consumed_by_display_name: 'Alice',
-            },
-            {
-              id: 2,
-              quantity: 1,
-              created_at: '2026-04-10T10:00:00Z',
-              consumed_by_id: null,
-              consumed_by_display_name: null,
-            },
-          ],
-        }),
-      ),
+      http.get(`${BASE}/stock-consumptions/`, () => {
+        requests()
+        return HttpResponse.json({ results: [] })
+      }),
     )
     renderDetail()
-    expect(await screen.findByRole('heading', { level: 2, name: /Recent consumption/ })).toBeInTheDocument()
-    // The chip renders an icon + the bare display name; the localised
-    // "by …" string lives on the aria-label / title for accessibility.
-    expect(screen.getByLabelText(/by Alice/)).toBeInTheDocument()
-    expect(screen.getByText('Alice')).toBeInTheDocument()
+    await screen.findByText('Water filter')
+    expect(screen.queryByRole('heading', { name: /Recent consumption/ })).not.toBeInTheDocument()
+    expect(requests).not.toHaveBeenCalled()
   })
 
   // Lot highlight tri-state — derived in-page from each lot.expiry_date
@@ -1919,48 +1900,46 @@ describe('StockDetailPage — medicine information section (T113)', () => {
     expect(state.gets).toBe(gets)
   }, 15000)
 
-  it('puts the lots before the folded medicine section', async () => {
+  it('shows the medicine identity under the header, before the lots, with no toggle', async () => {
     serveSequence([summary()])
     renderDetail()
-    const toggle = await screen.findByTestId('medicine-toggle')
-    // A section heading, reachable by heading navigation (#169).
-    expect(toggle.closest('h2')).toBe(screen.getByRole('heading', { level: 2, name: 'Medicine information' }))
+    const identity = await screen.findByTestId('regulatory-official-name')
+    expect(identity).toBeVisible()
+    expect(screen.getByTestId('regulatory-chips')).toBeVisible()
     const lots = screen.getAllByTestId('lot-row')[0]
-    expect(lots.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(toggle).toHaveAttribute('aria-expanded', 'false')
-    expect(screen.getByTestId('regulatory-official-name')).not.toBeVisible()
+    expect(identity.compareDocumentPosition(lots) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // The old «Medicine information» fold and the alerts under the header are gone.
+    expect(screen.queryByTestId('medicine-toggle')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('regulatory-alerts')).not.toBeInTheDocument()
   })
 
-  it('unfolds and folds the medicine section', async () => {
+  it('the leaflet is a fold of its own, folded, reachable by heading (#169)', async () => {
     serveSequence([summary()])
-    const { user } = renderDetail()
-    const toggle = await screen.findByTestId('medicine-toggle')
-    await user.click(toggle)
-    expect(toggle).toHaveAttribute('aria-expanded', 'true')
-    expect(screen.getByTestId('regulatory-official-name')).toBeVisible()
-    await user.click(toggle)
-    expect(toggle).toHaveAttribute('aria-expanded', 'false')
-  })
-
-  it('unfolds with the keyboard', async () => {
-    serveSequence([summary()])
-    const { user } = renderDetail()
-    const toggle = await screen.findByTestId('medicine-toggle')
-    toggle.focus()
-    await user.keyboard('{Enter}')
-    expect(toggle).toHaveAttribute('aria-expanded', 'true')
-  })
-
-  it('keeps a supply problem visible while the section is folded', async () => {
-    serveSequence([summary({ supply_severity: 'danger' })])
     renderDetail()
-    const alert = await screen.findByTestId('regulatory-alert')
-    expect(alert).toBeVisible()
-    expect(alert).toHaveAttribute('data-tone', 'danger')
-    expect(alert).toHaveTextContent('supply problem')
+    const toggle = await screen.findByTestId('leaflet-fold-toggle')
+    expect(toggle.closest('h2')).toBe(screen.getByRole('heading', { level: 2, name: 'Patient leaflet' }))
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
   })
 
-  it('keeps the safety notices visible while the section is folded', async () => {
+  it('opens the fold of an active supply problem: a warning is never folded away', async () => {
+    const state = serveSequence([summary({ supply_severity: 'danger' })])
+    server.use(
+      http.get(`${BASE}/stock/1/regulatory/`, () => {
+        state.detailGets += 1
+        return HttpResponse.json({
+          ...detailOf(state.current.regulatory),
+          supply_problems: [
+            { native_type: '1', severity: 'danger', note: '', active: true, first_seen_at: '2026-11-01' },
+          ],
+        })
+      }),
+    )
+    renderDetail()
+    expect(await screen.findByTestId('regulatory-active-problem')).toBeVisible()
+    expect(screen.getByTestId('supply-fold-toggle')).toHaveAttribute('aria-expanded', 'true')
+  })
+
+  it('opens the safety notices fold', async () => {
     const state = serveSequence([summary()])
     server.use(
       http.get(`${BASE}/stock/1/regulatory/`, () => {
@@ -1975,30 +1954,15 @@ describe('StockDetailPage — medicine information section (T113)', () => {
       }),
     )
     renderDetail()
-    expect(await screen.findByText('2 safety notices')).toBeVisible()
+    expect(await screen.findByText('Two')).toBeVisible()
+    expect(screen.getByTestId('notices-fold-toggle')).toHaveAttribute('aria-expanded', 'true')
   })
 
-  it('an alert unfolds the section and moves the focus to it', async () => {
-    serveSequence([summary({ supply_severity: 'danger' })])
-    const { user } = renderDetail()
-    await user.click(await screen.findByTestId('regulatory-alert'))
-    const toggle = screen.getByTestId('medicine-toggle')
-    expect(toggle).toHaveAttribute('aria-expanded', 'true')
-    expect(toggle).toHaveFocus()
-  })
-
-  it('shows no alerts when the agency has nothing to warn about', async () => {
-    serveSequence([summary()])
-    renderDetail()
-    await screen.findByTestId('medicine-toggle')
-    expect(screen.queryByTestId('regulatory-alerts')).not.toBeInTheDocument()
-  })
-
-  it('the name offer still appears with the section folded', async () => {
+  it('the name offer appears next to the medicine identity', async () => {
     serveSequence([summary({ name_offer_pending: true })], { name: 'Water filter' })
     renderDetail()
     expect(await screen.findByText('Use the official name?')).toBeInTheDocument()
-    expect(screen.getByTestId('medicine-toggle')).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.getByTestId('regulatory-official-name')).toBeVisible()
   })
 
   it('a refresh polls until the new data lands, refetches the detail and asks about the name again', async () => {
@@ -2202,5 +2166,107 @@ describe('StockDetailPage — container stocks', () => {
     renderDetail()
     await screen.findByRole('heading', { level: 1, name: 'Water filter' })
     expect(screen.queryByTestId('container-offer')).not.toBeInTheDocument()
+  })
+})
+
+describe('StockDetailPage — layout (T246)', () => {
+  beforeEach(() => {
+    reachableRef.current = true
+    server.use(
+      http.get(`${BASE}/stock/1/`, () => HttpResponse.json(stock)),
+      http.get(`${BASE}/stock-consumptions/`, () => HttpResponse.json({ results: [] })),
+      http.get(`${BASE}/stock-groups/`, () => HttpResponse.json({ results: [] })),
+    )
+  })
+
+  it('the owner finds Edit and Delete in the menu', async () => {
+    const { user } = renderDetail()
+    await screen.findByText('Water filter')
+    await user.click(screen.getByRole('button', { name: 'More actions' }))
+    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Edit', 'Delete stock'])
+    // The card has no Edit of its own any more.
+    expect(screen.queryByTestId('edit-stock')).not.toBeInTheDocument()
+  })
+
+  it("History opens the product's consumptions", async () => {
+    renderDetail()
+    const history = await screen.findByTestId('stock-history')
+    expect(history).toHaveAccessibleName('History')
+    expect(history).toHaveAttribute('href', '/history?type=consumptions&stock=1')
+  })
+
+  it("a recipient sees the owner inside the product's card", async () => {
+    server.use(
+      http.get(`${BASE}/stock/1/`, () => HttpResponse.json({ ...stock, is_owner: false, owner_display_name: 'alice' })),
+    )
+    renderDetail()
+    const owner = await screen.findByTestId('owner-info')
+    expect(owner).toHaveTextContent('alice')
+    const card = screen.getByRole('heading', { level: 1 }).closest('[class*="headerCard"]')
+    expect(card).toContainElement(owner)
+  })
+
+  it("the owner sees whom it is shared with inside the product's card", async () => {
+    server.use(
+      http.get(`${BASE}/stock/1/`, () =>
+        HttpResponse.json({
+          ...stock,
+          shared_with_details: [{ id: 5, first_name: 'Maria', last_name: '', email: 'm@x.test' }],
+        }),
+      ),
+    )
+    renderDetail()
+    const shared = await screen.findByTestId('shared-with-info')
+    expect(shared).toHaveTextContent('Maria')
+    const card = screen.getByRole('heading', { level: 1 }).closest('[class*="headerCard"]')
+    expect(card).toContainElement(shared)
+  })
+
+  it('a bottle product lists its open bottles before the lots and has no «Consume 1»', async () => {
+    server.use(
+      http.get(`${BASE}/stock/1/`, () =>
+        HttpResponse.json({
+          ...stock,
+          kind: 'container',
+          quantity_available: 3,
+          open_containers: [
+            {
+              id: 9,
+              label: '',
+              level: 'half',
+              opened_on: '2026-12-01',
+              discard_by: null,
+              lot_number: '',
+              expiry_date: null,
+              updated_at: '2026-12-01T10:00:00Z',
+            },
+          ],
+        }),
+      ),
+    )
+    renderDetail()
+    const bottles = await screen.findByTestId('open-containers')
+    const lots = screen.getAllByTestId('lot-row')[0]
+    expect(bottles.compareDocumentPosition(lots) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.queryByTestId('consume-one')).not.toBeInTheDocument()
+  })
+})
+
+describe('StockDetailPage — History offline (T246)', () => {
+  beforeEach(() => {
+    reachableRef.current = false
+    server.use(
+      http.get(`${BASE}/stock/1/`, () => HttpResponse.json(stock)),
+      http.get(`${BASE}/stock-groups/`, () => HttpResponse.json({ results: [] })),
+    )
+  })
+
+  it('is locked offline like the bottom bar, and says why when tapped', async () => {
+    const { user } = renderDetail()
+    const history = await screen.findByTestId('stock-history')
+    expect(history).not.toHaveAttribute('href')
+    expect(history).toHaveAttribute('aria-disabled', 'true')
+    await user.click(history)
+    expect(await screen.findByText(/not available offline/i)).toBeInTheDocument()
   })
 })

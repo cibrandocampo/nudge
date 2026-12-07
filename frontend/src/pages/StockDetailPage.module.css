@@ -6,28 +6,45 @@
 
 /* «← Back to …» is a `buttons.text` button (T150); pulled left by its own
    padding so the text lines up with the content below. */
-/* «Consume 1» and «Edit» under the header of the card (T152). Same side
-   padding as `cards.cardHeader`. The labels never break; when both do not fit
-   (320 px at «Extra large»), «Edit» wraps to a line of its own instead of
-   running out of the card, which clips it. «Consume 1» takes twice the spare
-   room. */
-.cardActions {
+/* History and the owner's «More» on the right of «Back to inventory». */
+.topActions {
   display: flex;
-  flex-wrap: wrap;
+  align-items: center;
   gap: 0.5rem;
-  padding: 0 0.75rem 0.75rem;
 }
 
-.cardActions > * {
-  white-space: nowrap;
+/* «Consume 1», last on the card, full width. Same side padding as
+   `cards.cardHeader`. */
+.cardActions {
+  display: flex;
+  padding: 0.25rem 0.75rem 0.75rem;
 }
 
 .consumeBtn {
-  flex: 2 0 auto;
+  flex: 1;
+  white-space: nowrap;
 }
 
-.editBtn {
-  flex: 1 0 auto;
+/* Who else has the product, inside the card under the categories. Owner and
+   recipients side by side, stacked when they do not fit. */
+.people {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.5rem;
+  padding: 0 0.75rem 0.75rem;
+}
+
+.peopleLabel {
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--c-text-2);
+}
+
+/* The medicine's identity and folds (RegulatoryInfoSection), set off from
+   the product's own lines above. */
+.medicine {
+  padding: 0.75rem 0.75rem 0;
+  border-top: 1px solid var(--c-border-inner);
 }
 
 .section {
@@ -36,38 +53,29 @@
   gap: 0.5rem;
 }
 
-.sharedBlock {
-  margin-bottom: 1.5rem;
-}
-
-/* Two-column layout for the people block of a non-owner viewer:
- * Owner on the left, "Shared with" on the right. Wraps to a stack on
- * narrow screens so chips never overflow the card.
- */
-.peopleSplit {
-  display: flex;
-  gap: 1.5rem;
-  flex-wrap: wrap;
-  align-items: flex-start;
-}
-
 .peopleColumn {
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
+  gap: 0.35rem;
   flex: 1 1 12rem;
   min-width: 0;
 }
 
 /* Wraps the lot list + add-lot form in a single white card so every row
  * renders against --c-surface (readable) instead of the page background. */
-/* A section title with its «Edit» toggle on the right (T153). The toggle is
-   a 44 px text button: the row takes its height, the title stays centred. */
+/* A section title with its «Edit» toggle on the right (T153). */
 .sectionHeader {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
+}
+
+/* The toggle keeps its 44 px target but overflows into the gaps around the row,
+   so the row is as tall as the title and the title sits where it does in the
+   sections without a toggle. */
+.sectionHeader > button {
+  margin-block: -1rem;
 }
 
 .lotsCard {
@@ -81,30 +89,6 @@
 /* The lot rows themselves live in `components/StockLotsList.module.css`, next
  * to the component that renders them. `.lotsCard` above stays here: it is the
  * page's frame around the list. */
-
-.entryList {
-  display: flex;
-  flex-direction: column;
-  margin-top: 0.5rem;
-}
-
-.dayGroup {
-  margin-bottom: 1rem;
-}
-
-.dayHeader {
-  margin: 0 0 0 0.125rem;
-  font-size: var(--fs-sm);
-  font-weight: 600;
-  color: var(--c-text);
-}
-
-.dayList {
-  display: flex;
-  flex-direction: column;
-  /* Same breathing-room pattern as HistoryPage + RoutineDetailPage. */
-  margin-top: 0.5rem;
-}
 
 /* `shared.topBar` carries its own `margin-bottom` for pages whose container
    does not space children itself. This one does (`.container` has a gap), so
@@ -198,6 +182,8 @@
 .headerCard.headerCard {
   border-left-width: 1px;
   border-left-color: var(--c-border);
+  /* The container's gap spaces the blocks; the card's own margin would add to it. */
+  margin-bottom: 0;
 }
 
 /* The product name is the page's h1 (#169): same look as before. */

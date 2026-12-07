@@ -1,4 +1,4 @@
-import { screen, waitFor, fireEvent } from '@testing-library/react'
+import { screen, waitFor, fireEvent, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { list } from '../../offline/queue'
 import { server } from '../../test/mocks/server'
@@ -669,5 +669,63 @@ describe('HistoryPage — API format variants', () => {
     const stockCombobox = await screen.findByDisplayValue('All items')
     await user.click(stockCombobox)
     await waitFor(() => expect(screen.getByRole('option', { name: 'Filters' })).toBeInTheDocument())
+  })
+})
+
+describe('HistoryPage — consumptions a routine made (T249)', () => {
+  const routineConsumption = {
+    ...mockConsumptions[0],
+    id: 2,
+    routine_entry: 1,
+    routine_name: 'Take vitamins',
+    created_at: '2026-03-01T11:00:00Z',
+  }
+
+  /** Records the query string of every consumptions request. */
+  function recordConsumptionRequests(consumptions) {
+    const searches = []
+    server.use(
+      http.get(`${BASE}/stock-consumptions/`, ({ request }) => {
+        searches.push(new URL(request.url).searchParams)
+        return HttpResponse.json({ results: consumptions, next: null })
+      }),
+    )
+    return searches
+  }
+
+  function consumptionCards(container) {
+    return [...container.querySelectorAll('[data-entry-type="consumption"]')]
+  }
+
+  it('shows the routine as the origin, read-only, next to a direct one that keeps its note button', async () => {
+    // «Consumptions» keeps the server's order (newest first): the routine one is first.
+    setupHandlers({ consumptions: [routineConsumption, mockConsumptions[0]] })
+    const { user, container } = renderWithProviders(<HistoryPage />)
+    await user.selectOptions(await screen.findByDisplayValue('All'), 'consumptions')
+
+    await waitFor(() => expect(consumptionCards(container)).toHaveLength(2))
+    const [fromRoutine, direct] = consumptionCards(container)
+    expect(within(fromRoutine).getByTestId('entry-origin')).toHaveTextContent('From routine: Take vitamins')
+    expect(within(fromRoutine).queryByTestId('add-note')).not.toBeInTheDocument()
+    expect(within(direct).queryByTestId('entry-origin')).not.toBeInTheDocument()
+    expect(within(direct).getByTestId('add-note')).toBeInTheDocument()
+  })
+
+  it('«All» asks only the direct consumptions: the routine entries are already listed', async () => {
+    setupHandlers()
+    const searches = recordConsumptionRequests(mockConsumptions)
+    const { container } = renderWithProviders(<HistoryPage />)
+
+    await waitFor(() => expect(getEntryNames(container)).toContain('Insulin pens'))
+    expect(searches.at(-1).get('direct')).toBe('true')
+  })
+
+  it('«Consumptions» asks every consumption, the routine ones included', async () => {
+    setupHandlers()
+    const searches = recordConsumptionRequests(mockConsumptions)
+    const { user } = renderWithProviders(<HistoryPage />)
+    await user.selectOptions(await screen.findByDisplayValue('All'), 'consumptions')
+
+    await waitFor(() => expect(searches.at(-1).has('direct')).toBe(false))
   })
 })

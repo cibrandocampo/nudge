@@ -44,6 +44,7 @@ export function useStockConsumptions(filters = {}) {
       if (filters.stock) params.set('stock', filters.stock)
       if (filters.dateFrom) params.set('date_from', filters.dateFrom)
       if (filters.dateTo) params.set('date_to', filters.dateTo)
+      if (filters.direct) params.set('direct', 'true')
       const qs = params.toString()
       const data = await getJson(`/stock-consumptions/${qs ? `?${qs}` : ''}`)
       return data.results ?? data

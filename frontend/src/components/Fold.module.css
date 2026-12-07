@@ -1,0 +1,24 @@
+.fold {
+  border-top: 1px solid var(--c-border-inner);
+}
+
+/* Folded: points to the text; open: points down. */
+.chevron {
+  flex-shrink: 0;
+  rotate: -90deg;
+}
+
+[aria-expanded='true'] > .chevron {
+  rotate: 0deg;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .chevron {
+    transition: rotate var(--transition);
+  }
+}
+
+/* No `display` here: it would override `hidden="until-found"` (see Fold.jsx). */
+.body {
+  padding-bottom: 0.75rem;
+}

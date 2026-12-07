@@ -143,11 +143,18 @@ function queryKeysForResource(resourceKey) {
   const id = rawId != null ? Number(rawId) : null
   switch (type) {
     case 'routine':
-      return [['dashboard'], ['routines'], ['routine', id], ['routine-entries', id], ['entries']]
+      return [
+        ['dashboard'],
+        ['routines'],
+        ['routine', id],
+        ['routine-entries', id],
+        ['entries'],
+        ['stock-consumptions'],
+      ]
     case 'stock':
       return [['dashboard'], ['stock'], ['stock', id], ['stock-consumptions'], ['stock-lots', id]]
     case 'entry':
-      return [['entries'], ['routine-entries']]
+      return [['entries'], ['routine-entries'], ['stock-consumptions']]
     case 'consumption':
       return [['stock-consumptions']]
     case 'me':

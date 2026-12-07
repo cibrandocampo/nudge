@@ -77,7 +77,7 @@ export function getCurrentResourceId(page) {
  * Choose an item of a detail page's «More» menu (T152): history, delete,
  * deactivate live there now. By test id, so it works in any session
  * language (user2/user3 are not English, T148).
- * @param {'menu-history'|'menu-delete'|'menu-toggle-active'} itemTestId
+ * @param {'menu-history'|'menu-edit'|'menu-delete'|'menu-toggle-active'} itemTestId
  */
 export async function chooseFromMoreMenu(page, itemTestId) {
   await page.getByTestId('more-menu').click()
@@ -91,11 +91,4 @@ export async function chooseFromMoreMenu(page, itemTestId) {
  */
 export async function enterEditMode(page) {
   await page.getByTestId('edit-toggle').click()
-}
-
-/** Unfold the product page's medicine information (folded by default, T206). */
-export async function openMedicine(page) {
-  const toggle = page.getByTestId('medicine-toggle')
-  if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click()
-  await expect(toggle).toHaveAttribute('aria-expanded', 'true')
 }

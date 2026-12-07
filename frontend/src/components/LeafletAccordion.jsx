@@ -19,7 +19,7 @@ import s from './LeafletAccordion.module.css'
  * (the agency publishes none) the link to the agency's own page is offered
  * instead: with sections it would only repeat the card's own agency link.
  */
-export default function LeafletAccordion({ stockId, summary, onAvailableChange }) {
+export default function LeafletAccordion({ stockId, summary }) {
   const { t } = useTranslation()
   const idPrefix = useId()
   const [openKey, setOpenKey] = useState(null)
@@ -37,12 +37,8 @@ export default function LeafletAccordion({ stockId, summary, onAvailableChange }
   }, [openKey])
 
   // There is a leaflet to read (its sections, or the agency link when it has
-  // none) — as opposed to loading, pending, failed or missing offline. The
-  // card shows its source note only then: no leaflet, no source line.
+  // none) — as opposed to loading, pending, failed or missing offline.
   const available = Boolean(data) && !data.pending
-  useEffect(() => {
-    onAvailableChange?.(available)
-  }, [available, onAvailableChange])
 
   // Back online after a failed or offline-skipped load: fetch it now, as the
   // offline message promised, instead of waiting for the next visit.
@@ -157,11 +153,9 @@ export default function LeafletAccordion({ stockId, summary, onAvailableChange }
 
   return (
     <div className={s.leaflet} data-testid="leaflet">
-      <div className={s.titleRow}>
-        <span className={s.title} data-testid="leaflet-title">
-          {t('regulatory.leaflet.title')}
-        </span>
-        {data?.pdf_url && (
+      {/* The title is the fold's (RegulatoryInfoSection); the PDF stays here. */}
+      {data?.pdf_url && (
+        <div className={s.downloadRow}>
           <a
             className={cx(buttons.icon, buttons.outlined)}
             href={data.pdf_url}
@@ -173,8 +167,8 @@ export default function LeafletAccordion({ stockId, summary, onAvailableChange }
           >
             <Icon name="download" size="sm" />
           </a>
-        )}
-      </div>
+        </div>
+      )}
       {body}
     </div>
   )

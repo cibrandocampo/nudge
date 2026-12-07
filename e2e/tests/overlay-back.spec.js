@@ -212,7 +212,7 @@ test.describe('Android back with an overlay open', () => {
     await dialog(page).getByRole('button', { name: 'Cancel' }).click()
     await expect(dialog(page)).toHaveCount(0)
 
-    await page.getByRole('button', { name: 'Edit', exact: true }).click()
+    await chooseFromMoreMenu(page, 'menu-edit')
     await expect(page).toHaveURL(/\/edit$/)
     await page.getByRole('button', { name: 'Cancel' }).click()
 

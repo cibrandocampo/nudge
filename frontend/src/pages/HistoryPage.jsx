@@ -78,6 +78,9 @@ export default function HistoryPage() {
       stock: stockFilter || undefined,
       dateFrom,
       dateTo,
+      // «All» already lists the routine entries: their consumptions would
+      // show each routine use twice.
+      direct: typeFilter === 'all',
       enabled: typeFilter !== 'routines',
     }),
     [stockFilter, dateFrom, dateTo, typeFilter],
@@ -234,14 +237,18 @@ export default function HistoryPage() {
                 {dayItems.map((e) => {
                   const key = `${e._type}-${e.id}`
                   const isEditing = editingNote && editingNote.type === e._type && editingNote.id === e.id
+                  // A routine's consumption is read-only here: its note belongs to the entry.
+                  const readOnly = e._type === 'consumption' && e.routine_entry != null
                   return (
                     <HistoryEntryCard
                       key={key}
                       entry={e}
                       isEditing={isEditing}
-                      onStartEdit={() => setEditingNote({ type: e._type, id: e.id, notes: e.notes || '' })}
+                      onStartEdit={
+                        readOnly ? undefined : () => setEditingNote({ type: e._type, id: e.id, notes: e.notes || '' })
+                      }
                       onCancelEdit={() => setEditingNote(null)}
-                      onSave={(notes) => handleSaveNote(e._type, e, notes)}
+                      onSave={readOnly ? undefined : (notes) => handleSaveNote(e._type, e, notes)}
                     />
                   )
                 })}

@@ -295,7 +295,7 @@ export const SCENES = [
     user: 'user1',
     run: async ({ page, ids }) => {
       await go(page, `/inventory/${ids.stock(S.hidroferol)}`)
-      await page.getByTestId('medicine-toggle').click()
+      await page.getByTestId('leaflet-fold-toggle').click()
       await expect(page.getByTestId('regulatory-official-name')).toBeVisible()
       await expect(page.getByTestId('leaflet-sections')).toBeVisible()
     },
@@ -347,6 +347,26 @@ export const SCENES = [
       expect(ids.sharedStock, 'user2 sees a stock shared with her').not.toBeNull()
       await go(page, `/inventory/${ids.sharedStock}`)
       await expect(page.getByTestId('owner-info')).toBeVisible()
+    },
+  },
+  {
+    // A recipient's «More»: only Edit (their own categories), no Delete.
+    id: 'product__recipient-menu',
+    user: 'user2',
+    run: async ({ page, ids }) => {
+      await go(page, `/inventory/${ids.sharedStock}`)
+      await page.getByTestId('more-menu').click()
+      await expect(page.getByRole('menuitem')).toHaveCount(1)
+    },
+  },
+  {
+    // The product's History: its routine uses carry the routine as origin.
+    id: 'product__history',
+    user: 'user1',
+    run: async ({ page, ids }) => {
+      await go(page, `/inventory/${ids.stock(S.ebastine)}`)
+      await page.getByTestId('stock-history').click()
+      await expect(page.getByTestId('entry-origin').first()).toBeVisible()
     },
   },
   {
@@ -653,9 +673,10 @@ export const SCENES = [
     run: async ({ page, ids }) => {
       await go(page, `/inventory/${ids.stock(S.hidroferol)}`)
       await setReachable(page, false)
-      // Offline «Edit» is aria-disabled: Playwright refuses to click it, a
-      // finger does not. force = the user's tap.
-      await page.getByTestId('edit-stock').click({ force: true })
+      // Offline «Edit» (in «More») is aria-disabled: Playwright refuses to
+      // click it, a finger does not. force = the user's tap.
+      await page.getByTestId('more-menu').click()
+      await page.getByTestId('menu-edit').click({ force: true })
       await expect(page.getByTestId('toast-error')).toBeVisible()
       return () => setReachable(page, true)
     },

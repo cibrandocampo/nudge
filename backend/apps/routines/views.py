@@ -80,7 +80,10 @@ class StockViewSet(OptimisticLockingMixin, viewsets.ModelViewSet):
         )
         recent_consumptions = Prefetch(
             "consumptions",
-            queryset=StockConsumption.objects.filter(client_created_at__gte=consumptions_window_start),
+            # Direct ones only: a routine's consumptions are already in its rate.
+            queryset=StockConsumption.objects.filter(
+                client_created_at__gte=consumptions_window_start, routine_entry__isnull=True
+            ),
             to_attr="recent_consumptions",
         )
         # Container stocks: the open bottles (finished ones are history) and the
@@ -690,11 +693,20 @@ class RoutineViewSet(OptimisticLockingMixin, viewsets.ModelViewSet):
             # Invalidate cached last_entry so subsequent calls see the new entry
             routine._last_entry_cache = entry
 
-            if consumes:
-                consumed_lots = routine.stock.consume_lots(routine.stock_usage, lot_selections)
-                entry.consumed_lots = consumed_lots
-                entry.save(update_fields=["consumed_lots"])
-                routine.stock.save(update_fields=["updated_at"])
+            if routine.stock is not None:
+                # Every use of a product is a consumption: this one is the entry's.
+                # A dose from a bottle takes nothing off the lots: 0 units.
+                consumed_lots = routine.stock.consume_lots(routine.stock_usage, lot_selections) if consumes else []
+                StockConsumption.objects.create(
+                    stock=routine.stock,
+                    routine_entry=entry,
+                    consumed_by=request.user,
+                    quantity=sum(lot["quantity"] for lot in consumed_lots),
+                    consumed_lots=consumed_lots,
+                    client_created_at=entry.client_created_at,
+                )
+                if consumes:
+                    routine.stock.save(update_fields=["updated_at"])
 
             # Reset notification state so the worker doesn't send stale reminders
             state, _ = NotificationState.objects.get_or_create(routine=routine)
@@ -709,7 +721,7 @@ class RoutineViewSet(OptimisticLockingMixin, viewsets.ModelViewSet):
     def entries(self, request, pk=None):
         """Return the full entry history for a single routine."""
         routine = self.get_object()
-        qs = routine.entries.all()
+        qs = routine.entries.select_related("consumption")
         # Pagination is global (`DEFAULT_PAGINATION_CLASS`), so a page always exists.
         page = self.paginate_queryset(qs)
         return self.get_paginated_response(RoutineEntrySerializer(page, many=True).data)
@@ -732,11 +744,15 @@ class StockConsumptionViewSet(
                 Q(stock__user=self.request.user) | Q(stock__shared_with=self.request.user),
             )
             .distinct()
-            .select_related("stock", "consumed_by")
+            .select_related("stock", "consumed_by", "routine_entry__routine")
         )
         stock_id = self.request.query_params.get("stock")
         if stock_id:
             qs = qs.filter(stock_id=stock_id)
+        # `direct=true`: only the consumptions no routine entry made, for a list
+        # that already shows the entries themselves (History «All»).
+        if self.request.query_params.get("direct") == "true":
+            qs = qs.filter(routine_entry__isnull=True)
         date_from = self.request.query_params.get("date_from")
         date_to = self.request.query_params.get("date_to")
         if date_from:
@@ -744,6 +760,36 @@ class StockConsumptionViewSet(
         if date_to:
             qs = qs.filter(client_created_at__date__lte=date_to)
         return qs
+
+    @staticmethod
+    def _routine_consumption_refusal(instance):
+        """A routine entry's consumption is undone or annotated through its entry.
+
+        Undoing it alone would leave the entry saying the routine was done with
+        nothing taken. 409 without `Retry-After`: the offline queue reads it as a
+        definitive refusal and does not retry.
+        """
+        if instance.routine_entry_id is None:
+            return None
+        return Response(
+            {
+                "detail": "This consumption was made by a routine: undo or edit the routine's entry instead.",
+                "code": "routine_consumption",
+            },
+            status=status.HTTP_409_CONFLICT,
+        )
+
+    def update(self, request, *args, **kwargs):
+        refusal = self._routine_consumption_refusal(self.get_object())
+        if refusal is not None:
+            return refusal
+        return super().update(request, *args, **kwargs)
+
+    def destroy(self, request, *args, **kwargs):
+        refusal = self._routine_consumption_refusal(self.get_object())
+        if refusal is not None:
+            return refusal
+        return super().destroy(request, *args, **kwargs)
 
     def perform_destroy(self, instance):
         """Undo a consumption: only its author, and only once.
@@ -796,7 +842,7 @@ class RoutineEntryViewSet(
                 Q(routine__user=self.request.user) | Q(routine__shared_with=self.request.user),
             )
             .distinct()
-            .select_related("routine", "routine__stock", "completed_by")
+            .select_related("routine", "routine__stock", "completed_by", "consumption")
         )
         routine_id = self.request.query_params.get("routine")
         if routine_id:
@@ -827,9 +873,12 @@ class RoutineEntryViewSet(
             )
 
         with transaction.atomic():
-            stock = entry.routine.stock
-            if stock and entry.consumed_lots:
-                restore_consumed_lots(stock, entry.consumed_lots)
+            # What the entry took is on its consumption, locked and read again so
+            # two Undo requests racing cannot give the units back twice; the
+            # consumption goes with the entry (CASCADE).
+            consumption = StockConsumption.objects.select_for_update().filter(routine_entry=entry).first()
+            if consumption is not None and consumption.consumed_lots:
+                restore_consumed_lots(consumption.stock, consumption.consumed_lots)
             entry.delete()
 
         return Response(status=status.HTTP_204_NO_CONTENT)

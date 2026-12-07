@@ -291,9 +291,17 @@ class SeedCommandTest(TestCase):
         # + the sealed bottles of Emadine and Avancort.
         self.assertEqual(StockLot.objects.count(), 27)
         self.assertEqual(RoutineEntry.objects.count(), 51)
-        # 8 = 6 + the two Metformin consumptions that give history a serialised
-        # snapshot and a pre-serial one.
-        self.assertEqual(StockConsumption.objects.count(), 8)
+        # Direct: 8 = 6 + the two Metformin consumptions that give history a
+        # serialised snapshot and a pre-serial one.
+        self.assertEqual(StockConsumption.objects.filter(routine_entry=None).count(), 8)
+        # Made by routine entries, as a log makes them: the 14 antihistamine
+        # entries that took Ebastine, and the Emadine dose (a bottle: 0 units).
+        routine_made = StockConsumption.objects.exclude(routine_entry=None)
+        self.assertEqual(routine_made.filter(stock__name="Ebastine").count(), 14)
+        self.assertEqual(
+            list(routine_made.filter(quantity=0).values_list("stock__name", flat=True)), ["Emadine eye drops"]
+        )
+        self.assertEqual(routine_made.count(), 15)
 
         cibran = User.objects.get(username="cibran")
         maria = User.objects.get(username="maria")
@@ -413,14 +421,16 @@ class SeedCommandTest(TestCase):
         """
         call_command("seed")
 
-        # 1. Routine entries carrying a lot number and no serial.
-        with_lots = RoutineEntry.objects.exclude(consumed_lots=[])
+        # 1. Routine entries carrying a lot number and no serial (on their consumption).
+        with_lots = RoutineEntry.objects.filter(consumption__isnull=False).exclude(consumption__consumed_lots=[])
         self.assertGreater(with_lots.count(), 0)
-        sample = with_lots.first().consumed_lots[0]
+        sample = with_lots.first().consumption.consumed_lots[0]
         self.assertEqual(sample["lot_number"], "EBA-1")
         self.assertIsNone(sample["serial_number"])
 
-        snapshots = [c.consumed_lots[0] for c in StockConsumption.objects.exclude(consumed_lots=[])]
+        snapshots = [
+            c.consumed_lots[0] for c in StockConsumption.objects.filter(routine_entry=None).exclude(consumed_lots=[])
+        ]
 
         # 2. An identified box: lot number AND serial.
         serialised = [s for s in snapshots if s.get("serial_number")]

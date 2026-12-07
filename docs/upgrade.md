@@ -1,5 +1,23 @@
 # Upgrading Nudge
 
+## v2.11.x → v2.12.0 — every use of a product in its history
+
+Nothing to do: `docker compose pull && docker compose up -d`.
+
+- **Past routine uses become consumptions on start.** Until now a routine that
+  used a product recorded the use only on the routine, so the product's
+  History never showed it. A migration turns each past routine use into a
+  consumption of its product, linked to the routine's entry, with the same
+  date and the same batches. A dose from a bottle becomes a 0-unit consumption
+  (bottles move by level, not by unit). A use whose routine no longer has a
+  product has none to attribute it to: it stays as it was, and the backend's
+  start-up log says how many. The migration is reversible: rolling
+  back to v2.11 moves the batches back onto the routine entries.
+- **A routine's use is undone from the routine only.** In History it shows
+  "From routine: …" and cannot be edited or undone there.
+- **Deleting a product deletes all its consumptions, routine ones included.**
+  The routine's entries stay, but no longer say which batches they took.
+
 ## v2.10.x → v2.11.0 — bottles with a level
 
 Nothing to do: `docker compose pull && docker compose up -d`. The migrations

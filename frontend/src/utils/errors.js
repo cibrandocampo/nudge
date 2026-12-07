@@ -9,6 +9,7 @@ const ERROR_CODE_I18N_KEYS = {
   insufficient_stock: 'errors.insufficientStock',
   lot_unavailable: 'errors.lotUnavailable',
   lot_expired: 'errors.lotExpired',
+  routine_consumption: 'errors.routineConsumption',
 }
 
 /**

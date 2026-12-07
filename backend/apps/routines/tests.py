@@ -103,6 +103,17 @@ def make_stock_group(user, name="Diabetes", display_order=0):
     return StockGroup.objects.create(user=user, name=name, display_order=display_order)
 
 
+def give_entry_lots(entry, lots):
+    """The consumption a routine log makes: the entry's lots, on its routine's stock."""
+    return StockConsumption.objects.create(
+        stock=entry.routine.stock,
+        routine_entry=entry,
+        consumed_by=entry.completed_by,
+        quantity=sum(lot["quantity"] for lot in lots),
+        consumed_lots=lots,
+    )
+
+
 def make_stock_consumption(stock, quantity=1, notes=""):
     return StockConsumption.objects.create(stock=stock, quantity=quantity, notes=notes)
 
@@ -2532,7 +2543,7 @@ class RoutineViewSetTest(APITestCase):
         self.assertEqual(response.status_code, 201)
         self.assertEqual(sum(c["quantity"] for c in response.json()["consumed_lots"]), 3)
         entry = RoutineEntry.objects.get(routine=r)
-        self.assertEqual(sum(c["quantity"] for c in entry.consumed_lots), 3)
+        self.assertEqual(sum(c["quantity"] for c in entry.consumption.consumed_lots), 3)
         self.assertEqual(stock.quantity, 3)
 
     def test_log_fefo_stores_consumed_lots(self):
@@ -2872,8 +2883,7 @@ class SerializedLotUndoTest(APITestCase):
         """Entries written before T023 have no `serial_number` key at all."""
         lot = make_lot(self.stock, quantity=3, lot_number="OLD", expiry_date=self.expiry)
         entry = make_entry(self.routine)
-        entry.consumed_lots = [{"lot_number": "OLD", "expiry_date": self.expiry.isoformat(), "quantity": 2}]
-        entry.save(update_fields=["consumed_lots"])
+        give_entry_lots(entry, [{"lot_number": "OLD", "expiry_date": self.expiry.isoformat(), "quantity": 2}])
 
         response = self.client.delete(f"/api/entries/{entry.id}/")
         self.assertEqual(response.status_code, 204)
@@ -2885,15 +2895,17 @@ class SerializedLotUndoTest(APITestCase):
         """A snapshot row of quantity 0 restores nothing."""
         lot = make_lot(self.stock, quantity=3, lot_number="ZERO", expiry_date=self.expiry)
         entry = make_entry(self.routine)
-        entry.consumed_lots = [
-            {
-                "lot_number": "ZERO",
-                "expiry_date": self.expiry.isoformat(),
-                "serial_number": None,
-                "quantity": 0,
-            }
-        ]
-        entry.save(update_fields=["consumed_lots"])
+        give_entry_lots(
+            entry,
+            [
+                {
+                    "lot_number": "ZERO",
+                    "expiry_date": self.expiry.isoformat(),
+                    "serial_number": None,
+                    "quantity": 0,
+                }
+            ],
+        )
 
         response = self.client.delete(f"/api/entries/{entry.id}/")
         self.assertEqual(response.status_code, 204)
@@ -3835,6 +3847,263 @@ class MultiCategoryMigrationTest(TransactionTestCase):
         apps.get_model("routines", "Stock").objects.filter(pk=filed).update(group=None)
         apps = self._migrate(self.before)
         self.assertEqual(apps.get_model("routines", "Stock").objects.get(pk=filed).group_id, owner_group)
+
+
+class RoutineEntryConsumptionMigrationTest(TransactionTestCase):
+    """0021–0023: past routine uses become consumptions, forwards and backwards (T244)."""
+
+    before = [("routines", "0020_container_stocks")]
+    after = [("routines", "0023_remove_routineentry_consumed_lots")]
+    SNAPSHOT = [
+        {"lot_number": "A", "expiry_date": None, "serial_number": None, "quantity": 2},
+        {"lot_number": "B", "expiry_date": None, "serial_number": None, "quantity": 1},
+    ]
+
+    def setUp(self):
+        self.owner = User.objects.create_user(username="mig-owner", password="pw", email="mig-owner@example.com")
+
+    def tearDown(self):
+        executor = MigrationExecutor(connection)
+        executor.loader.build_graph()
+        executor.migrate(executor.loader.graph.leaf_nodes())
+
+    def _migrate(self, target):
+        executor = MigrationExecutor(connection)
+        executor.migrate(target)
+        return MigrationExecutor(connection).loader.project_state(target).apps
+
+    def _old_fixture(self):
+        """Entries as 0020 stored them: the lots on the entry, no consumption."""
+        apps = self._migrate(self.before)
+        Stock, Routine, Entry, Consumption = (
+            apps.get_model("routines", n) for n in ("Stock", "Routine", "RoutineEntry", "StockConsumption")
+        )
+        units = Stock.objects.create(user_id=self.owner.id, name="Filters", kind="units")
+        bottle = Stock.objects.create(user_id=self.owner.id, name="Drops", kind="container")
+        when = timezone.now() - timedelta(days=3)
+
+        def entry(stock, lots):
+            routine = Routine.objects.create(
+                user_id=self.owner.id, name=f"R{Routine.objects.count()}", interval_hours=24, stock=stock
+            )
+            return Entry.objects.create(
+                routine=routine,
+                completed_by_id=self.owner.id,
+                created_at=when,
+                client_created_at=when,
+                consumed_lots=lots,
+            ).id
+
+        ids = {
+            "used": entry(units, self.SNAPSHOT),
+            "dose": entry(bottle, []),
+            "took_nothing": entry(units, []),
+            "no_stock": entry(None, self.SNAPSHOT),
+        }
+        direct = Consumption.objects.create(stock=units, quantity=1, consumed_lots=[]).id
+        return ids, direct, units.id, bottle.id, when
+
+    def test_a_units_entry_that_took_lots_gets_its_consumption(self):
+        ids, _, units, _, when = self._old_fixture()
+        apps = self._migrate(self.after)
+        consumption = apps.get_model("routines", "StockConsumption").objects.get(routine_entry_id=ids["used"])
+        self.assertEqual(
+            (consumption.stock_id, consumption.quantity, consumption.consumed_lots),
+            (units, 3, self.SNAPSHOT),
+        )
+        self.assertEqual(
+            (consumption.consumed_by_id, consumption.created_at, consumption.client_created_at),
+            (self.owner.id, when, when),
+        )
+
+    def test_a_dose_from_a_bottle_is_a_consumption_of_zero_units(self):
+        ids, _, _, bottle, _ = self._old_fixture()
+        apps = self._migrate(self.after)
+        consumption = apps.get_model("routines", "StockConsumption").objects.get(routine_entry_id=ids["dose"])
+        self.assertEqual((consumption.stock_id, consumption.quantity, consumption.consumed_lots), (bottle, 0, []))
+
+    def test_an_entry_that_took_nothing_or_has_no_stock_gets_none(self):
+        ids, _, _, _, _ = self._old_fixture()
+        apps = self._migrate(self.after)
+        linked = apps.get_model("routines", "StockConsumption").objects.filter(
+            routine_entry_id__in=[ids["took_nothing"], ids["no_stock"]]
+        )
+        self.assertFalse(linked.exists())
+
+    def test_backwards_puts_the_lots_back_on_the_entry_and_keeps_direct_consumptions(self):
+        ids, direct, _, _, _ = self._old_fixture()
+        self._migrate(self.after)
+        apps = self._migrate(self.before)
+        self.assertEqual(
+            apps.get_model("routines", "RoutineEntry").objects.get(pk=ids["used"]).consumed_lots, self.SNAPSHOT
+        )
+        self.assertEqual(
+            list(apps.get_model("routines", "StockConsumption").objects.values_list("id", flat=True)), [direct]
+        )
+
+
+class StockConsumptionQuantityConstraintTest(TestCase):
+    """0 units only for a consumption a routine entry made (a bottle dose) (T244)."""
+
+    def setUp(self):
+        self.user = make_user()
+        self.stock = make_stock(self.user)
+
+    def test_a_direct_consumption_of_zero_units_is_refused(self):
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            StockConsumption.objects.create(stock=self.stock, quantity=0)
+
+    def test_a_routine_consumption_of_zero_units_is_kept(self):
+        entry = make_entry(make_routine(self.user, stock=self.stock))
+        consumption = StockConsumption.objects.create(stock=self.stock, quantity=0, routine_entry=entry)
+        self.assertEqual(entry.consumption, consumption)
+
+
+class RoutineConsumptionAPITest(APITestCase):
+    """Every use is a consumption: what a routine log writes, and what the API lets do with it (T248)."""
+
+    def setUp(self):
+        self.user = make_user()
+        self.client.force_authenticate(user=self.user)
+        self.stock = make_stock(self.user)
+        self.lot = make_lot(self.stock, quantity=10, lot_number="L1")
+        self.routine = make_routine(self.user, name="Change filter", stock=self.stock)
+
+    def _log(self, routine=None, **payload):
+        routine = routine or self.routine
+        response = self.client.post(f"/api/routines/{routine.id}/log/", payload, format="json")
+        self.assertEqual(response.status_code, 201)
+        return RoutineEntry.objects.get(pk=response.json()["id"]), response.json()
+
+    def test_a_log_on_a_bottle_product_is_a_consumption_of_zero_units(self):
+        bottle = Stock.objects.create(user=self.user, name="Drops", kind=Stock.Kind.CONTAINER)
+        entry, _ = self._log(make_routine(self.user, name="Drops", stock=bottle))
+        self.assertEqual(
+            (entry.consumption.stock_id, entry.consumption.quantity, entry.consumption.consumed_lots),
+            (bottle.id, 0, []),
+        )
+
+    def test_a_log_on_a_units_product_records_who_when_and_how_many(self):
+        self.routine.stock_usage = 2
+        self.routine.save()
+        when = timezone.now() - timedelta(hours=3)
+        entry, body = self._log(client_created_at=when.isoformat())
+        consumption = entry.consumption
+        self.assertEqual(
+            (consumption.consumed_by_id, consumption.client_created_at, consumption.quantity),
+            (self.user.id, when, 2),
+        )
+        self.assertEqual(body["consumed_lots"], consumption.consumed_lots)
+
+    def test_a_log_on_a_routine_without_product_makes_no_consumption(self):
+        entry, _ = self._log(make_routine(self.user, name="Stretch"))
+        self.assertFalse(StockConsumption.objects.filter(routine_entry=entry).exists())
+
+    def test_undoing_a_routine_consumption_alone_is_refused(self):
+        entry, _ = self._log()
+        response = self.client.delete(f"/api/stock-consumptions/{entry.consumption.id}/")
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json()["code"], "routine_consumption")
+        self.lot.refresh_from_db()
+        self.assertEqual(self.lot.quantity, 9)
+        self.assertTrue(StockConsumption.objects.filter(routine_entry=entry).exists())
+
+    def test_editing_a_routine_consumptions_notes_is_refused(self):
+        entry, _ = self._log()
+        response = self.client.patch(f"/api/stock-consumptions/{entry.consumption.id}/", {"notes": "x"}, format="json")
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json()["code"], "routine_consumption")
+        entry.consumption.refresh_from_db()
+        self.assertEqual(entry.consumption.notes, "")
+
+    def test_editing_a_direct_consumptions_notes_still_works(self):
+        consumption = make_stock_consumption(self.stock)
+        response = self.client.patch(f"/api/stock-consumptions/{consumption.id}/", {"notes": "x"}, format="json")
+        self.assertEqual(response.status_code, 200)
+
+    def test_undoing_the_entry_gives_the_lots_back_and_removes_its_consumption(self):
+        entry, _ = self._log()
+        response = self.client.delete(f"/api/entries/{entry.id}/")
+        self.assertEqual(response.status_code, 204)
+        self.lot.refresh_from_db()
+        self.assertEqual(self.lot.quantity, 10)
+        self.assertFalse(StockConsumption.objects.exists())
+
+    def test_undoing_the_entry_gives_back_to_the_product_it_took_from(self):
+        """The routine now names another product: the units still go where they came from."""
+        entry, _ = self._log()
+        self.routine.stock = make_stock(self.user, name="New filter")
+        self.routine.save()
+        response = self.client.delete(f"/api/entries/{entry.id}/")
+        self.assertEqual(response.status_code, 204)
+        self.lot.refresh_from_db()
+        self.assertEqual(self.lot.quantity, 10)
+        self.assertFalse(StockConsumption.objects.filter(stock=self.stock).exists())
+
+    def test_the_list_says_which_routine_made_a_consumption(self):
+        entry, _ = self._log()
+        make_stock_consumption(self.stock)
+        results = self.client.get(f"/api/stock-consumptions/?stock={self.stock.id}").json()["results"]
+        origins = {(c["routine_entry"], c["routine_name"]) for c in results}
+        self.assertEqual(origins, {(entry.id, "Change filter"), (None, None)})
+
+    def test_direct_true_lists_only_the_consumptions_no_routine_made(self):
+        self._log()
+        direct = make_stock_consumption(self.stock)
+        results = self.client.get("/api/stock-consumptions/?direct=true").json()["results"]
+        self.assertEqual([c["id"] for c in results], [direct.id])
+
+    def test_a_recipient_of_the_product_sees_the_owners_routine_consumption(self):
+        entry, _ = self._log()
+        recipient = make_user(username="recipient")
+        self.stock.shared_with.add(recipient)
+        self.client.force_authenticate(user=recipient)
+        results = self.client.get("/api/stock-consumptions/").json()["results"]
+        self.assertEqual([c["routine_entry"] for c in results], [entry.id])
+
+
+class RoutineConsumptionEstimateTest(APITestCase):
+    """A routine's consumptions are already in its rate: the direct branch must not count them (T248)."""
+
+    def setUp(self):
+        self.user = make_user()
+        self.client.force_authenticate(user=self.user)
+        self.stock = self._daily_product("Logged")
+        routine = self.stock.routines.get()
+        # 40 days of daily logs: enough in both halves of the window to trigger
+        # the direct branch, were these consumptions counted as direct.
+        for days_ago in range(40):
+            entry = make_entry(routine, offset_hours=-24 * days_ago)
+            StockConsumption.objects.create(
+                stock=self.stock,
+                routine_entry=entry,
+                consumed_by=self.user,
+                quantity=1,
+                client_created_at=entry.client_created_at,
+            )
+        # The same product and routine with no consumption at all: what the
+        # estimate must say when routine uses are not counted twice.
+        self.baseline = self._daily_product("Never logged")
+
+    def _daily_product(self, name):
+        stock = make_stock(self.user, name=name)
+        make_lot(stock, quantity=100)
+        make_routine(self.user, name=name, interval_hours=24, stock=stock)
+        return stock
+
+    @staticmethod
+    def _estimate(data):
+        return data["daily_consumption_own"], data["depletion_is_estimated"], data["estimated_depletion_date"]
+
+    def test_the_stock_api_counts_the_routine_once(self):
+        logged, baseline = (self.client.get(f"/api/stock/{s.id}/").json() for s in (self.stock, self.baseline))
+        self.assertEqual(self._estimate(logged), self._estimate(baseline))
+        self.assertEqual(self._estimate(logged)[:2], (1.0, False))
+
+    def test_the_serializer_without_prefetch_counts_the_routine_once(self):
+        logged, baseline = (StockSerializer(s).data for s in (self.stock, self.baseline))
+        self.assertEqual(self._estimate(logged), self._estimate(baseline))
+        self.assertEqual(self._estimate(logged)[:2], (1.0, False))
 
 
 # ── UserStockGroup serializer / my-group action ──────────────────────────────

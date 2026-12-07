@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
@@ -74,7 +74,6 @@ describe('RegulatoryInfoSection — fetch states', () => {
 
   it('not found says so and shows no data', () => {
     renderSection({ regulatory: summary({ fetch_status: 'not_found', official_name: null, status: null }) })
-    expect(screen.getByRole('heading', { level: 2, name: 'Medicine information' })).toBeInTheDocument()
     expect(screen.getByTestId('regulatory-not-found')).toHaveTextContent('AEMPS (CIMA) has no medicine')
     expect(screen.queryByTestId('regulatory-chips')).not.toBeInTheDocument()
     expect(screen.queryByTestId('regulatory-source')).not.toBeInTheDocument()
@@ -337,7 +336,7 @@ describe('RegulatoryInfoSection — data', () => {
     await screen.findByTestId('leaflet-sections')
   })
 
-  it('shows the leaflet before the safety notices', async () => {
+  it('folds supply problems, safety notices and the leaflet in that order, under the identity', async () => {
     serveDetail(
       detail({
         safety_notices: [
@@ -346,10 +345,119 @@ describe('RegulatoryInfoSection — data', () => {
       }),
     )
     renderSection()
-    const notices = await screen.findByTestId('regulatory-notices')
-    const leaflet = screen.getByTestId('leaflet')
-    expect(leaflet.compareDocumentPosition(notices) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    await screen.findByTestId('notices-fold')
+    const order = ['regulatory-official-name', 'supply-fold', 'notices-fold', 'leaflet-fold'].map((id) =>
+      screen.getByTestId(id),
+    )
+    for (let i = 1; i < order.length; i++) {
+      expect(order[i - 1].compareDocumentPosition(order[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    }
     await screen.findByTestId('leaflet-sections')
+  })
+})
+
+const notice = {
+  reference: 'R1',
+  native_kind: '1',
+  title: 'Nota',
+  url: 'https://www.aemps.gob.es/n',
+  published_on: null,
+}
+const fold = (testId) => screen.getByTestId(`${testId}-toggle`)
+
+describe('RegulatoryInfoSection — identity and folds (T245)', () => {
+  it('shows the identity, chips and source line with no toggle of their own', async () => {
+    serveDetail(detail({ supply_problems: [] }))
+    renderSection()
+    const identity = screen.getByTestId('regulatory-official-name')
+    expect(identity).toBeVisible()
+    expect(screen.getByTestId('regulatory-chips')).toBeVisible()
+    expect(await screen.findByTestId('regulatory-source')).toBeVisible()
+    // Only the leaflet folds here; the identity is not inside any fold.
+    expect(identity.closest('[data-testid$="-fold"]')).toBeNull()
+    await screen.findByTestId('leaflet-sections')
+  })
+
+  it('has no supply fold without problems', async () => {
+    serveDetail(detail({ supply_problems: [] }))
+    renderSection()
+    await screen.findByTestId('regulatory-agency-link')
+    expect(screen.queryByTestId('supply-fold')).not.toBeInTheDocument()
+    await screen.findByTestId('leaflet-sections')
+  })
+
+  it('opens the supply fold for an active problem', async () => {
+    serveDetail()
+    renderSection()
+    await screen.findByTestId('supply-fold')
+    expect(fold('supply-fold')).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByTestId('regulatory-active-problem')).toBeVisible()
+    await screen.findByTestId('leaflet-sections')
+  })
+
+  it('keeps the supply fold folded when every problem is past', async () => {
+    serveDetail(detail({ supply_problems: [activeProblem({ active: false, resolved_at: '2026-10-01T00:00:00Z' })] }))
+    renderSection()
+    await screen.findByTestId('supply-fold')
+    expect(fold('supply-fold')).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.getByTestId('regulatory-past-toggle')).not.toBeVisible()
+    await screen.findByTestId('leaflet-sections')
+  })
+
+  it('has no notices fold without notices, and an open one with them', async () => {
+    serveDetail()
+    const { unmount } = renderSection()
+    await screen.findByTestId('supply-fold')
+    expect(screen.queryByTestId('notices-fold')).not.toBeInTheDocument()
+    await screen.findByTestId('leaflet-sections')
+    unmount()
+
+    serveDetail(detail({ safety_notices: [notice] }))
+    renderSection()
+    await screen.findByTestId('notices-fold')
+    expect(fold('notices-fold')).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByTestId('regulatory-notices')).toBeVisible()
+    await screen.findByTestId('leaflet-sections')
+  })
+
+  it('folds the leaflet by default but loads it, under the fold title only', async () => {
+    serveDetail()
+    renderSection()
+    expect(fold('leaflet-fold')).toHaveTextContent('Patient leaflet')
+    expect(fold('leaflet-fold')).toHaveAttribute('aria-expanded', 'false')
+    // Mounted while folded: the sections are fetched and wait in the DOM.
+    expect(await screen.findByTestId('leaflet-sections')).not.toBeVisible()
+    expect(screen.getAllByText('Patient leaflet')).toHaveLength(1)
+  })
+
+  it('toggling a fold flips aria-expanded and the body, keeping its content in the DOM', async () => {
+    serveDetail()
+    const user = userEvent.setup()
+    renderSection()
+    const problem = await screen.findByTestId('regulatory-active-problem')
+
+    await user.click(fold('supply-fold'))
+    expect(fold('supply-fold')).toHaveAttribute('aria-expanded', 'false')
+    expect(problem).toBeInTheDocument()
+    expect(problem).not.toBeVisible()
+
+    await user.click(fold('supply-fold'))
+    expect(fold('supply-fold')).toHaveAttribute('aria-expanded', 'true')
+    expect(problem).toBeVisible()
+    await screen.findByTestId('leaflet-sections')
+  })
+
+  it("hides a folded body until found, and find in page's match opens it", async () => {
+    serveDetail()
+    renderSection()
+    const sections = await screen.findByTestId('leaflet-sections')
+    const body = document.getElementById(fold('leaflet-fold').getAttribute('aria-controls'))
+    expect(body).toHaveAttribute('hidden', 'until-found')
+
+    act(() => body.dispatchEvent(new Event('beforematch')))
+    expect(fold('leaflet-fold')).toHaveAttribute('aria-expanded', 'true')
+    expect(body).not.toHaveAttribute('hidden')
+    expect(sections).toBeVisible()
   })
 })
 
@@ -411,17 +519,17 @@ describe('RegulatoryInfoSection — leaflet', () => {
   it('offers the leaflet once the agency has answered with data', async () => {
     serveDetail()
     renderSection()
-    expect(screen.getByTestId('leaflet-title')).toHaveTextContent('Patient leaflet')
+    expect(screen.getByTestId('leaflet-fold')).toBeInTheDocument()
     expect(await screen.findByTestId('leaflet-sections')).toBeInTheDocument()
     await screen.findByTestId('regulatory-active-problem')
   })
 
-  it('no leaflet to read, no source line: the note waits for the leaflet and stays away if it fails', async () => {
+  it("keeps the source line when the leaflet fails: it cites the medicine's data, not the leaflet", async () => {
     serveDetail()
     server.use(http.get(`${BASE}/stock/7/leaflet/`, () => new HttpResponse('upstream exploded', { status: 500 })))
     renderSection()
     expect(await screen.findByTestId('leaflet-error')).toBeInTheDocument()
-    expect(screen.queryByTestId('regulatory-source')).not.toBeInTheDocument()
+    expect(screen.getByTestId('regulatory-source')).toBeInTheDocument()
     // The owner keeps the refresh button; the card keeps its agency link.
     expect(screen.getByTestId('regulatory-refresh')).toBeInTheDocument()
     expect(await screen.findByTestId('regulatory-agency-link')).toBeInTheDocument()
