@@ -1,6 +1,6 @@
 # Upgrading Nudge
 
-## Next release (after v2.10.0) — bottles with a level
+## v2.10.x → v2.11.0 — bottles with a level
 
 Nothing to do: `docker compose pull && docker compose up -d`. The migrations
 apply on start and are additive — every existing product stays counted in
