@@ -1071,3 +1071,22 @@ class BeatSchedulerTests(TestCase):
             scheduler.sync()
             self.assertIn("check-notifications", scheduler.schedule)
             scheduler.close()
+
+
+class GunicornConfigTests(TestCase):
+    """The image's gunicorn must not open its control socket (it cannot write HOME=/nonexistent)."""
+
+    def test_the_compose_command_loads_the_config_and_disables_the_control_socket(self):
+        from gunicorn.app.wsgiapp import WSGIApplication
+
+        # The production compose command, run from the image's working directory, with no `-c`.
+        argv = ["gunicorn", "nudge.wsgi:application", "--bind", "0.0.0.0:8000", "--workers", "2"]
+        cwd = os.getcwd()
+        os.chdir(settings.BASE_DIR)
+        try:
+            with mock.patch("sys.argv", argv):
+                app = WSGIApplication()
+        finally:
+            os.chdir(cwd)
+
+        self.assertIs(app.cfg.control_socket_disable, True)
