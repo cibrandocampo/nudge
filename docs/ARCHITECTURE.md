@@ -500,7 +500,7 @@ The frontend Dockerfile is multi-stage:
 1. **builder** — Node 24, runs `npm run build`, produces `dist/`
 2. **prod** — nginx:alpine, serves `dist/` and proxies `/api/` to `backend:8000`
 
-The backend Dockerfile uses Python 3.13-slim with a non-root user (`appuser`, uid 1001). `collectstatic` runs at image build time (baked into the image). The entrypoint runs `migrate` and `ensure_admin` before handing off to Gunicorn.
+The backend Dockerfile uses Python 3.13-slim with a non-root user (`appuser`, uid 1001). `collectstatic` runs at image build time (baked into the image). The entrypoint runs `migrate` and `ensure_admin` before handing off to Gunicorn. Gunicorn options that must hold whatever command a compose file passes live in `backend/gunicorn.conf.py`, which Gunicorn loads from its working directory: it disables the `gunicornc` control socket, which cannot be created in the read-only container.
 
 ### Development (`dev/docker-compose.yml`)
 

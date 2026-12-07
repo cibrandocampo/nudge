@@ -285,6 +285,10 @@ them.
 - **Testing `src/i18n/index.js`** (#176): `vi.resetModules()` re-runs the module but not `i18next`
   (an external dependency), so it re-inits the instance `test/setup.js` started with `lng: 'en'` and
   the detector is never asked. Drop `i18next.options.lng` before the import (`htmlLang.test.js`).
+- **Gunicorn settings go in `backend/gunicorn.conf.py`**, not in a compose `command:`: gunicorn loads it
+  from `/app` on its own, so an option there reaches installations whose compose file sets its own
+  command. It disables the gunicornc control socket (gunicorn ≥25.1), which fails on `HOME=/nonexistent`
+  in the read-only container.
 
 ## Environment
 
