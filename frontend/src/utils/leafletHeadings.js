@@ -1,5 +1,5 @@
 // The product page owns h1 (the product) and h2 (its sections); a leaflet
-// section opens below «Medicine information», so its headings start at h3.
+// section opens below the «Patient leaflet» fold (an h2), so its headings start at h3.
 const LEAFLET_TOP_LEVEL = 3
 
 /**

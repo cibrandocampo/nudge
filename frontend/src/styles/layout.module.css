@@ -127,6 +127,33 @@
   margin: 0 0 0 0.125rem;
 }
 
+/* A fold: `foldHeading` gives the level, `foldToggle` is the full-width button
+   inside it (component `Fold`). Sentence case, not the upper-case `sectionTitle`:
+   folds sit inside a card, under its content. Clears the sticky header when
+   something scrolls to it. */
+.foldHeading {
+  margin: 0;
+  font: inherit;
+}
+
+.foldToggle {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--c-text);
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  scroll-margin-top: calc(var(--header-h) + 0.5rem);
+}
+
 .pageTitle {
   margin: 0;
   font-size: var(--fs-xl);

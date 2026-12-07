@@ -65,10 +65,10 @@ afterEach(() => {
 })
 
 describe('LeafletAccordion — loading', () => {
-  it('shows its title and loads the sections with a single request', async () => {
+  it('loads the sections with a single request, with no title of its own (the fold has it)', async () => {
     const calls = serveLeaflet(ok())
     renderAccordion()
-    expect(screen.getByTestId('leaflet-title')).toHaveTextContent('Patient leaflet')
+    expect(screen.queryByText('Patient leaflet')).not.toBeInTheDocument()
     expect(await screen.findByTestId('leaflet-sections')).toBeInTheDocument()
     expect(calls.count).toBe(1)
   })
@@ -146,17 +146,6 @@ describe('LeafletAccordion — states', () => {
     act(() => setReachable(false))
     expect(screen.getByTestId('leaflet-sections')).toBeInTheDocument()
     expect(screen.queryByTestId('leaflet-offline')).not.toBeInTheDocument()
-  })
-
-  it('reports whether there is a leaflet to read', async () => {
-    serveLeaflet(pending, ok())
-    const onAvailableChange = vi.fn()
-    const { user } = renderAccordion({ onAvailableChange })
-    await screen.findByTestId('leaflet-pending')
-    expect(onAvailableChange).toHaveBeenLastCalledWith(false)
-    await user.click(screen.getByTestId('leaflet-retry'))
-    await screen.findByTestId('leaflet-sections')
-    expect(onAvailableChange).toHaveBeenLastCalledWith(true)
   })
 
   it('another 404 is an error, not pending', async () => {

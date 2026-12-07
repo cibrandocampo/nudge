@@ -4,20 +4,10 @@
   gap: 0.5rem;
 }
 
-/* Same heading as "Safety notices" (`.blockTitle` in RegulatoryInfoSection):
-   larger than the section titles below it. */
-/* The title, and the PDF to download at its right. */
-.titleRow {
+/* The PDF to download, at the end of the line: the fold above has the title. */
+.downloadRow {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-}
-
-.title {
-  font-size: var(--fs-md);
-  font-weight: 600;
-  color: var(--c-text);
+  justify-content: flex-end;
 }
 
 .state {

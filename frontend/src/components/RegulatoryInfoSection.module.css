@@ -1,44 +1,6 @@
+/* Identity, source line, then the folds. Same surface as the lots card next
+   to it on the page (T246 moves it into the product card). */
 .section {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-}
-
-/* The section's title as its fold. Clears the sticky header when an alert
-   scrolls to it. */
-.toggle {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  width: 100%;
-  min-height: 2.75rem;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--c-text-2);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-  scroll-margin-top: calc(var(--header-h) + 0.5rem);
-}
-
-/* Only a wrapper: the heading level for the toggle, no look of its own. */
-.toggleHeading {
-  margin: 0;
-  font: inherit;
-}
-
-.toggle > span {
-  margin: 0;
-}
-
-.card[hidden] {
-  display: none;
-}
-
-/* Same surface as the lots card next to it on the page. */
-.card {
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
@@ -47,6 +9,18 @@
   border: 1px solid var(--c-border);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-card);
+}
+
+/* Empty when the medicine has nothing to fold. */
+.folds:empty {
+  display: none;
+}
+
+/* A fold's content, spaced like the section. */
+.foldBody {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
 }
 
 .identity {
@@ -157,15 +131,6 @@
   display: flex;
   flex-direction: column;
   gap: 0.35rem;
-}
-
-/* A block's heading ("Patient leaflet", "Safety notices"): above the leaflet's
-   section titles in size, so the hierarchy reads at a glance. `LeafletAccordion`
-   repeats these values for its own title. */
-.blockTitle {
-  font-size: var(--fs-md);
-  font-weight: 600;
-  color: var(--c-text);
 }
 
 /* The page's collapsible pattern: a plain button with a chevron. */

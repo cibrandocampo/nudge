@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { flushSync } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import AddLotForm from '../components/AddLotForm'
 import ConfirmModal from '../components/ConfirmModal'
@@ -9,7 +8,6 @@ import EditToggle from '../components/EditToggle'
 import HistoryEntryCard from '../components/HistoryEntryCard'
 import Icon from '../components/Icon'
 import QueryHandler from '../components/QueryHandler'
-import RegulatoryAlerts from '../components/RegulatoryAlerts'
 import RegulatoryInfoSection from '../components/RegulatoryInfoSection'
 import SharedWithChips from '../components/SharedWithChips'
 import LotPickerModal from '../components/LotPickerModal'
@@ -77,20 +75,9 @@ export default function StockDetailPage() {
   // The same flow as the inventory (T129). Queueable, so it also works offline.
   const { consumeOne, consumingId, pickerStock, closePicker, onPickerConsumed } = useConsumeOne()
 
-  // Folded on every product: the id, so moving to another one starts closed.
-  const [medicineOpenFor, setMedicineOpenFor] = useState(null)
-  const medicineOpen = medicineOpenFor === stockId
-  const medicineToggleRef = useRef(null)
-  const openMedicine = () => {
-    // Synchronously: while folded the page may be too short to scroll there.
-    flushSync(() => setMedicineOpenFor(stockId))
-    medicineToggleRef.current?.focus()
-    medicineToggleRef.current?.scrollIntoView?.({ block: 'start' })
-  }
-
   const tokens = borderTokensFromStock(stock)
   // The header's own reason line: the inventory row's reasons minus the
-  // agency's, which have their own alerts right below.
+  // agency's, which the medicine block right below shows (its chips and folds).
   const headerReasons = stockRowReasons(stock).filter((reason) => reason.kind !== 'regulatory')
   // In the user's order; an id not in the cache yet shows nothing rather than
   // an empty pill.
@@ -510,7 +497,12 @@ export default function StockDetailPage() {
             </div>
           </div>
 
-          {stock.regulatory && <RegulatoryAlerts stock={stock} onOpen={openMedicine} />}
+          {/* The medicine's identity and its folds, right under the header: a
+              warning opens its fold, so nothing the agency warns about is
+              hidden. Keyed by product: another one starts from its defaults. */}
+          {stock.regulatory && (
+            <RegulatoryInfoSection key={stock.id} stock={stock} isOwner={isOwner} reachable={reachable} />
+          )}
 
           {stock.kind === 'container' && (
             <section className={s.section} aria-labelledby="open-containers-title">
@@ -612,19 +604,6 @@ export default function StockDetailPage() {
               </div>
               <SharedWithChips contacts={otherStockRecipients} />
             </section>
-          )}
-
-          {/* Last and folded: most visits are for the lots. Its warnings stay
-              visible above, under the header. */}
-          {stock.regulatory && (
-            <RegulatoryInfoSection
-              stock={stock}
-              isOwner={isOwner}
-              reachable={reachable}
-              open={medicineOpen}
-              onToggle={() => setMedicineOpenFor(medicineOpen ? null : stockId)}
-              toggleRef={medicineToggleRef}
-            />
           )}
 
           {confirmRemoveLot && (

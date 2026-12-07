@@ -1919,48 +1919,46 @@ describe('StockDetailPage — medicine information section (T113)', () => {
     expect(state.gets).toBe(gets)
   }, 15000)
 
-  it('puts the lots before the folded medicine section', async () => {
+  it('shows the medicine identity under the header, before the lots, with no toggle', async () => {
     serveSequence([summary()])
     renderDetail()
-    const toggle = await screen.findByTestId('medicine-toggle')
-    // A section heading, reachable by heading navigation (#169).
-    expect(toggle.closest('h2')).toBe(screen.getByRole('heading', { level: 2, name: 'Medicine information' }))
+    const identity = await screen.findByTestId('regulatory-official-name')
+    expect(identity).toBeVisible()
+    expect(screen.getByTestId('regulatory-chips')).toBeVisible()
     const lots = screen.getAllByTestId('lot-row')[0]
-    expect(lots.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(toggle).toHaveAttribute('aria-expanded', 'false')
-    expect(screen.getByTestId('regulatory-official-name')).not.toBeVisible()
+    expect(identity.compareDocumentPosition(lots) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // The old «Medicine information» fold and the alerts under the header are gone.
+    expect(screen.queryByTestId('medicine-toggle')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('regulatory-alerts')).not.toBeInTheDocument()
   })
 
-  it('unfolds and folds the medicine section', async () => {
+  it('the leaflet is a fold of its own, folded, reachable by heading (#169)', async () => {
     serveSequence([summary()])
-    const { user } = renderDetail()
-    const toggle = await screen.findByTestId('medicine-toggle')
-    await user.click(toggle)
-    expect(toggle).toHaveAttribute('aria-expanded', 'true')
-    expect(screen.getByTestId('regulatory-official-name')).toBeVisible()
-    await user.click(toggle)
-    expect(toggle).toHaveAttribute('aria-expanded', 'false')
-  })
-
-  it('unfolds with the keyboard', async () => {
-    serveSequence([summary()])
-    const { user } = renderDetail()
-    const toggle = await screen.findByTestId('medicine-toggle')
-    toggle.focus()
-    await user.keyboard('{Enter}')
-    expect(toggle).toHaveAttribute('aria-expanded', 'true')
-  })
-
-  it('keeps a supply problem visible while the section is folded', async () => {
-    serveSequence([summary({ supply_severity: 'danger' })])
     renderDetail()
-    const alert = await screen.findByTestId('regulatory-alert')
-    expect(alert).toBeVisible()
-    expect(alert).toHaveAttribute('data-tone', 'danger')
-    expect(alert).toHaveTextContent('supply problem')
+    const toggle = await screen.findByTestId('leaflet-fold-toggle')
+    expect(toggle.closest('h2')).toBe(screen.getByRole('heading', { level: 2, name: 'Patient leaflet' }))
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
   })
 
-  it('keeps the safety notices visible while the section is folded', async () => {
+  it('opens the fold of an active supply problem: a warning is never folded away', async () => {
+    const state = serveSequence([summary({ supply_severity: 'danger' })])
+    server.use(
+      http.get(`${BASE}/stock/1/regulatory/`, () => {
+        state.detailGets += 1
+        return HttpResponse.json({
+          ...detailOf(state.current.regulatory),
+          supply_problems: [
+            { native_type: '1', severity: 'danger', note: '', active: true, first_seen_at: '2026-11-01' },
+          ],
+        })
+      }),
+    )
+    renderDetail()
+    expect(await screen.findByTestId('regulatory-active-problem')).toBeVisible()
+    expect(screen.getByTestId('supply-fold-toggle')).toHaveAttribute('aria-expanded', 'true')
+  })
+
+  it('opens the safety notices fold', async () => {
     const state = serveSequence([summary()])
     server.use(
       http.get(`${BASE}/stock/1/regulatory/`, () => {
@@ -1975,30 +1973,15 @@ describe('StockDetailPage — medicine information section (T113)', () => {
       }),
     )
     renderDetail()
-    expect(await screen.findByText('2 safety notices')).toBeVisible()
+    expect(await screen.findByText('Two')).toBeVisible()
+    expect(screen.getByTestId('notices-fold-toggle')).toHaveAttribute('aria-expanded', 'true')
   })
 
-  it('an alert unfolds the section and moves the focus to it', async () => {
-    serveSequence([summary({ supply_severity: 'danger' })])
-    const { user } = renderDetail()
-    await user.click(await screen.findByTestId('regulatory-alert'))
-    const toggle = screen.getByTestId('medicine-toggle')
-    expect(toggle).toHaveAttribute('aria-expanded', 'true')
-    expect(toggle).toHaveFocus()
-  })
-
-  it('shows no alerts when the agency has nothing to warn about', async () => {
-    serveSequence([summary()])
-    renderDetail()
-    await screen.findByTestId('medicine-toggle')
-    expect(screen.queryByTestId('regulatory-alerts')).not.toBeInTheDocument()
-  })
-
-  it('the name offer still appears with the section folded', async () => {
+  it('the name offer appears next to the medicine identity', async () => {
     serveSequence([summary({ name_offer_pending: true })], { name: 'Water filter' })
     renderDetail()
     expect(await screen.findByText('Use the official name?')).toBeInTheDocument()
-    expect(screen.getByTestId('medicine-toggle')).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.getByTestId('regulatory-official-name')).toBeVisible()
   })
 
   it('a refresh polls until the new data lands, refetches the detail and asks about the name again', async () => {
