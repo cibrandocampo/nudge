@@ -38,6 +38,8 @@ function boxIn(list, element) {
 // while their labels fold and unfold, so the pill's end is measured with their
 // transitions jumped to the end (then put back): both then run the same
 // 200 ms ease and stay together. From the template's BottomNav.
+// WebKit leaves a transition seeked this way paused at its start (the new
+// tab's label stuck invisible on iOS), so each one is set playing again.
 function useSlidingPill(listRef, current) {
   const previous = useRef(current)
 
@@ -52,7 +54,10 @@ function useSlidingPill(listRef, current) {
     const transitions = list.getAnimations({ subtree: true })
     transitions.forEach((a) => (a.currentTime = a.effect.getComputedTiming().endTime))
     const end = boxIn(list, tabAt(list, current))
-    transitions.forEach((a) => (a.currentTime = 0))
+    transitions.forEach((a) => {
+      a.currentTime = 0
+      a.play()
+    })
     list.animate([start, end], SLIDE)
   }, [listRef, current])
 }
