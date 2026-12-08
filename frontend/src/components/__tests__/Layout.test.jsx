@@ -236,11 +236,15 @@ describe('Layout', () => {
       expect(animate.mock.calls[0][1]).toEqual({ duration: 200, easing: 'ease', pseudoElement: '::before' })
     })
 
-    it('measures the end with the running transitions at their end, then puts them back', async () => {
+    it('measures the end with the running transitions at their end, then puts them back playing', async () => {
       const seen = []
       const transition = {
         currentTime: 0,
         effect: { getComputedTiming: () => ({ endTime: 200 }) },
+        // WebKit leaves a seeked transition paused: it has to be resumed.
+        play: vi.fn(function () {
+          expect(this.currentTime).toBe(0)
+        }),
       }
       const getAnimations = vi.spyOn(Element.prototype, 'getAnimations').mockReturnValue([transition])
       const rect = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function () {
@@ -256,6 +260,7 @@ describe('Layout', () => {
         // start: list + tab at 0; end: list + tab at 200
         expect(seen.slice(-4)).toEqual([0, 0, 200, 200])
         expect(transition.currentTime).toBe(0)
+        expect(transition.play).toHaveBeenCalledTimes(1)
       } finally {
         getAnimations.mockRestore()
         rect.mockRestore()
