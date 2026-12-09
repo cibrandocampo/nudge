@@ -622,6 +622,7 @@ class Command(BaseCommand):
             national_code="753608",
             national_code_source=aemps.SOURCE,
             kind=Stock.Kind.CONTAINER,
+            default_lot_quantity=1,
             use_within_days=28,
             use_within_set=True,
         )
@@ -660,12 +661,20 @@ class Command(BaseCommand):
             national_code="765607",
             national_code_source=aemps.SOURCE,
             kind=Stock.Kind.CONTAINER,
+            default_lot_quantity=1,
         )
         StockLot.objects.create(
             stock=stocks["avancort"], quantity=1, expiry_date=today + timedelta(days=500), lot_number="AVC-1"
         )
 
         # Each owner's category also lives in UserStockGroup, the source of truth.
+        # Medicines and medical devices are `medical` whether or not they carry
+        # a national code; the Brita filters, the fertiliser and the descaler
+        # stay `other` (docs/plans/guided-stock-creation.md).
+        Stock.objects.filter(pk__in=[stock.pk for stock in stocks.values()]).exclude(
+            pk__in=[stocks[key].pk for key in ("brita", "orchid", "descaler")]
+        ).update(category=Stock.Category.MEDICAL)
+
         for stock in stocks.values():
             if stock.group_id:
                 set_user_stock_groups(stock.user, stock, [stock.group_id])

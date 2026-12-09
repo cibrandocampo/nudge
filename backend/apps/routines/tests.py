@@ -6066,6 +6066,141 @@ class StockNationalCodeValidationTests(APITestCase):
         self.assertEqual(self.patch({"national_code": "728514"}).status_code, 403)
 
 
+class StockCategoryTests(APITestCase):
+    """`Stock.category`: medical or other, and the national code only on medical.
+
+    docs/plans/guided-stock-creation.md. A CN does not make a product a
+    medicine (parapharmacy and biocides carry NTINs too), so an `other` stock
+    never keeps one, not even one embedded in its GTIN.
+    """
+
+    RELEC_NTIN = "08470002121256"  # insect repellent: CN 212125, not in CIMA
+
+    def setUp(self):
+        self.user = make_user()
+        self.client.force_authenticate(self.user)
+
+    def create(self, body):
+        return self.client.post("/api/stock/", body, format="json")
+
+    def test_a_medical_stock_keeps_its_code_and_is_linked(self):
+        response = self.create({"name": "Insulin", "category": "medical", "national_code": "728514"})
+        self.assertEqual(response.status_code, 201)
+        stock = Stock.objects.get(pk=response.data["id"])
+        self.assertEqual((stock.category, stock.national_code), ("medical", "728514"))
+        self.assertEqual(stock.presentation.code, "728514")
+
+    def test_an_other_stock_does_not_derive_a_code_from_an_ntin(self):
+        response = self.create({"name": "Relec", "category": "other", "gtin": self.RELEC_NTIN})
+        self.assertEqual(response.status_code, 201)
+        stock = Stock.objects.get(pk=response.data["id"])
+        self.assertEqual((stock.gtin, stock.national_code, stock.national_code_source), (self.RELEC_NTIN, "", ""))
+        self.assertIsNone(stock.presentation)
+
+    def test_a_code_sent_with_other_is_dropped_not_refused(self):
+        response = self.create({"name": "Filters", "category": "other", "national_code": "934554"})
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(Stock.objects.get(pk=response.data["id"]).national_code, "")
+
+    def test_without_a_category_or_a_code_the_stock_is_other(self):
+        response = self.create({"name": "Batteries"})
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.data["category"], "other")
+
+    def test_without_a_category_a_code_means_medical(self):
+        """An installed PWA that predates the category still sends codes."""
+        for body in ({"national_code": "728514"}, {"gtin": self.RELEC_NTIN}):
+            with self.subTest(body=body):
+                response = self.create({"name": "Old client", **body})
+                self.assertEqual(response.status_code, 201)
+                self.assertEqual(response.data["category"], "medical")
+                self.assertNotEqual(response.data["national_code"], "")
+
+    def test_switching_to_other_clears_the_code_and_unlinks(self):
+        stock = _linked_stock(self.user)
+        stock.category = Stock.Category.MEDICAL
+        stock.save(update_fields=["category"])
+        response = self.client.patch(f"/api/stock/{stock.pk}/", {"category": "other"}, format="json")
+        self.assertEqual(response.status_code, 200)
+        stock.refresh_from_db()
+        self.assertEqual((stock.category, stock.national_code, stock.national_code_source), ("other", "", ""))
+        self.assertIsNone(stock.presentation)
+
+    def test_an_edit_that_does_not_touch_the_category_keeps_it(self):
+        stock = _linked_stock(self.user)
+        stock.category = Stock.Category.MEDICAL
+        stock.save(update_fields=["category"])
+        response = self.client.patch(f"/api/stock/{stock.pk}/", {"name": "Renamed"}, format="json")
+        self.assertEqual(response.status_code, 200)
+        stock.refresh_from_db()
+        self.assertEqual((stock.category, stock.national_code), ("medical", "728514"))
+
+    def test_an_unknown_category_is_rejected(self):
+        response = self.create({"name": "X", "category": "food"})
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("category", response.data)
+
+    def test_a_container_always_defaults_to_one_per_lot(self):
+        response = self.create({"name": "Drops", "kind": "container", "default_lot_quantity": 3})
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.data["default_lot_quantity"], 1)
+        response = self.create({"name": "Tablets", "kind": "units", "default_lot_quantity": 3})
+        self.assertEqual(response.data["default_lot_quantity"], 3)
+
+    def test_becoming_a_container_sets_one_per_lot(self):
+        stock = make_stock(self.user, name="Spray")
+        stock.default_lot_quantity = 4
+        stock.save(update_fields=["default_lot_quantity"])
+        response = self.client.patch(f"/api/stock/{stock.pk}/", {"kind": "container"}, format="json")
+        self.assertEqual(response.status_code, 200)
+        stock.refresh_from_db()
+        self.assertEqual(stock.default_lot_quantity, 1)
+
+    def test_a_shared_user_cannot_change_the_category(self):
+        guest = make_user(username="guest")
+        stock = make_stock(self.user, name="Shared")
+        stock.shared_with.add(guest)
+        self.client.force_authenticate(guest)
+        response = self.client.patch(f"/api/stock/{stock.pk}/", {"category": "medical"}, format="json")
+        self.assertEqual(response.status_code, 403)
+        stock.refresh_from_db()
+        self.assertEqual(stock.category, "other")
+        self.assertEqual(self.client.get(f"/api/stock/{stock.pk}/").data["category"], "other")
+
+
+class StockCategoryMigrationTest(TransactionTestCase):
+    """0025 classifies existing stocks and gives bottles one per lot."""
+
+    before = [("routines", "0024_stock_category")]
+    after = [("routines", "0025_stock_category_backfill")]
+
+    def tearDown(self):
+        executor = MigrationExecutor(connection)
+        executor.loader.build_graph()
+        executor.migrate(executor.loader.graph.leaf_nodes())
+
+    def _migrate(self, target):
+        executor = MigrationExecutor(connection)
+        executor.migrate(target)
+        return MigrationExecutor(connection).loader.project_state(target).apps
+
+    def test_a_code_means_medical_and_bottles_get_one_per_lot(self):
+        owner = User.objects.create_user(username="mig-cat", password="pw", email="mig-cat@example.com")
+        apps = self._migrate(self.before)
+        OldStock = apps.get_model("routines", "Stock")
+        coded = OldStock.objects.create(user_id=owner.id, name="Coded", national_code="728514")
+        plain = OldStock.objects.create(user_id=owner.id, name="Plain", default_lot_quantity=6)
+        bottle = OldStock.objects.create(user_id=owner.id, name="Bottle", kind="container", default_lot_quantity=3)
+        apps = self._migrate(self.after)
+        rows = {
+            row["name"]: (row["category"], row["default_lot_quantity"])
+            for row in apps.get_model("routines", "Stock").objects.values("name", "category", "default_lot_quantity")
+        }
+        self.assertEqual(rows, {"Coded": ("medical", None), "Plain": ("other", 6), "Bottle": ("other", 1)})
+        kept = set(apps.get_model("routines", "Stock").objects.values_list("pk", flat=True))
+        self.assertEqual(kept, {coded.pk, plain.pk, bottle.pk})
+
+
 class StockRegulatoryLinkTests(APITestCase):
     def setUp(self):
         self.user = make_user()

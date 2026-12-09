@@ -302,6 +302,7 @@ class StockSerializer(SharedWithMixin, FlexFieldsModelSerializer):
             "national_code_source",
             "regulatory",
             "kind",
+            "category",
             "use_within_days",
             "use_within_set",
             "container_offer_pending",
@@ -386,6 +387,10 @@ class StockSerializer(SharedWithMixin, FlexFieldsModelSerializer):
             attrs["use_within_days"] = None
         elif attrs.get("use_within_days") is not None and "use_within_set" not in attrs:
             attrs["use_within_set"] = True
+        # One bottle per lot row by default: a container stock has no other
+        # default lot quantity to learn (docs/plans/guided-stock-creation.md).
+        if attrs.get("kind", self.instance.kind if self.instance else Stock.Kind.UNITS) == Stock.Kind.CONTAINER:
+            attrs["default_lot_quantity"] = 1
 
     def validate(self, attrs):
         """Settle the national code from the GTIN and what the client sent.
@@ -397,9 +402,22 @@ class StockSerializer(SharedWithMixin, FlexFieldsModelSerializer):
            normalised and validated, its check digit included; empty clears it.
         3. Otherwise the stored code stays: clearing a Spanish GTIN does not
            change which medicine the box is.
+
+        None of this applies to an `other` stock: it holds no national code,
+        not even one embedded in its GTIN (parapharmacy and biocides carry
+        NTINs too), and a code sent with it is dropped rather than refused.
+        A request that does not say the category but sends a code is medical.
         """
         attrs = super().validate(attrs)
         self._validate_kind(attrs)
+        if "category" not in attrs and (attrs.get("national_code") or aemps.code_from_gtin(attrs.get("gtin") or "")):
+            # A client that predates the category (an installed PWA not yet
+            # updated) still sends codes: a code means it is treated as medical.
+            attrs["category"] = Stock.Category.MEDICAL
+        category = attrs.get("category", self.instance.category if self.instance else Stock.Category.OTHER)
+        if category == Stock.Category.OTHER:
+            attrs["national_code"], attrs["national_code_source"] = "", ""
+            return attrs
         gtin = attrs.get("gtin", self.instance.gtin if self.instance else "")
         derived = aemps.code_from_gtin(gtin or "")
         sent = attrs.get("national_code")
