@@ -643,6 +643,8 @@ describe('StockFormPage — edit', () => {
     expect(patchBody).toEqual({
       name: 'Vitamin D3',
       shared_with: [],
+      // No category in the mock and no code: read as another product.
+      category: 'other',
       gtin: '',
       national_code: '',
       default_lot_quantity: null,
@@ -1044,6 +1046,7 @@ describe('StockFormPage — national code (T112)', () => {
     name: 'Insulin',
     group: null,
     shared_with: [],
+    category: 'medical',
     gtin: '',
     national_code: '',
     default_lot_quantity: null,
@@ -1658,6 +1661,11 @@ describe('StockFormPage — step ②, scan and lookup', () => {
     await scan(user, '8470009345549', 'EAN13')
 
     expect(await screen.findByText('Looking the product up…')).toBeInTheDocument()
+    // The question is gone: nothing may point at it (QA of T254).
+    for (const el of document.querySelectorAll('[aria-labelledby]')) {
+      for (const ref of el.getAttribute('aria-labelledby').split(' '))
+        expect(document.getElementById(ref)).not.toBeNull()
+    }
     await user.click(screen.getByTestId('lookup-fill-by-hand'))
     await user.type(screen.getByPlaceholderText('e.g. Ibuprofen 400mg'), 'Mine')
     release()
@@ -1693,5 +1701,149 @@ describe('StockFormPage — step ②, scan and lookup', () => {
     })
     // Derived from the NTIN on the server: not sent.
     expect(body.national_code).toBe('')
+  })
+})
+
+describe('StockFormPage — category in edit, and bottles', () => {
+  beforeEach(() => {
+    mockGroups()
+    mockContacts()
+  })
+
+  const stored = (over = {}) => ({
+    id: 1,
+    name: 'Insulin',
+    group: null,
+    shared_with: [],
+    category: 'medical',
+    gtin: '',
+    national_code: '728514',
+    default_lot_quantity: 10,
+    kind: 'units',
+    is_owner: true,
+    updated_at: '2026-04-22T10:00:00Z',
+    ...over,
+  })
+
+  let patchBody
+  const mockPatch = () =>
+    server.use(
+      http.patch(`${BASE}/stock/1/`, async ({ request }) => {
+        patchBody = await request.json()
+        return HttpResponse.json({ ...stored(), ...patchBody })
+      }),
+    )
+
+  const categoryRadio = (name) =>
+    within(screen.getByRole('radiogroup', { name: 'Product type' })).getByRole('radio', { name })
+
+  it('a medical stock opens on medical with its national code', async () => {
+    mockStock(stored())
+    renderEdit()
+    await screen.findByDisplayValue('Insulin')
+    expect(categoryRadio('Medicine')).toBeChecked()
+    // The same icons as the creation's first step.
+    const group = screen.getByRole('radiogroup', { name: 'Product type' })
+    expect([...group.querySelectorAll('use')].map((u) => u.getAttribute('href'))).toEqual([
+      '#i-cross',
+      '#i-shopping-cart',
+    ])
+    expect(screen.getByTestId('national-code-input')).toHaveValue('728514')
+  })
+
+  it('an other stock opens on other, without the national code', async () => {
+    mockStock(stored({ name: 'Brita filter', category: 'other', national_code: '' }))
+    renderEdit()
+    await screen.findByDisplayValue('Brita filter')
+    expect(categoryRadio('Other product')).toBeChecked()
+    expect(screen.queryByTestId('national-code-input')).not.toBeInTheDocument()
+    expect(screen.getByText('Barcode')).toBeInTheDocument()
+  })
+
+  it('switching a stock with a code to other warns and saves the category', async () => {
+    mockStock(stored())
+    mockPatch()
+    const { user } = renderEdit()
+    await screen.findByDisplayValue('Insulin')
+    expect(screen.queryByText(/Saving removes the national code/)).not.toBeInTheDocument()
+
+    await user.click(categoryRadio('Other product'))
+    expect(screen.getByText('Saving removes the national code and the CIMA information.')).toBeInTheDocument()
+    expect(screen.queryByTestId('national-code-input')).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await screen.findByText('Detail stub')
+    expect(patchBody).toMatchObject({ category: 'other', national_code: '' })
+  })
+
+  it('a cached stock from before the category reads as medical when it has a code', async () => {
+    const { category: _omitted, ...older } = stored()
+    mockStock(older)
+    renderEdit()
+    await screen.findByDisplayValue('Insulin')
+    expect(categoryRadio('Medicine')).toBeChecked()
+  })
+
+  it('switching a stock without a code warns of nothing', async () => {
+    mockStock(stored({ national_code: '' }))
+    const { user } = renderEdit()
+    await screen.findByDisplayValue('Insulin')
+    await user.click(categoryRadio('Other product'))
+    expect(screen.queryByText(/Saving removes the national code/)).not.toBeInTheDocument()
+  })
+
+  it('a guest sees the category but cannot change it', async () => {
+    mockStock(stored({ is_owner: false }))
+    renderEdit()
+    await screen.findByDisplayValue('Insulin')
+    expect(categoryRadio('Medicine')).toBeChecked()
+    expect(categoryRadio('Other product')).toBeDisabled()
+  })
+
+  it('a bottle on create: no default quantity field, batch rows start at 1, 1 is sent', async () => {
+    let body
+    server.use(
+      http.post(`${BASE}/stock/`, async ({ request }) => {
+        body = await request.json()
+        return HttpResponse.json({ id: 9, name: body.name, updated_at: '2026-04-22T10:00:00Z' }, { status: 201 })
+      }),
+      http.post(`${BASE}/stock/9/lots/`, () => HttpResponse.json({ id: 1 }, { status: 201 })),
+    )
+    const { user } = renderCreate()
+    await user.type(screen.getByLabelText('Default quantity per lot'), '20')
+    await user.click(screen.getByRole('radio', { name: 'By bottle or tube' }))
+    expect(screen.queryByLabelText('Default quantity per lot')).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Add batch' }))
+    expect(screen.getByLabelText('Batch 1 quantity')).toHaveValue(1)
+
+    await user.type(screen.getByPlaceholderText('e.g. Ibuprofen 400mg'), 'Eye drops')
+    await user.click(screen.getByRole('button', { name: 'Create' }))
+    await screen.findByText('Detail stub')
+    expect(body).toMatchObject({ kind: 'container', default_lot_quantity: 1 })
+  })
+
+  it('a bottle on edit: no default quantity field and 1 is sent, whatever was stored', async () => {
+    mockStock(stored({ kind: 'container', default_lot_quantity: 10 }))
+    mockPatch()
+    const { user } = renderEdit()
+    await screen.findByDisplayValue('Insulin')
+    expect(screen.queryByLabelText('Default quantity per lot')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await screen.findByText('Detail stub')
+    expect(patchBody.default_lot_quantity).toBe(1)
+  })
+
+  it('units keep the field and send what was typed', async () => {
+    mockStock(stored())
+    mockPatch()
+    const { user } = renderEdit()
+    const field = await screen.findByLabelText('Default quantity per lot')
+    expect(field).toHaveValue(10)
+    await user.clear(field)
+    await user.type(field, '30')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await screen.findByText('Detail stub')
+    expect(patchBody.default_lot_quantity).toBe(30)
   })
 })

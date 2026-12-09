@@ -336,6 +336,8 @@
   "stockForm.categoryOtherHint": "Filters, batteries, toothbrushes…",
   "stockForm.categoryChange": "Change",
   "stockForm.barcodeLabel": "Barcode",
+  "stockForm.categoryLabel": "Product type",
+  "stockForm.categoryOtherDropsCn": "Saving removes the national code and the CIMA information.",
   "stockForm.packQuestion": "Do you have the pack at hand?",
   "stockForm.packScan": "Scan it",
   "stockForm.packManual": "Fill in by hand",

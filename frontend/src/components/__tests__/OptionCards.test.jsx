@@ -28,4 +28,19 @@ describe('OptionCards', () => {
     expect(screen.getByRole('radio', { name: 'By bottle' })).toBeDisabled()
     expect(screen.getByRole('radiogroup')).toHaveAttribute('aria-disabled', 'true')
   })
+
+  it('draws an option icon, decorative, only where one is given', () => {
+    const withIcon = [
+      { value: 'medical', label: 'Medicine', hint: 'Pharmacy', icon: 'cross' },
+      { value: 'other', label: 'Other' },
+    ]
+    const { container } = render(
+      <OptionCards name="category" label="Type" value="medical" options={withIcon} onChange={() => {}} />,
+    )
+    const uses = container.querySelectorAll('use')
+    expect(uses).toHaveLength(1)
+    expect(uses[0]).toHaveAttribute('href', '#i-cross')
+    expect(uses[0].closest('svg')).toHaveAttribute('aria-hidden', 'true')
+    expect(screen.getByRole('radio', { name: 'Medicine' })).toBeChecked()
+  })
 })

@@ -336,6 +336,8 @@
   "stockForm.categoryOtherHint": "Filtros, pilas, cepillos de dentes…",
   "stockForm.categoryChange": "Cambiar",
   "stockForm.barcodeLabel": "Código de barras",
+  "stockForm.categoryLabel": "Tipo de produto",
+  "stockForm.categoryOtherDropsCn": "Ao gardar quitarase o código nacional e a información de CIMA.",
   "stockForm.packQuestion": "Tes o envase á man?",
   "stockForm.packScan": "Escanealo",
   "stockForm.packManual": "Encher á man",

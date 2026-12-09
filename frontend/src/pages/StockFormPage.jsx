@@ -27,6 +27,7 @@ import buttons from '../styles/buttons.module.css'
 import forms from '../styles/forms.module.css'
 import layout from '../styles/layout.module.css'
 import s from './StockFormPage.module.css'
+import AlertBanner from '../components/AlertBanner'
 import BackLink from '../components/BackLink'
 import OptionCards from '../components/OptionCards'
 import UseWithinField from '../components/UseWithinField'
@@ -125,6 +126,9 @@ export default function StockFormPage() {
       default_lot_quantity: stock.default_lot_quantity ?? '',
       kind: stock.kind ?? 'units',
     })
+    // A stock from the offline cache of an older release has no category yet:
+    // the same rule as the migration, a national code means medical.
+    setCategory(stock.category ?? (stock.national_code ? 'medical' : 'other'))
     setUseWithin(periodOf(stock))
     setLoadedVersion((v) => v + 1)
     setMyGroupIds(stock.my_groups ?? [])
@@ -132,6 +136,9 @@ export default function StockFormPage() {
   }, [isEditing, stock])
 
   const field = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }))
+  // Bottles hold one per lot: the default is always 1 and the field is not shown.
+  const isContainer = form.kind === 'container'
+  const batchQuantity = isContainer ? '1' : form.default_lot_quantity
 
   const chooseCategory = (value) => {
     setCategory(value)
@@ -156,7 +163,7 @@ export default function StockFormPage() {
       const { lotNumber, expiryDate, serialNumber } = scan.lot
       setBatches([
         {
-          ...EMPTY_BATCH(form.default_lot_quantity || '1'),
+          ...EMPTY_BATCH(batchQuantity || '1'),
           expiry_date: expiryDate,
           lot_number: lotNumber,
           serial_number: serialNumber,
@@ -196,7 +203,7 @@ export default function StockFormPage() {
     field('name')(e)
   }
 
-  const addBatch = () => setBatches((prev) => [...prev, EMPTY_BATCH(form.default_lot_quantity)])
+  const addBatch = () => setBatches((prev) => [...prev, EMPTY_BATCH(batchQuantity)])
   const removeBatch = (uid) => setBatches((prev) => prev.filter((b) => b.uid !== uid))
   const updateBatch = (uid, key, value) =>
     setBatches((prev) => prev.map((b) => (b.uid === uid ? { ...b, [key]: value } : b)))
@@ -209,7 +216,7 @@ export default function StockFormPage() {
     const gtin = form.gtin.trim()
     if (isOwner && gtin && !isValidGtin(gtin)) err.gtin = t('stockForm.errorGtin')
     const quantity = String(form.default_lot_quantity).trim()
-    if (isOwner && quantity && parseIntSafe(quantity, 0) < 1) {
+    if (isOwner && !isContainer && quantity && parseIntSafe(quantity, 0) < 1) {
       err.default_lot_quantity = t('stockForm.errorDefaultLotQuantity')
     }
     if (!isEditing && batches.length > 0) {
@@ -241,6 +248,7 @@ export default function StockFormPage() {
    * same screen seconds apart, so there is no pre-existing value to defend.
    */
   const resolvedDefaultLotQuantity = () => {
+    if (isContainer) return 1
     const typed = parseIntSafe(String(form.default_lot_quantity).trim(), 0)
     if (typed > 0) return typed
     const firstBatch = parseIntSafe(batches[0]?.quantity, 0)
@@ -251,7 +259,7 @@ export default function StockFormPage() {
   // and nothing is sent — the backend derives it from the GTIN on save.
   const derivedCn = spanishCnFromGtin(form.gtin.trim())
   // An `other` product never carries one, even inside its GTIN (see the serializer).
-  const isOther = !isEditing && category === 'other'
+  const isOther = category === 'other'
   const nationalCodeBody = isOther
     ? { national_code: '' }
     : derivedCn
@@ -295,7 +303,8 @@ export default function StockFormPage() {
               shared_with: sharedWith,
               gtin: form.gtin.trim(),
               ...nationalCodeBody,
-              default_lot_quantity: parseIntSafe(String(form.default_lot_quantity).trim(), 0) || null,
+              category,
+              default_lot_quantity: isContainer ? 1 : parseIntSafe(String(form.default_lot_quantity).trim(), 0) || null,
               ...(!kindLocked && { kind: form.kind }),
               ...(form.kind === 'container' && periodBody(useWithin)),
             },
@@ -432,7 +441,11 @@ export default function StockFormPage() {
             </ul>
           </section>
         ) : !isEditing && stage !== 'form' ? (
-          <section className={s.categoryStep} aria-labelledby="stock-pack-question">
+          <section
+            className={s.categoryStep}
+            // The busy state replaces the question: it names itself (`role="status"`).
+            aria-labelledby={stage === 'busy' ? undefined : 'stock-pack-question'}
+          >
             {chosenCategory}
             {stage === 'busy' ? (
               <div className={s.lookupBusy} role="status">
@@ -495,6 +508,26 @@ export default function StockFormPage() {
           <form ref={formRef} onSubmit={handleSubmit} className={s.form} noValidate>
             {!isEditing && chosenCategory}
             <section className={forms.formSection}>
+              {isEditing && category && (
+                <FormField label={t('stockForm.categoryLabel')}>
+                  <OptionCards
+                    name="category"
+                    label={t('stockForm.categoryLabel')}
+                    value={category}
+                    disabled={!isOwner}
+                    options={Object.entries(CATEGORIES).map(([value, { icon, label, hint }]) => ({
+                      value,
+                      label: t(label),
+                      hint: t(hint),
+                      icon,
+                    }))}
+                    onChange={setCategory}
+                  />
+                  {category === 'other' && stock?.national_code && (
+                    <AlertBanner icon="alert-triangle">{t('stockForm.categoryOtherDropsCn')}</AlertBanner>
+                  )}
+                </FormField>
+              )}
               {lookupNote && (
                 <p className={s.lookupNote} role="status" data-testid="lookup-note">
                   <Icon name="info" size="sm" className={s.lookupNoteIcon} />
@@ -588,19 +621,21 @@ export default function StockFormPage() {
                     </FormField>
                   )}
 
-                  <FormField label={t('stockForm.defaultLotQuantityLabel')} error={errors.default_lot_quantity}>
-                    <input
-                      type="number"
-                      min={1}
-                      className={forms.input}
-                      value={form.default_lot_quantity}
-                      onChange={field('default_lot_quantity')}
-                      // `FormField` renders the label as a sibling, not a wrapper
-                      // (see its docstring), so the accessible name has to come
-                      // from here or the control has none.
-                      aria-label={t('stockForm.defaultLotQuantityLabel')}
-                    />
-                  </FormField>
+                  {!isContainer && (
+                    <FormField label={t('stockForm.defaultLotQuantityLabel')} error={errors.default_lot_quantity}>
+                      <input
+                        type="number"
+                        min={1}
+                        className={forms.input}
+                        value={form.default_lot_quantity}
+                        onChange={field('default_lot_quantity')}
+                        // `FormField` renders the label as a sibling, not a wrapper
+                        // (see its docstring), so the accessible name has to come
+                        // from here or the control has none.
+                        aria-label={t('stockForm.defaultLotQuantityLabel')}
+                      />
+                    </FormField>
+                  )}
                 </>
               )}
             </section>
