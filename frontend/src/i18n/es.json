@@ -391,6 +391,8 @@
   "lot.modal.unidentifiedUnits": "Unidades sin identificar",
   "scan.title": "Escanea la caja",
   "scan.hint": "Apunta la cámara al código 2D del envase",
+  "scan.hintLinear": "Encuadra el código de barras dentro del rectángulo",
+  "scan.hintAny": "Apunta al código 2D (Bidi) o, si no tiene, al código de barras",
   "scan.manualFallback": "Introducir a mano",
   "scan.torch": "Luz",
   "scan.camera": "Cambiar cámara",

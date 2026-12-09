@@ -91,13 +91,13 @@ afterEach(() => {
 describe('BarcodeScannerModal', () => {
   it('hands back the decoded text once and closes', async () => {
     mockCamera()
-    readBarcodes.mockResolvedValue([{ text: '0109506000134376' }])
+    readBarcodes.mockResolvedValue([{ text: '0109506000134376', format: 'DataMatrix' }])
     const onDecoded = vi.fn()
     const onClose = vi.fn()
 
     renderWithProviders(<BarcodeScannerModal onDecoded={onDecoded} onClose={onClose} />)
 
-    await waitFor(() => expect(onDecoded).toHaveBeenCalledWith('0109506000134376'))
+    await waitFor(() => expect(onDecoded).toHaveBeenCalledWith('0109506000134376', 'DataMatrix'))
     expect(onDecoded).toHaveBeenCalledTimes(1)
     expect(onClose).toHaveBeenCalledTimes(1)
   })
@@ -411,7 +411,7 @@ describe('BarcodeScannerModal', () => {
       { deviceId: 'id-0', label: 'camera 0, facing back' },
       { deviceId: 'id-2', label: 'camera 2, facing back' },
     ])
-    readBarcodes.mockResolvedValue([{ text: '0109506000134376' }])
+    readBarcodes.mockResolvedValue([{ text: '0109506000134376', format: 'DataMatrix' }])
     const { unmount } = renderWithProviders(<BarcodeScannerModal onDecoded={vi.fn()} onClose={vi.fn()} />)
 
     await waitFor(() => expect(localStorage.getItem('scanner_camera_id')).toBe('id-2'))
@@ -517,12 +517,12 @@ describe('BarcodeScannerModal', () => {
     const stream = { getTracks: () => tracks, getVideoTracks: () => tracks }
     navigator.mediaDevices = { getUserMedia: vi.fn().mockResolvedValue(stream) }
     mockDevices([{ deviceId: 'id-0', label: 'camera 0, facing back' }])
-    readBarcodes.mockResolvedValue([{ text: '0109506000134376' }])
+    readBarcodes.mockResolvedValue([{ text: '0109506000134376', format: 'DataMatrix' }])
     const onDecoded = vi.fn()
 
     renderWithProviders(<BarcodeScannerModal onDecoded={onDecoded} onClose={vi.fn()} />)
 
-    await waitFor(() => expect(onDecoded).toHaveBeenCalledWith('0109506000134376'))
+    await waitFor(() => expect(onDecoded).toHaveBeenCalledWith('0109506000134376', 'DataMatrix'))
     expect(screen.queryByTestId('scan-torch')).not.toBeInTheDocument()
   })
 
@@ -540,7 +540,7 @@ describe('BarcodeScannerModal', () => {
   it('says the scanner could not load when the decoder binary fails to compile', async () => {
     mockCamera()
     prepareZXingModule.mockRejectedValueOnce(new Error('CompileError: violates Content Security Policy'))
-    readBarcodes.mockResolvedValue([{ text: '0109506000134376' }])
+    readBarcodes.mockResolvedValue([{ text: '0109506000134376', format: 'DataMatrix' }])
 
     renderWithProviders(<BarcodeScannerModal onDecoded={vi.fn()} onClose={vi.fn()} />)
 
@@ -552,7 +552,7 @@ describe('BarcodeScannerModal', () => {
   it('never samples a frame when the canvas has no 2D context', async () => {
     mockCamera()
     HTMLCanvasElement.prototype.getContext = vi.fn(() => null)
-    readBarcodes.mockResolvedValue([{ text: '0109506000134376' }])
+    readBarcodes.mockResolvedValue([{ text: '0109506000134376', format: 'DataMatrix' }])
 
     renderWithProviders(<BarcodeScannerModal onDecoded={vi.fn()} onClose={vi.fn()} />)
 
@@ -565,7 +565,7 @@ describe('BarcodeScannerModal', () => {
     mockCamera()
     Object.defineProperty(HTMLVideoElement.prototype, 'videoWidth', { configurable: true, value: undefined })
     Object.defineProperty(HTMLVideoElement.prototype, 'videoHeight', { configurable: true, value: undefined })
-    readBarcodes.mockResolvedValue([{ text: '0109506000134376' }])
+    readBarcodes.mockResolvedValue([{ text: '0109506000134376', format: 'DataMatrix' }])
 
     renderWithProviders(<BarcodeScannerModal onDecoded={vi.fn()} onClose={vi.fn()} />)
 
@@ -629,7 +629,7 @@ describe('BarcodeScannerModal', () => {
 
   it('does not reopen the camera after an accepted read', async () => {
     mockCamera()
-    readBarcodes.mockResolvedValue([{ text: '0109506000134376' }])
+    readBarcodes.mockResolvedValue([{ text: '0109506000134376', format: 'DataMatrix' }])
     const onClose = vi.fn()
     renderWithProviders(<BarcodeScannerModal onDecoded={vi.fn()} onClose={onClose} />)
     await waitFor(() => expect(onClose).toHaveBeenCalled())
@@ -921,5 +921,58 @@ describe('BarcodeScannerModal — enter it by hand', () => {
     await user.click(screen.getByTestId('scan-manual-fallback'))
 
     await waitFor(() => tracks.forEach((track) => expect(track.stop).toHaveBeenCalled()))
+  })
+})
+
+describe('BarcodeScannerModal — what it reads', () => {
+  let ctx
+  beforeEach(() => {
+    ctx = {
+      drawImage: vi.fn(),
+      getImageData: vi.fn(() => ({ data: new Uint8ClampedArray(4), width: 1, height: 1 })),
+    }
+    HTMLCanvasElement.prototype.getContext = vi.fn(() => ctx)
+  })
+
+  it('reads a DataMatrix or a QR from a square centre crop by default', async () => {
+    mockCamera()
+    renderWithProviders(<BarcodeScannerModal onDecoded={vi.fn()} onClose={vi.fn()} />)
+
+    await waitFor(() => expect(readBarcodes).toHaveBeenCalled())
+    expect(readBarcodes.mock.calls[0][1].formats).toEqual(['DataMatrix', 'QRCode'])
+    // 70 % of the shorter side (480) of a 640x480 frame, centred.
+    expect(ctx.getImageData).toHaveBeenCalledWith(0, 0, 336, 336)
+    expect(ctx.drawImage.mock.calls[0].slice(1, 5)).toEqual([152, 72, 336, 336])
+    expect(screen.getByText('Point the camera at the 2D code on the package')).toBeInTheDocument()
+  })
+
+  it('reads plain barcodes from a wide band in linear mode', async () => {
+    mockCamera()
+    readBarcodes.mockResolvedValue([{ text: '5000394176140', format: 'EAN13' }])
+    const onDecoded = vi.fn()
+    renderWithProviders(<BarcodeScannerModal onDecoded={onDecoded} onClose={vi.fn()} mode="linear" />)
+
+    await waitFor(() => expect(onDecoded).toHaveBeenCalledWith('5000394176140', 'EAN13'))
+    expect(readBarcodes.mock.calls[0][1].formats).toEqual(['EAN13', 'EAN8', 'UPCA'])
+    // 90 % of the width by 35 % of the height, centred.
+    expect(ctx.getImageData).toHaveBeenCalledWith(0, 0, 576, 168)
+    expect(ctx.drawImage.mock.calls[0].slice(1, 5)).toEqual([32, 156, 576, 168])
+    expect(screen.getByText('Fit the barcode inside the rectangle')).toBeInTheDocument()
+  })
+
+  it('alternates the square and the band in any mode, one decode per tick', async () => {
+    mockCamera()
+    renderWithProviders(<BarcodeScannerModal onDecoded={vi.fn()} onClose={vi.fn()} mode="any" />)
+
+    await waitFor(() => expect(readBarcodes).toHaveBeenCalledTimes(3))
+    const formats = readBarcodes.mock.calls.slice(0, 3).map(([, options]) => options.formats)
+    expect(formats).toEqual([
+      ['DataMatrix', 'QRCode'],
+      ['EAN13', 'EAN8', 'UPCA'],
+      ['DataMatrix', 'QRCode'],
+    ])
+    expect(
+      screen.getByText('Point at the 2D code (DataMatrix) or, if there is none, at the barcode'),
+    ).toBeInTheDocument()
   })
 })

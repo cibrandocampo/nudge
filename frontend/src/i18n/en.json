@@ -391,6 +391,8 @@
   "lot.modal.unidentifiedUnits": "Unidentified units",
   "scan.title": "Scan the box",
   "scan.hint": "Point the camera at the 2D code on the package",
+  "scan.hintLinear": "Fit the barcode inside the rectangle",
+  "scan.hintAny": "Point at the 2D code (DataMatrix) or, if there is none, at the barcode",
   "scan.manualFallback": "Enter it by hand",
   "scan.torch": "Light",
   "scan.camera": "Switch camera",

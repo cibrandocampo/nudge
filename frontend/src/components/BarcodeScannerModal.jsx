@@ -13,6 +13,27 @@ import s from './BarcodeScannerModal.module.css'
 // DataMatrix is small and the user centres it, so cropping cuts the work per
 // frame without losing the symbol.
 const CROP_RATIO = 0.7
+// A plain barcode (EAN-13 on almost every pack) is wide and short: it is read
+// from a centred band instead, as wide as the reticle drawn for it.
+const BAND_WIDTH_RATIO = 0.9
+const BAND_HEIGHT_RATIO = 0.35
+// What each decode region looks for. `any` alternates the two regions on
+// successive ticks, so a tick still costs one decode.
+const SQUARE = { formats: ['DataMatrix', 'QRCode'], region: 'square' }
+const BAND = { formats: ['EAN13', 'EAN8', 'UPCA'], region: 'band' }
+const PASSES = { datamatrix: [SQUARE], linear: [BAND], any: [SQUARE, BAND] }
+
+// The part of the frame a pass decodes, in video pixels.
+function regionOf(pass, width, height) {
+  if (pass.region === 'band') {
+    const w = Math.floor(width * BAND_WIDTH_RATIO)
+    const h = Math.floor(height * BAND_HEIGHT_RATIO)
+    return { x: (width - w) / 2, y: (height - h) / 2, w, h }
+  }
+  const size = Math.floor(Math.min(width, height) * CROP_RATIO)
+  return { x: (width - size) / 2, y: (height - size) / 2, w: size, h: size }
+}
+const HINT_KEYS = { datamatrix: 'scan.hint', linear: 'scan.hintLinear', any: 'scan.hintAny' }
 // Decoding every animation frame saturates the main thread on a phone; a scan
 // still feels instant at this cadence.
 const DECODE_INTERVAL_MS = 150
@@ -191,7 +212,7 @@ async function enableContinuousFocus(track) {
 }
 
 /**
- * Camera modal that decodes a 2D barcode and hands back the **raw** string.
+ * Camera modal that decodes a barcode and hands back the **raw** string.
  *
  * It does not interpret the payload — `utils/gs1.js` does that — so the only
  * contract here is: give the caller exactly what the symbol contained, GS
@@ -203,7 +224,9 @@ async function enableContinuousFocus(track) {
  * WebKit does not implement it, so every iPhone would fall back anyway.
  *
  * Props:
- *   onDecoded(rawText) — called with a successful read. Return `false` to
+ *   onDecoded(rawText, format) — called with a successful read and the
+ *                        zxing format it was read as (`DataMatrix`, `EAN13`…),
+ *                        so a linear code can be told from a 2D one. Return `false` to
  *                        reject it and keep scanning (e.g. the payload is not
  *                        a code this app understands); anything else accepts,
  *                        and the modal closes without firing again.
@@ -216,8 +239,19 @@ async function enableContinuousFocus(track) {
  *                        scratched or unreadable code, a box with none). It
  *                        does not call `onClose`; the caller decides what
  *                        follows. Unmounting the modal releases the camera.
+ *   mode               — what to read: `datamatrix` (default; a pharmacy
+ *                        DataMatrix or a QR from a square centre crop),
+ *                        `linear` (EAN-13, EAN-8, UPC-A from a wide band: the
+ *                        raw text is just the digits, see `gtinFromLinear`),
+ *                        or `any` (both, alternating regions frame by frame)
  */
-export default function BarcodeScannerModal({ onDecoded, onClose, notice = null, onManual = null }) {
+export default function BarcodeScannerModal({
+  onDecoded,
+  onClose,
+  notice = null,
+  onManual = null,
+  mode = 'datamatrix',
+}) {
   const { t } = useTranslation()
   const videoRef = useRef(null)
   const streamRef = useRef(null)
@@ -407,18 +441,23 @@ export default function BarcodeScannerModal({ onDecoded, onClose, notice = null,
 
       // Only the decode itself awaits, so that is the one point where this run
       // can be torn down mid-frame; a timer pending at teardown is cleared.
+      const passes = PASSES[mode]
+      let tick = 0
       const scan = async () => {
         const width = videoEl.videoWidth ?? 0
         const height = videoEl.videoHeight ?? 0
         let text = null
+        let format = null
         if (ctx && width > 0 && height > 0) {
-          const size = Math.floor(Math.min(width, height) * CROP_RATIO)
-          canvas.width = size
-          canvas.height = size
-          ctx.drawImage(videoEl, (width - size) / 2, (height - size) / 2, size, size, 0, 0, size, size)
+          const pass = passes[tick % passes.length]
+          tick += 1
+          const { x, y, w, h } = regionOf(pass, width, height)
+          canvas.width = w
+          canvas.height = h
+          ctx.drawImage(videoEl, x, y, w, h, 0, 0, w, h)
           try {
-            const results = await readBarcodes(ctx.getImageData(0, 0, size, size), {
-              formats: ['DataMatrix', 'QRCode'],
+            const results = await readBarcodes(ctx.getImageData(0, 0, w, h), {
+              formats: pass.formats,
               // Plain keeps the payload byte-for-byte, GS separators included.
               // (The GS1 parser also understands the bracketed HRI form, so a
               // decoder default of "HRI" would still be readable.)
@@ -427,6 +466,7 @@ export default function BarcodeScannerModal({ onDecoded, onClose, notice = null,
               maxNumberOfSymbols: 1,
             })
             text = results?.[0]?.text ?? null
+            format = results?.[0]?.format ?? null
           } catch {
             // A frame that fails to decode is the normal case, not an error.
           }
@@ -436,7 +476,7 @@ export default function BarcodeScannerModal({ onDecoded, onClose, notice = null,
         // The caller may reject a read it cannot use (an unrecognised payload)
         // by returning false: the user is still holding the box up to the
         // camera, so closing would be the wrong answer.
-        if (text && onDecoded(text) !== false) {
+        if (text && onDecoded(text, format) !== false) {
           decodedRef.current = true
           // Read the id off the live track rather than trusting state: this is
           // the lens that actually produced the scan.
@@ -466,7 +506,7 @@ export default function BarcodeScannerModal({ onDecoded, onClose, notice = null,
     // the stream down and open the new one, which is exactly what a re-run
     // does. `pageVisible` rides the same mechanism to release and reacquire,
     // and `error` to release for good.
-  }, [onDecoded, onClose, deviceId, pageVisible, error])
+  }, [onDecoded, onClose, deviceId, pageVisible, error, mode])
 
   const toggleTorch = async () => {
     const track = streamRef.current?.getVideoTracks?.()[0]
@@ -522,14 +562,14 @@ export default function BarcodeScannerModal({ onDecoded, onClose, notice = null,
         <>
           <div className={s.viewport}>
             <video ref={videoRef} className={s.video} autoPlay muted playsInline data-testid="scan-video" />
-            <div className={s.reticle} aria-hidden="true" />
+            <div className={cx(s.reticle, mode === 'linear' && s.reticleBand)} aria-hidden="true" />
           </div>
           {notice ? (
             <p className={cx(forms.error, s.notice)} data-testid="scan-notice">
               {notice}
             </p>
           ) : (
-            <p className={s.hint}>{t('scan.hint')}</p>
+            <p className={s.hint}>{t(HINT_KEYS[mode])}</p>
           )}
           {manualButton}
           {cameras.length > 1 && (
