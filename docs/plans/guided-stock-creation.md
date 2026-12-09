@@ -79,7 +79,8 @@ Decided during planning (no need to ask, stated here):
 ```
 
 Steps ① and ② are part of `StockFormPage` in create mode (state, not new routes), so the back button
-and `Cancel` behave as today. A "Change" link on the form goes back to ①.
+and `Cancel` behave as today. Step ② appears only where the scanner can run (`useScannerAvailable`,
+as in add-lot); otherwise step ① leads straight to the form. A "Change" link on the form goes back to ①.
 
 ### What the lookup answers, and what the form does with it
 
@@ -146,8 +147,7 @@ the default lot quantity, or 1 for a container).
 - The lookup endpoint, CIMA synchronous lookup, Open Food Facts client, `PRODUCT_LOOKUP_ENABLED`.
 - First lot prefilled from a medical DataMatrix.
 - Container stocks: default lot quantity fixed at 1 and hidden.
-- Docs: `docs/configuration.md` (the new variable), user docs and screenshots that show the creation
-  form, the `architecture` / `api-design` skills (new client and endpoint), `MEMORY.md`.
+- Docs: `docs/configuration.md` (the new variable), README features, `docs/ARCHITECTURE.md`, the `architecture` / `api-design` skills (new client and endpoint), `MEMORY.md`.
 
 ### Not included
 
@@ -166,7 +166,7 @@ the default lot quantity, or 1 for a container).
 | Celery / Redis | None new. The lookup calls CIMA in the request; the leaflet is still fetched by the existing task after creation |
 | frontend/ (React, offline queue, Service Worker) | `StockFormPage` steps and fields; `BarcodeScannerModal` formats and crop; `useStockLookup`; GTIN from EAN; i18n. No offline queue changes (creation already needs a connection) |
 | database (migrations) | `Stock.category` + backfill from `national_code`; container stocks' `default_lot_quantity` = 1 |
-| e2e/ (specs, a11y scenes, screenshots) | New spec for the flow (medical with a seeded CN, other with lookup off); fake camera with an EAN-13; a11y scenes for steps ① and ②; screenshots of the creation form refreshed |
+| e2e/ (specs, a11y scenes, screenshots) | New spec for the flow (medical with a seeded CN, other with lookup off); fake camera with an EAN-13; a11y scenes for steps ① and ② (no screenshot in `docs/screenshots/` shows the creation form, so none to refresh) |
 | site/ | Only if its copy describes stock as medicine-only (checked during the tasks) |
 | Docker / CI | `PRODUCT_LOOKUP_ENABLED=false` next to `REGULATORY_FETCH_ENABLED=false` in the E2E job; `.env.example` |
 
