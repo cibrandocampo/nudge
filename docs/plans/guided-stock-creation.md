@@ -47,6 +47,7 @@ make a product a medicine**: parapharmacy and biocides carry one and CIMA does n
 | First lot from the Bidi | A medical DataMatrix scan prefills the form's first lot row (lot, expiry, serial). | The data is already in the symbol; the user can edit or remove the row. |
 | Bottles | A container stock's default lot quantity is always 1, and the field is hidden. | One lot row is one bottle by default; the row's own quantity stays editable (three bottles of the same lot). |
 | Region | Spain only. | CN and CIMA are AEMPS's. |
+| Scan in the form | A camera button next to the barcode field, in create and edit, scans the pack and runs the same lookup. On create it fills the form as the guided flow does; on edit a dialog lists the proposed changes (name, kind, use-within, code) and the user picks which to apply. | Added after planning: the barcode can be filled without typing, and an existing stock never loses data without the user seeing it. |
 
 Decided during planning (no need to ask, stated here):
 
@@ -135,6 +136,10 @@ the default lot quantity, or 1 for a container).
   use-within for both. Default lot quantity hidden for containers.
 - **`StockFormPage`** (edit): a category control at the top (the same two choices), fields by category,
   the warning when switching a stock with a CN to other.
+- **Scan button by the barcode field** (create and edit, owner only, when the scanner is available):
+  the scanner in the category.s mode, then the lookup. Create: prefill as step ②. Edit: a dialog with
+  one checkbox per field the answer would change (current → proposed), all checked by default; "Apply" writes the checked ones into the form (saved with Save, as
+  any edit). The code fields (GTIN, CN) are always updated from the scan.
 - i18n in `es`, `gl`, `en`.
 
 ## Scope
@@ -143,6 +148,7 @@ the default lot quantity, or 1 for a container).
 
 - The guided creation flow (category → pack at hand → scan → lookup → prefilled form).
 - `Stock.category`, its migration and its use in the edit form.
+- A scan button next to the barcode field in the stock form (create and edit), with a review dialog on edit.
 - Linear barcodes in the scanner (for the new flow).
 - The lookup endpoint, CIMA synchronous lookup, Open Food Facts client, `PRODUCT_LOOKUP_ENABLED`.
 - First lot prefilled from a medical DataMatrix.
