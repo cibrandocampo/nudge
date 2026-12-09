@@ -19,6 +19,7 @@
 import { expect } from '@playwright/test'
 import { SEED } from '../helpers/constants.js'
 import { routineCard } from '../helpers/locators.js'
+import { chooseStockCategory } from '../helpers/stocks.js'
 
 /* -- helpers -------------------------------------------------------------- */
 
@@ -487,6 +488,7 @@ export const SCENES = [
     run: async ({ page }) => {
       await go(page, '/inventory/new')
       await expect(page.getByRole('heading', { name: 'New product' })).toBeVisible()
+      await chooseStockCategory(page)
     },
   },
   {
@@ -494,6 +496,7 @@ export const SCENES = [
     user: 'user1',
     run: async ({ page }) => {
       await go(page, '/inventory/new')
+      await chooseStockCategory(page)
       await page.getByRole('button', { name: 'Create' }).click()
       await expect(page.getByText('Name is required.')).toBeVisible()
       await expect(page.getByPlaceholder(/ibuprofen/i)).toBeFocused()

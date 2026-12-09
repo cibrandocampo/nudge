@@ -4,6 +4,7 @@ import { buildFakeCameraVideo, fakeCameraArgs } from '../fakeCamera.js'
 import {
   SEED,
   chooseFromMoreMenu,
+  chooseStockCategory,
   createRoutine,
   goToDashboard,
   goToHistory,
@@ -109,6 +110,7 @@ test.describe('Android back with an overlay open', () => {
     const name = `Back delete ${Date.now()}`
     await goToInventory(page)
     await page.getByRole('button', { name: '+ New' }).click()
+    await chooseStockCategory(page)
     await page.getByPlaceholder(/ibuprofen/i).fill(name)
     await page.getByRole('button', { name: 'Create' }).click()
     await expect(page).toHaveURL(/\/inventory\/\d+$/)

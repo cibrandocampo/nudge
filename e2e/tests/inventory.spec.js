@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { chooseFromMoreMenu, enterEditMode, goToStockDetail, login, loginAsUser1 } from './helpers.js'
+import { chooseFromMoreMenu, chooseStockCategory, enterEditMode, goToStockDetail, login, loginAsUser1 } from './helpers.js'
 
 test.describe('Inventory', () => {
   test.beforeEach(async ({ page }) => {
@@ -20,6 +20,8 @@ test.describe('Inventory', () => {
     await page.getByRole('button', { name: '+ New' }).click()
     await expect(page).toHaveURL('/inventory/new')
 
+    await chooseStockCategory(page)
+
     await page.getByPlaceholder(/ibuprofen/i).fill(name)
     await page.getByRole('button', { name: 'Create' }).click()
 
@@ -33,6 +35,8 @@ test.describe('Inventory', () => {
     const name = `Batch test ${Date.now()}`
 
     await page.getByRole('button', { name: '+ New' }).click()
+
+    await chooseStockCategory(page)
     await page.getByPlaceholder(/ibuprofen/i).fill(name)
 
     const addBatchBtn = page.getByRole('button', { name: 'Add batch' })
@@ -54,6 +58,8 @@ test.describe('Inventory', () => {
     const name = `Delete item ${Date.now()}`
 
     await page.getByRole('button', { name: '+ New' }).click()
+
+    await chooseStockCategory(page)
     await page.getByPlaceholder(/ibuprofen/i).fill(name)
     await page.getByRole('button', { name: 'Create' }).click()
     await expect(page).toHaveURL(/\/inventory\/\d+$/)
@@ -70,6 +76,7 @@ test.describe('Inventory', () => {
 
     // Create an empty stock first.
     await page.getByRole('button', { name: '+ New' }).click()
+    await chooseStockCategory(page)
     await page.getByPlaceholder(/ibuprofen/i).fill(name)
     await page.getByRole('button', { name: 'Create' }).click()
     await expect(page).toHaveURL(/\/inventory\/\d+$/)

@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -13,14 +13,22 @@ vi.mock('../../hooks/useServerReachable', () => ({
 
 const BASE = 'http://localhost/api'
 
-function renderCreate() {
-  return renderWithProviders(
+// Create opens on step ① (medical or other); every create test goes through it.
+// Medical: the full form, so assertions about the GTIN and CN keep holding.
+function chooseCategory(category = 'medical') {
+  fireEvent.click(screen.getByTestId(`stock-category-${category}`))
+}
+
+function renderCreate(category = 'medical') {
+  const rendered = renderWithProviders(
     <Routes>
       <Route path="/inventory/new" element={<StockFormPage />} />
       <Route path="/inventory/:id" element={<div>Detail stub</div>} />
     </Routes>,
     { initialEntries: ['/inventory/new'] },
   )
+  chooseCategory(category)
+  return rendered
 }
 
 function renderEdit() {
@@ -110,6 +118,7 @@ describe('StockFormPage — create', () => {
     // state the serializer expects.
     expect(stockBody).toEqual({
       name: 'Paracetamol',
+      category: 'medical',
       my_groups: [],
       gtin: '',
       national_code: '',
@@ -1130,8 +1139,8 @@ describe('StockFormPage — national code (T112)', () => {
 
 describe('StockFormPage — leaving the form and batch details', () => {
   // The form is opened from the inventory, so going back lands there.
-  const renderFromInventory = () =>
-    renderWithProviders(
+  const renderFromInventory = () => {
+    const rendered = renderWithProviders(
       <Routes>
         <Route path="/inventory" element={<div>Inventory stub</div>} />
         <Route path="/inventory/new" element={<StockFormPage />} />
@@ -1139,6 +1148,9 @@ describe('StockFormPage — leaving the form and batch details', () => {
       </Routes>,
       { initialEntries: ['/inventory', '/inventory/new'] },
     )
+    chooseCategory()
+    return rendered
+  }
 
   beforeEach(() => {
     mockGroups()
@@ -1318,5 +1330,99 @@ describe('StockFormPage — how it is counted (container stocks)', () => {
     await user.click(screen.getByRole('radio', { name: 'By bottle or tube' }))
     await user.click(screen.getByRole('button', { name: 'Save' }))
     expect(await screen.findByText(/can no longer change/)).toBeInTheDocument()
+  })
+})
+
+describe('StockFormPage — step ①, medical or other', () => {
+  beforeEach(() => {
+    mockGroups()
+    mockContacts()
+  })
+
+  const renderStep = () =>
+    renderWithProviders(
+      <Routes>
+        <Route path="/inventory/new" element={<StockFormPage />} />
+        <Route path="/inventory/:id" element={<div>Detail stub</div>} />
+      </Routes>,
+      { initialEntries: ['/inventory/new'] },
+    )
+
+  it('asks what is being added before showing the form', () => {
+    renderStep()
+    expect(screen.getByRole('heading', { level: 2, name: 'What are you adding?' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Medicine/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Other product/ })).toBeInTheDocument()
+    expect(screen.queryByPlaceholderText('e.g. Ibuprofen 400mg')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Create' })).not.toBeInTheDocument()
+  })
+
+  it('is not asked when editing', async () => {
+    mockStock({ id: 1, name: 'Vitamin D', group: null, shared_with: [], updated_at: '2026-04-22T10:00:00Z' })
+    renderEdit()
+    await screen.findByDisplayValue('Vitamin D')
+    expect(screen.queryByTestId('stock-category-medical')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('stock-category-change')).not.toBeInTheDocument()
+  })
+
+  it('medical shows the national code; other hides it and calls the GTIN a barcode', async () => {
+    const { user } = renderStep()
+    await user.click(screen.getByRole('button', { name: /Medicine/ }))
+    expect(screen.getByTestId('national-code-input')).toBeInTheDocument()
+    expect(screen.getByText('Product code (GTIN)')).toBeInTheDocument()
+
+    await user.click(screen.getByTestId('stock-category-change'))
+    await user.click(screen.getByRole('button', { name: /Other product/ }))
+    expect(screen.queryByTestId('national-code-input')).not.toBeInTheDocument()
+    expect(screen.getByText('Barcode')).toBeInTheDocument()
+  })
+
+  it('"Change" goes back to step ① and keeps what was typed', async () => {
+    const { user } = renderStep()
+    await user.click(screen.getByRole('button', { name: /Medicine/ }))
+    await user.type(screen.getByPlaceholderText('e.g. Ibuprofen 400mg'), 'Brita filter')
+    await user.click(screen.getByTestId('stock-category-change'))
+    expect(screen.getByRole('heading', { level: 2, name: 'What are you adding?' })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /Other product/ }))
+    expect(screen.getByPlaceholderText('e.g. Ibuprofen 400mg')).toHaveValue('Brita filter')
+    expect(screen.getByText('Other product')).toBeInTheDocument()
+  })
+
+  it('creates an other product with its category and no national code, even from an NTIN', async () => {
+    let body
+    server.use(
+      http.post(`${BASE}/stock/`, async ({ request }) => {
+        body = await request.json()
+        return HttpResponse.json({ id: 9, name: body.name, updated_at: '2026-04-22T10:00:00Z' }, { status: 201 })
+      }),
+    )
+    const { user } = renderStep()
+    await user.click(screen.getByRole('button', { name: /Other product/ }))
+    await user.type(screen.getByPlaceholderText('e.g. Ibuprofen 400mg'), 'Relec')
+    // A pharmacy GTIN (NTIN) on a product that is not a medicine.
+    await user.type(screen.getByPlaceholderText('14 digits from the barcode'), '08470002121256')
+    await user.click(screen.getByRole('button', { name: 'Create' }))
+
+    await screen.findByText('Detail stub')
+    expect(body).toMatchObject({ name: 'Relec', category: 'other', gtin: '08470002121256', national_code: '' })
+  })
+
+  it('creates a medical product with its category', async () => {
+    let body
+    server.use(
+      http.post(`${BASE}/stock/`, async ({ request }) => {
+        body = await request.json()
+        return HttpResponse.json({ id: 9, name: body.name, updated_at: '2026-04-22T10:00:00Z' }, { status: 201 })
+      }),
+    )
+    const { user } = renderStep()
+    await user.click(screen.getByRole('button', { name: /Medicine/ }))
+    await user.type(screen.getByPlaceholderText('e.g. Ibuprofen 400mg'), 'Insulin')
+    await user.type(screen.getByTestId('national-code-input'), '728514')
+    await user.click(screen.getByRole('button', { name: 'Create' }))
+
+    await screen.findByText('Detail stub')
+    expect(body).toMatchObject({ name: 'Insulin', category: 'medical', national_code: '728514' })
   })
 })

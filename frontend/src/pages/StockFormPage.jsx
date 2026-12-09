@@ -30,6 +30,12 @@ import OptionCards from '../components/OptionCards'
 import UseWithinField from '../components/UseWithinField'
 import { periodBody, periodOf } from '../utils/containers'
 
+// Step ①: what the product is. Keys spelled out so they can be grepped.
+const CATEGORIES = {
+  medical: { icon: 'cross', label: 'stockForm.categoryMedical', hint: 'stockForm.categoryMedicalHint' },
+  other: { icon: 'shopping-cart', label: 'stockForm.categoryOther', hint: 'stockForm.categoryOtherHint' },
+}
+
 const EMPTY_FORM = { name: '', gtin: '', national_code: '', default_lot_quantity: '', kind: 'units' }
 // `crypto.randomUUID` requires a secure context (HTTPS or localhost).
 // Production may run over plain HTTP on a LAN (Synology) and e2e hits
@@ -77,6 +83,9 @@ export default function StockFormPage() {
   const reachable = useServerReachable()
   const isOwner = !isEditing || stock?.is_owner !== false
 
+  // Create starts by asking what the product is (step ①): the answer decides
+  // the fields. `null` until chosen; editing never asks (T255 shows it there).
+  const [category, setCategory] = useState(null)
   const [form, setForm] = useState(EMPTY_FORM)
   const [myGroups, setMyGroupIds] = useState([])
   const [sharedWith, setSharedWith] = useState([])
@@ -161,7 +170,13 @@ export default function StockFormPage() {
   // An NTIN (a Spanish GTIN) carries the CN: the field then shows it, read-only,
   // and nothing is sent — the backend derives it from the GTIN on save.
   const derivedCn = spanishCnFromGtin(form.gtin.trim())
-  const nationalCodeBody = derivedCn ? {} : { national_code: form.national_code.trim() }
+  // An `other` product never carries one, even inside its GTIN (see the serializer).
+  const isOther = !isEditing && category === 'other'
+  const nationalCodeBody = isOther
+    ? { national_code: '' }
+    : derivedCn
+      ? {}
+      : { national_code: form.national_code.trim() }
 
   /**
    * Map a rejected save to the form. The serializer refuses a CN that is not
@@ -217,6 +232,7 @@ export default function StockFormPage() {
       const created = await createStock.mutateAsync({
         name: form.name.trim(),
         myGroups,
+        category,
         gtin: form.gtin.trim(),
         nationalCode: nationalCodeBody.national_code ?? '',
         defaultLotQuantity: resolvedDefaultLotQuantity(),
@@ -294,268 +310,316 @@ export default function StockFormPage() {
           <h1 className={layout.pageTitle}>{isEditing ? t('stockForm.editTitle') : t('stockForm.newTitle')}</h1>
         </div>
 
-        <form ref={formRef} onSubmit={handleSubmit} className={s.form} noValidate>
-          <section className={forms.formSection}>
-            <FormField label={t('stockForm.nameLabel')} error={errors.name} required>
-              <div className={isOwner ? undefined : forms.lockedInput}>
-                <input
-                  className={forms.input}
-                  value={form.name}
-                  onChange={field('name')}
-                  placeholder={t('stockForm.namePlaceholder')}
-                  autoFocus={isOwner && shouldAutoFocus()}
-                  aria-invalid={errors.name ? true : undefined}
-                  disabled={!isOwner}
-                />
-                {!isOwner && (
-                  <span className={forms.lockBadge} aria-hidden="true">
-                    <Icon name="lock" size="sm" />
-                  </span>
-                )}
-              </div>
-            </FormField>
+        {!isEditing && category === null ? (
+          <section className={s.categoryStep} aria-labelledby="stock-category-question">
+            <h2 id="stock-category-question" className={s.categoryQuestion}>
+              {t('stockForm.categoryQuestion')}
+            </h2>
+            <ul className={s.categoryChoices}>
+              {Object.entries(CATEGORIES).map(([value, { icon, label, hint }]) => (
+                <li key={value}>
+                  <button
+                    type="button"
+                    className={s.categoryChoice}
+                    onClick={() => setCategory(value)}
+                    data-testid={`stock-category-${value}`}
+                  >
+                    <Icon name={icon} size="lg" className={s.categoryIcon} />
+                    <span className={s.categoryLabel}>{t(label)}</span>
+                    <span className={s.categoryHint}>{t(hint)}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : (
+          <form ref={formRef} onSubmit={handleSubmit} className={s.form} noValidate>
+            {!isEditing && (
+              <p className={s.categoryChosen}>
+                <Icon name={CATEGORIES[category].icon} size="sm" />
+                <span>{t(CATEGORIES[category].label)}</span>
+                <button
+                  type="button"
+                  className={cx(buttons.btn, buttons.text, s.categoryChange)}
+                  onClick={() => setCategory(null)}
+                  data-testid="stock-category-change"
+                >
+                  {t('stockForm.categoryChange')}
+                </button>
+              </p>
+            )}
+            <section className={forms.formSection}>
+              <FormField label={t('stockForm.nameLabel')} error={errors.name} required>
+                <div className={isOwner ? undefined : forms.lockedInput}>
+                  <input
+                    className={forms.input}
+                    value={form.name}
+                    onChange={field('name')}
+                    placeholder={t('stockForm.namePlaceholder')}
+                    autoFocus={isOwner && shouldAutoFocus()}
+                    aria-invalid={errors.name ? true : undefined}
+                    disabled={!isOwner}
+                  />
+                  {!isOwner && (
+                    <span className={forms.lockBadge} aria-hidden="true">
+                      <Icon name="lock" size="sm" />
+                    </span>
+                  )}
+                </div>
+              </FormField>
 
-            <FormField label={t('stockForm.groupLabel')}>
-              <CategoryChips groups={groups} value={myGroups} onChange={setMyGroupIds} />
-            </FormField>
+              <FormField label={t('stockForm.groupLabel')}>
+                <CategoryChips groups={groups} value={myGroups} onChange={setMyGroupIds} />
+              </FormField>
 
-            {/* Product identity. Both optional and learned from scans over time,
+              {/* Product identity. Both optional and learned from scans over time,
                 but typed here by anyone who already knows them. Owner-only, like
                 the name: the API restricts every stock write to its owner. */}
-            {isOwner && (
-              <>
-                <FormField label={t('stockForm.gtinLabel')} error={errors.gtin}>
-                  <input
-                    // Never `type="number"`: a GTIN's leading zero is
-                    // significant and a numeric input would drop it.
-                    type="text"
-                    inputMode="numeric"
-                    className={forms.input}
-                    value={form.gtin}
-                    onChange={field('gtin')}
-                    placeholder={t('stockForm.gtinPlaceholder')}
-                    maxLength={14}
-                  />
-                </FormField>
-
-                <FormField
-                  label={t('stockForm.nationalCodeLabel')}
-                  error={errors.national_code}
-                  hint={derivedCn ? t('stockForm.nationalCodeDerived') : t('stockForm.nationalCodeHelp')}
-                >
-                  {/* A derived code wears the same lock as a guest's name: same
-                      meaning — shown, but not editable here. */}
-                  <div className={derivedCn ? forms.lockedInput : undefined}>
+              {isOwner && (
+                <>
+                  <FormField label={t(isOther ? 'stockForm.barcodeLabel' : 'stockForm.gtinLabel')} error={errors.gtin}>
                     <input
-                      // Text, like the GTIN: the printed form carries a dot
-                      // (`728514.4`) and the backend normalises whatever is typed.
+                      // Never `type="number"`: a GTIN's leading zero is
+                      // significant and a numeric input would drop it.
                       type="text"
                       inputMode="numeric"
                       className={forms.input}
-                      value={derivedCn ?? form.national_code}
-                      onChange={field('national_code')}
-                      placeholder={t('stockForm.nationalCodePlaceholder')}
-                      maxLength={8}
-                      // Read-only rather than disabled: the derived code can still
-                      // be selected and copied.
-                      readOnly={Boolean(derivedCn)}
-                      aria-label={t('stockForm.nationalCodeLabel')}
-                      data-testid="national-code-input"
+                      value={form.gtin}
+                      onChange={field('gtin')}
+                      placeholder={t('stockForm.gtinPlaceholder')}
+                      maxLength={14}
                     />
-                    {derivedCn && (
-                      <span className={forms.lockBadge} aria-hidden="true">
-                        <Icon name="lock" size="sm" />
-                      </span>
-                    )}
-                  </div>
-                  {/* Many boxes have no Datamatrix to scan: say what the code looks like
-                      and where it is printed. Not needed once a scan has filled it. */}
-                  {!derivedCn && (
-                    <details className={s.cnHelp}>
-                      <summary>
-                        <Icon name="info" size="sm" />
-                        {t('stockForm.nationalCodeWhere')}
-                      </summary>
-                      <p>{t('stockForm.nationalCodeWhereBody')}</p>
-                    </details>
-                  )}
-                </FormField>
+                  </FormField>
 
-                <FormField label={t('stockForm.defaultLotQuantityLabel')} error={errors.default_lot_quantity}>
-                  <input
-                    type="number"
-                    min={1}
-                    className={forms.input}
-                    value={form.default_lot_quantity}
-                    onChange={field('default_lot_quantity')}
-                    // `FormField` renders the label as a sibling, not a wrapper
-                    // (see its docstring), so the accessible name has to come
-                    // from here or the control has none.
-                    aria-label={t('stockForm.defaultLotQuantityLabel')}
-                  />
-                </FormField>
-              </>
-            )}
-          </section>
-
-          {isOwner && (
-            <section className={forms.formSection}>
-              <FormField
-                label={t('stockForm.kindLabel')}
-                error={errors.kind}
-                hint={kindLocked ? t('stockForm.kindLocked') : undefined}
-              >
-                <OptionCards
-                  name="kind"
-                  label={t('stockForm.kindLabel')}
-                  value={form.kind}
-                  disabled={kindLocked}
-                  options={[
-                    { value: 'units', label: t('stockForm.kindUnits'), hint: t('stockForm.kindUnitsHint') },
-                    { value: 'container', label: t('stockForm.kindContainer'), hint: t('stockForm.kindContainerHint') },
-                  ]}
-                  onChange={(kind) => setForm((f) => ({ ...f, kind }))}
-                />
-              </FormField>
-              {form.kind === 'container' && (
-                <FormField label={t('container.useWithin')} hint={t('container.useWithinHint')}>
-                  <UseWithinField key={loadedVersion} value={useWithin} onChange={setUseWithin} />
-                </FormField>
-              )}
-            </section>
-          )}
-
-          {isOwner && (
-            <ShareWithSection
-              value={sharedWith}
-              onChange={setSharedWith}
-              contacts={contacts}
-              label={t('stockForm.sharedLabel')}
-            />
-          )}
-
-          {!isEditing && (
-            <section className={forms.formSection}>
-              <div className={forms.formSectionHeader}>
-                <span className={forms.formSectionTitle}>{t('stockForm.batchesLabel')}</span>
-                <button
-                  type="button"
-                  className={cx(buttons.btn, buttons.secondary, buttons.formSecondaryBtn)}
-                  onClick={addBatch}
-                >
-                  <Icon name="plus" size="sm" />
-                  <span>{t('stockForm.addBatch')}</span>
-                </button>
-              </div>
-              {batches.length === 0 ? (
-                <p className={forms.helpText}>{t('stockForm.batchesEmpty')}</p>
-              ) : (
-                <ul className={s.batchesList}>
-                  {batches.map((b, idx) => (
-                    <li key={b.uid} className={s.batchRow}>
-                      <div className={s.batchFields}>
-                        <label className={s.batchField}>
-                          <span className={s.batchFieldLabel}>{t('stockForm.lotQuantity')}</span>
-                          <input
-                            className={cx(forms.input, s.batchInputQty)}
-                            type="number"
-                            min={1}
-                            value={b.quantity}
-                            onChange={(e) => updateBatch(b.uid, 'quantity', e.target.value)}
-                            aria-label={t('stockForm.batchQuantityAria', { index: idx + 1 })}
-                          />
-                        </label>
-                        <label className={s.batchField}>
-                          <span className={s.batchFieldLabel}>{t('stockForm.lotExpiry')}</span>
-                          <input
-                            className={forms.input}
-                            type="date"
-                            value={b.expiry_date}
-                            onChange={(e) => updateBatch(b.uid, 'expiry_date', e.target.value)}
-                            aria-label={t('stockForm.batchExpiryAria', { index: idx + 1 })}
-                          />
-                        </label>
-                        {disclosure.isRevealed('lot') && (
-                          <label className={cx(s.batchField, s.batchFieldFlex)}>
-                            <span className={s.batchFieldLabel}>{t('inventory.lotNumber')}</span>
-                            <input
-                              className={forms.input}
-                              type="text"
-                              value={b.lot_number}
-                              onChange={(e) => updateBatch(b.uid, 'lot_number', e.target.value)}
-                              aria-label={t('stockForm.batchLotAria', { index: idx + 1 })}
-                            />
-                          </label>
-                        )}
-                        {disclosure.isRevealed('serial') && (
-                          <label className={cx(s.batchField, s.batchFieldFlex)}>
-                            <span className={s.batchFieldLabel}>{t('inventory.lotSerial')}</span>
-                            <input
-                              className={forms.input}
-                              type="text"
-                              // The model caps `serial_number` at 20, the GS1
-                              // AI 21 limit; past it the backend answers 400.
-                              maxLength={20}
-                              value={b.serial_number}
-                              onChange={(e) => updateBatch(b.uid, 'serial_number', e.target.value)}
-                              aria-label={t('stockForm.batchSerialAria', { index: idx + 1 })}
-                            />
-                          </label>
+                  {!isOther && (
+                    <FormField
+                      label={t('stockForm.nationalCodeLabel')}
+                      error={errors.national_code}
+                      hint={derivedCn ? t('stockForm.nationalCodeDerived') : t('stockForm.nationalCodeHelp')}
+                    >
+                      {/* A derived code wears the same lock as a guest's name: same
+                      meaning — shown, but not editable here. */}
+                      <div className={derivedCn ? forms.lockedInput : undefined}>
+                        <input
+                          // Text, like the GTIN: the printed form carries a dot
+                          // (`728514.4`) and the backend normalises whatever is typed.
+                          type="text"
+                          inputMode="numeric"
+                          className={forms.input}
+                          value={derivedCn ?? form.national_code}
+                          onChange={field('national_code')}
+                          placeholder={t('stockForm.nationalCodePlaceholder')}
+                          maxLength={8}
+                          // Read-only rather than disabled: the derived code can still
+                          // be selected and copied.
+                          readOnly={Boolean(derivedCn)}
+                          aria-label={t('stockForm.nationalCodeLabel')}
+                          data-testid="national-code-input"
+                        />
+                        {derivedCn && (
+                          <span className={forms.lockBadge} aria-hidden="true">
+                            <Icon name="lock" size="sm" />
+                          </span>
                         )}
                       </div>
-                      <button
-                        type="button"
-                        className={cx(buttons.icon, buttons.iconDanger, s.batchRemove)}
-                        onClick={() => removeBatch(b.uid)}
-                        aria-label={t('stockForm.removeBatch', { index: idx + 1 })}
-                        title={t('stockForm.removeBatch', { index: idx + 1 })}
-                      >
-                        <Icon name="x" size="sm" />
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {batches.length > 0 && disclosure.hasHidden && (
-                <button
-                  type="button"
-                  className={s.moreFieldsBtn}
-                  onClick={disclosure.revealAll}
-                  data-testid="more-fields"
-                >
-                  <Icon name="plus" size="sm" />
-                  <span>{t('inventory.moreFields')}</span>
-                </button>
-              )}
-              {errors.batches && (
-                <p className={forms.error} data-invalid="true" tabIndex={-1}>
-                  {errors.batches}
-                </p>
+                      {/* Many boxes have no Datamatrix to scan: say what the code looks like
+                      and where it is printed. Not needed once a scan has filled it. */}
+                      {!derivedCn && (
+                        <details className={s.cnHelp}>
+                          <summary>
+                            <Icon name="info" size="sm" />
+                            {t('stockForm.nationalCodeWhere')}
+                          </summary>
+                          <p>{t('stockForm.nationalCodeWhereBody')}</p>
+                        </details>
+                      )}
+                    </FormField>
+                  )}
+
+                  <FormField label={t('stockForm.defaultLotQuantityLabel')} error={errors.default_lot_quantity}>
+                    <input
+                      type="number"
+                      min={1}
+                      className={forms.input}
+                      value={form.default_lot_quantity}
+                      onChange={field('default_lot_quantity')}
+                      // `FormField` renders the label as a sibling, not a wrapper
+                      // (see its docstring), so the accessible name has to come
+                      // from here or the control has none.
+                      aria-label={t('stockForm.defaultLotQuantityLabel')}
+                    />
+                  </FormField>
+                </>
               )}
             </section>
-          )}
 
-          {errors.submit && (
-            <p className={forms.error} role="alert">
-              {errors.submit}
-            </p>
-          )}
-          {disabledCreate && <p className={forms.helpText}>{t('offline.requiresConnection')}</p>}
+            {isOwner && (
+              <section className={forms.formSection}>
+                <FormField
+                  label={t('stockForm.kindLabel')}
+                  error={errors.kind}
+                  hint={kindLocked ? t('stockForm.kindLocked') : undefined}
+                >
+                  <OptionCards
+                    name="kind"
+                    label={t('stockForm.kindLabel')}
+                    value={form.kind}
+                    disabled={kindLocked}
+                    options={[
+                      { value: 'units', label: t('stockForm.kindUnits'), hint: t('stockForm.kindUnitsHint') },
+                      {
+                        value: 'container',
+                        label: t('stockForm.kindContainer'),
+                        hint: t('stockForm.kindContainerHint'),
+                      },
+                    ]}
+                    onChange={(kind) => setForm((f) => ({ ...f, kind }))}
+                  />
+                </FormField>
+                {form.kind === 'container' && (
+                  <FormField label={t('container.useWithin')} hint={t('container.useWithinHint')}>
+                    <UseWithinField key={loadedVersion} value={useWithin} onChange={setUseWithin} />
+                  </FormField>
+                )}
+              </section>
+            )}
 
-          <FormActions inset>
-            <button type="button" className={cx(buttons.btn, buttons.secondary)} onClick={() => navigate(-1)}>
-              {t('stockForm.cancel')}
-            </button>
-            <button
-              type="submit"
-              className={cx(buttons.btn, buttons.primary)}
-              disabled={submitting || disabledCreate}
-              title={disabledCreate ? t('offline.requiresConnection') : undefined}
-            >
-              {submitting ? t('stockForm.saving') : isEditing ? t('stockForm.submitEdit') : t('stockForm.submitCreate')}
-            </button>
-          </FormActions>
-        </form>
+            {isOwner && (
+              <ShareWithSection
+                value={sharedWith}
+                onChange={setSharedWith}
+                contacts={contacts}
+                label={t('stockForm.sharedLabel')}
+              />
+            )}
+
+            {!isEditing && (
+              <section className={forms.formSection}>
+                <div className={forms.formSectionHeader}>
+                  <span className={forms.formSectionTitle}>{t('stockForm.batchesLabel')}</span>
+                  <button
+                    type="button"
+                    className={cx(buttons.btn, buttons.secondary, buttons.formSecondaryBtn)}
+                    onClick={addBatch}
+                  >
+                    <Icon name="plus" size="sm" />
+                    <span>{t('stockForm.addBatch')}</span>
+                  </button>
+                </div>
+                {batches.length === 0 ? (
+                  <p className={forms.helpText}>{t('stockForm.batchesEmpty')}</p>
+                ) : (
+                  <ul className={s.batchesList}>
+                    {batches.map((b, idx) => (
+                      <li key={b.uid} className={s.batchRow}>
+                        <div className={s.batchFields}>
+                          <label className={s.batchField}>
+                            <span className={s.batchFieldLabel}>{t('stockForm.lotQuantity')}</span>
+                            <input
+                              className={cx(forms.input, s.batchInputQty)}
+                              type="number"
+                              min={1}
+                              value={b.quantity}
+                              onChange={(e) => updateBatch(b.uid, 'quantity', e.target.value)}
+                              aria-label={t('stockForm.batchQuantityAria', { index: idx + 1 })}
+                            />
+                          </label>
+                          <label className={s.batchField}>
+                            <span className={s.batchFieldLabel}>{t('stockForm.lotExpiry')}</span>
+                            <input
+                              className={forms.input}
+                              type="date"
+                              value={b.expiry_date}
+                              onChange={(e) => updateBatch(b.uid, 'expiry_date', e.target.value)}
+                              aria-label={t('stockForm.batchExpiryAria', { index: idx + 1 })}
+                            />
+                          </label>
+                          {disclosure.isRevealed('lot') && (
+                            <label className={cx(s.batchField, s.batchFieldFlex)}>
+                              <span className={s.batchFieldLabel}>{t('inventory.lotNumber')}</span>
+                              <input
+                                className={forms.input}
+                                type="text"
+                                value={b.lot_number}
+                                onChange={(e) => updateBatch(b.uid, 'lot_number', e.target.value)}
+                                aria-label={t('stockForm.batchLotAria', { index: idx + 1 })}
+                              />
+                            </label>
+                          )}
+                          {disclosure.isRevealed('serial') && (
+                            <label className={cx(s.batchField, s.batchFieldFlex)}>
+                              <span className={s.batchFieldLabel}>{t('inventory.lotSerial')}</span>
+                              <input
+                                className={forms.input}
+                                type="text"
+                                // The model caps `serial_number` at 20, the GS1
+                                // AI 21 limit; past it the backend answers 400.
+                                maxLength={20}
+                                value={b.serial_number}
+                                onChange={(e) => updateBatch(b.uid, 'serial_number', e.target.value)}
+                                aria-label={t('stockForm.batchSerialAria', { index: idx + 1 })}
+                              />
+                            </label>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          className={cx(buttons.icon, buttons.iconDanger, s.batchRemove)}
+                          onClick={() => removeBatch(b.uid)}
+                          aria-label={t('stockForm.removeBatch', { index: idx + 1 })}
+                          title={t('stockForm.removeBatch', { index: idx + 1 })}
+                        >
+                          <Icon name="x" size="sm" />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {batches.length > 0 && disclosure.hasHidden && (
+                  <button
+                    type="button"
+                    className={s.moreFieldsBtn}
+                    onClick={disclosure.revealAll}
+                    data-testid="more-fields"
+                  >
+                    <Icon name="plus" size="sm" />
+                    <span>{t('inventory.moreFields')}</span>
+                  </button>
+                )}
+                {errors.batches && (
+                  <p className={forms.error} data-invalid="true" tabIndex={-1}>
+                    {errors.batches}
+                  </p>
+                )}
+              </section>
+            )}
+
+            {errors.submit && (
+              <p className={forms.error} role="alert">
+                {errors.submit}
+              </p>
+            )}
+            {disabledCreate && <p className={forms.helpText}>{t('offline.requiresConnection')}</p>}
+
+            <FormActions inset>
+              <button type="button" className={cx(buttons.btn, buttons.secondary)} onClick={() => navigate(-1)}>
+                {t('stockForm.cancel')}
+              </button>
+              <button
+                type="submit"
+                className={cx(buttons.btn, buttons.primary)}
+                disabled={submitting || disabledCreate}
+                title={disabledCreate ? t('offline.requiresConnection') : undefined}
+              >
+                {submitting
+                  ? t('stockForm.saving')
+                  : isEditing
+                    ? t('stockForm.submitEdit')
+                    : t('stockForm.submitCreate')}
+              </button>
+            </FormActions>
+          </form>
+        )}
       </div>
     </QueryHandler>
   )

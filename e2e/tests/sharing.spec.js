@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { login, loginAs, SEED, ensureContact, goToInventory } from './helpers.js'
+import { chooseStockCategory, login, loginAs, SEED, ensureContact, goToInventory } from './helpers.js'
 
 /**
  * Sharing E2E tests.
@@ -146,6 +146,7 @@ test.describe('Sharing — Inventory', () => {
     // the list card. Navigate into the "New product" form and open the modal.
     await page.getByRole('button', { name: '+ New' }).click()
     await expect(page).toHaveURL('/inventory/new')
+    await chooseStockCategory(page)
 
     await page.getByRole('button', { name: 'Share with…', exact: true }).click()
     const dialog = page.getByRole('dialog')
@@ -157,6 +158,8 @@ test.describe('Sharing — Inventory', () => {
     const name = `Shared stock ${Date.now()}`
 
     await page.getByRole('button', { name: '+ New' }).click()
+
+    await chooseStockCategory(page)
     await page.getByPlaceholder(/ibuprofen/i).fill(name)
 
     // Open share modal, pick USER2, close with Escape.
@@ -185,6 +188,7 @@ test.describe('Sharing — Inventory', () => {
     // Create a stock shared with USER2 as admin.
     const name = `Stock for user2 ${Date.now()}`
     await page.getByRole('button', { name: '+ New' }).click()
+    await chooseStockCategory(page)
     await page.getByPlaceholder(/ibuprofen/i).fill(name)
 
     await page.getByRole('button', { name: 'Share with…', exact: true }).click()

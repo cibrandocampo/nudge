@@ -3,9 +3,17 @@ import { SEED } from './constants.js'
 import { stockCard } from './locators.js'
 import { chooseFromMoreMenu, enterEditMode, goToInventory, goToStockDetail } from './navigation.js'
 
+// Creating a stock starts with step ①: what the product is. Medical shows the
+// full form (GTIN and national code); other hides the national code.
+export async function chooseStockCategory(page, category = 'medical') {
+  await page.getByTestId(`stock-category-${category}`).click()
+  await expect(page.getByPlaceholder(/ibuprofen/i)).toBeVisible()
+}
+
 export async function createStock(page, { name }) {
   await goToInventory(page)
   await page.getByRole('button', { name: '+ New' }).click()
+  await chooseStockCategory(page)
   await page.getByPlaceholder(/ibuprofen/i).fill(name)
   await page.getByRole('button', { name: 'Create' }).click()
   // Create navigates to the detail page — go back to the list before returning.
