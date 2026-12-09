@@ -238,3 +238,19 @@
   flex-shrink: 0;
   margin-top: 0.15rem;
 }
+
+/* The barcode input and its scan button, side by side. */
+.codeRow {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+.codeRow > input {
+  flex: 1;
+  min-width: 0;
+}
+.codeRow .buttonSpinner {
+  width: 1rem;
+  height: 1rem;
+  margin: 0;
+}

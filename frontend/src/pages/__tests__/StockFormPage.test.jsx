@@ -1847,3 +1847,323 @@ describe('StockFormPage — category in edit, and bottles', () => {
     expect(patchBody.default_lot_quantity).toBe(30)
   })
 })
+
+describe('StockFormPage — scan button by the barcode (T257)', () => {
+  const GS = '\x1d'
+  const EAN_MEDICINE = '8470009345549' // Hidroferol's barcode: NTIN, so CN 934554
+  const EAN_OTHER = '4006381333931'
+  const ANSWER = {
+    source: 'cima',
+    found: true,
+    unavailable: false,
+    national_code: '934554',
+    name: 'HIDROFEROL 0,1 mg/ml GOTAS ORALES EN SOLUCION',
+    kind: 'container',
+    use_within_days: 28,
+    use_within_no_limit: false,
+  }
+
+  const stored = (over = {}) => ({
+    id: 1,
+    name: 'Hidroferol gotas',
+    group: null,
+    shared_with: [],
+    category: 'medical',
+    gtin: '',
+    national_code: '',
+    default_lot_quantity: 10,
+    kind: 'units',
+    lots: [],
+    is_owner: true,
+    updated_at: '2026-04-22T10:00:00Z',
+    ...over,
+  })
+
+  let lookups
+  let patchBody
+  const mockLookup = (answer, { delay } = {}) =>
+    server.use(
+      http.get(`${BASE}/stock/lookup/`, async ({ request }) => {
+        lookups.push(Object.fromEntries(new URL(request.url).searchParams))
+        if (delay) await delay
+        return HttpResponse.json(answer)
+      }),
+    )
+  const mockPatch = () =>
+    server.use(
+      http.patch(`${BASE}/stock/1/`, async ({ request }) => {
+        patchBody = await request.json()
+        return HttpResponse.json({ ...stored(), ...patchBody })
+      }),
+    )
+
+  beforeEach(() => {
+    mockGroups()
+    mockContacts()
+    scannerRef.current = true
+    lookups = []
+    patchBody = undefined
+  })
+
+  const scanField = async (user, text, format) => {
+    scanRef.current = { text, format }
+    await user.click(screen.getByTestId('stock-gtin-scan'))
+    await user.click(await screen.findByRole('button', { name: 'Fake read' }))
+  }
+  const review = () => screen.findByRole('dialog', { name: 'Use the scanned values?' })
+  const gtinInput = () => screen.getByPlaceholderText('14 digits from the barcode')
+
+  it('is offered to the owner when there is a scanner, never to a recipient or without one', async () => {
+    mockStock(stored())
+    const { unmount } = renderEdit()
+    await screen.findByDisplayValue('Hidroferol gotas')
+    expect(screen.getByRole('button', { name: 'Scan the barcode' })).toBeInTheDocument()
+    unmount()
+
+    mockStock(stored({ is_owner: false, owner_display_name: 'alice' }))
+    const second = renderEdit()
+    await screen.findByDisplayValue('Hidroferol gotas')
+    expect(screen.queryByTestId('stock-gtin-scan')).not.toBeInTheDocument()
+    second.unmount()
+
+    scannerRef.current = false
+    mockStock(stored())
+    renderEdit()
+    await screen.findByDisplayValue('Hidroferol gotas')
+    expect(screen.queryByTestId('stock-gtin-scan')).not.toBeInTheDocument()
+  })
+
+  it('on create, fills the form like the pack step', async () => {
+    mockLookup({ ...ANSWER, source: 'off', national_code: '', name: 'Stabilo pen', kind: null, use_within_days: null })
+    const { user } = renderCreate('other')
+    await user.click(screen.getByTestId('stock-pack-manual'))
+    await scanField(user, EAN_OTHER, 'EAN13')
+
+    expect(await screen.findByDisplayValue('Stabilo pen')).toBeInTheDocument()
+    expect(lookups).toEqual([{ category: 'other', gtin: `0${EAN_OTHER}` }])
+    expect(gtinInput()).toHaveValue(`0${EAN_OTHER}`)
+    expect(screen.getByTestId('lookup-note')).toHaveTextContent('Name proposed from Open Food Facts: check it.')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('on create, a Bidi fills the first lot row and keeps its quantity', async () => {
+    mockLookup(ANSWER)
+    const { user } = renderCreate('medical')
+    await user.click(screen.getByTestId('stock-pack-manual'))
+    await user.click(screen.getByRole('button', { name: 'Add batch' }))
+    await user.type(screen.getByLabelText('Batch 1 quantity'), '3')
+    await scanField(user, `01084700093455491727123110LOT123${GS}21SER9`, 'DataMatrix')
+
+    await screen.findByDisplayValue(ANSWER.name)
+    expect(screen.getAllByLabelText(/Batch \d quantity/)).toHaveLength(1)
+    expect(screen.getByLabelText('Batch 1 quantity')).toHaveValue(3)
+    expect(screen.getByLabelText('Batch 1 expiry')).toHaveValue('2027-12-31')
+    expect(screen.getByLabelText('Batch 1 lot number')).toHaveValue('LOT123')
+    expect(screen.getByLabelText('Batch 1 serial')).toHaveValue('SER9')
+  })
+
+  it('on edit, lists each proposed change; the unchecked ones are left out, and Save sends the rest', async () => {
+    mockStock(stored())
+    mockLookup(ANSWER)
+    mockPatch()
+    const { user } = renderEdit()
+    await screen.findByDisplayValue('Hidroferol gotas')
+    await scanField(user, EAN_MEDICINE, 'EAN13')
+
+    const dialog = await review()
+    expect(lookups).toEqual([{ category: 'medical', gtin: `0${EAN_MEDICINE}` }])
+    const rows = within(dialog).getAllByTestId('stock-values-row')
+    expect(rows.map((row) => row.textContent)).toEqual([
+      `NameHidroferol gotas→${ANSWER.name}`,
+      'How is it counted?In units→By bottle or tube · 4 weeks',
+    ])
+    for (const box of within(dialog).getAllByRole('checkbox')) expect(box).toBeChecked()
+    await user.click(within(dialog).getByTestId('stock-values-pick-name'))
+    await user.click(within(dialog).getByRole('button', { name: 'Apply' }))
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.getByDisplayValue('Hidroferol gotas')).toBeInTheDocument()
+    expect(gtinInput()).toHaveValue(`0${EAN_MEDICINE}`)
+    expect(screen.getByTestId('use-within-amount')).toHaveValue(4)
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await screen.findByText('Detail stub')
+    expect(patchBody).toMatchObject({
+      name: 'Hidroferol gotas',
+      gtin: `0${EAN_MEDICINE}`,
+      kind: 'container',
+      use_within_days: 28,
+      use_within_set: true,
+    })
+  })
+
+  it('on edit, Cancel keeps the form apart from the codes', async () => {
+    mockStock(stored({ national_code: '' }))
+    mockLookup(ANSWER)
+    mockPatch()
+    const { user } = renderEdit()
+    await screen.findByDisplayValue('Hidroferol gotas')
+    await scanField(user, '01084700093455491727123110LOT123', 'DataMatrix')
+
+    const dialog = await review()
+    expect(lookups).toEqual([{ category: 'medical', gtin: `0${EAN_MEDICINE}` }])
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(gtinInput()).toHaveValue(`0${EAN_MEDICINE}`)
+    // An edit has no lot rows: the Bidi's lot data is not used.
+    expect(screen.queryByLabelText('Batch 1 quantity')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await screen.findByText('Detail stub')
+    expect(patchBody).toMatchObject({ name: 'Hidroferol gotas', gtin: `0${EAN_MEDICINE}`, kind: 'units' })
+  })
+
+  it('on edit, an answer that matches the form opens no dialog and says so', async () => {
+    // Lots lock the kind: a different kind is not even proposed.
+    mockStock(stored({ name: ANSWER.name, lots: [{ id: 5, quantity: 2 }] }))
+    mockLookup(ANSWER)
+    const { user } = renderEdit()
+    await screen.findByDisplayValue(ANSWER.name)
+    await scanField(user, EAN_MEDICINE, 'EAN13')
+
+    expect(await screen.findByTestId('lookup-note')).toHaveTextContent(
+      'Scanned: the code is updated and the rest already matches.',
+    )
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(gtinInput()).toHaveValue(`0${EAN_MEDICINE}`)
+  })
+
+  it('on edit, an unavailable lookup still sets the code, with its note and no dialog', async () => {
+    mockStock(stored())
+    mockLookup({ ...ANSWER, found: false, unavailable: true, national_code: '', name: '', kind: null })
+    const { user } = renderEdit()
+    await screen.findByDisplayValue('Hidroferol gotas')
+    await scanField(user, EAN_MEDICINE, 'EAN13')
+
+    expect(await screen.findByTestId('lookup-note')).toHaveTextContent(/could not/i)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(gtinInput()).toHaveValue(`0${EAN_MEDICINE}`)
+  })
+
+  it('holds the button and says it is looking while the lookup runs', async () => {
+    let release
+    mockStock(stored())
+    mockLookup(ANSWER, { delay: new Promise((resolve) => (release = resolve)) })
+    const { user } = renderEdit()
+    await screen.findByDisplayValue('Hidroferol gotas')
+    await scanField(user, EAN_MEDICINE, 'EAN13')
+
+    expect(await screen.findByTestId('lookup-busy')).toHaveAttribute('role', 'status')
+    expect(screen.getByTestId('stock-gtin-scan')).toBeDisabled()
+    release()
+    await review()
+    expect(screen.queryByTestId('lookup-busy')).not.toBeInTheDocument()
+    expect(screen.getByTestId('stock-gtin-scan')).toBeEnabled()
+  })
+
+  it('keeps scanning on an unreadable code, with a notice', async () => {
+    mockStock(stored())
+    const { user } = renderEdit()
+    await screen.findByDisplayValue('Hidroferol gotas')
+    await scanField(user, 'not a code', 'QRCode')
+    expect(screen.getByRole('dialog', { name: 'Scanner' })).toHaveTextContent('Code not recognised. Try again.')
+    expect(lookups).toEqual([])
+  })
+
+  it('closes by hand without a lookup or a change', async () => {
+    mockStock(stored())
+    const { user } = renderEdit()
+    await screen.findByDisplayValue('Hidroferol gotas')
+    await user.click(screen.getByTestId('stock-gtin-scan'))
+    await user.click(await screen.findByRole('button', { name: 'Fake close' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+    await user.click(screen.getByTestId('stock-gtin-scan'))
+    await user.click(await screen.findByRole('button', { name: 'Fake manual' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(lookups).toEqual([])
+    expect(gtinInput()).toHaveValue('')
+  })
+
+  it('on edit, Apply with every row checked takes them all: the kind brings its period', async () => {
+    mockStock(stored())
+    mockLookup(ANSWER)
+    mockPatch()
+    const { user } = renderEdit()
+    await screen.findByDisplayValue('Hidroferol gotas')
+    await scanField(user, EAN_MEDICINE, 'EAN13')
+    await user.click(within(await review()).getByRole('button', { name: 'Apply' }))
+
+    expect(screen.getByDisplayValue(ANSWER.name)).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: 'By bottle or tube' })).toBeChecked()
+    expect(screen.getByTestId('use-within-amount')).toHaveValue(4)
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await screen.findByText('Detail stub')
+    expect(patchBody).toMatchObject({ name: ANSWER.name, kind: 'container', use_within_days: 28, use_within_set: true })
+  })
+
+  it('on edit, leaving the kind out leaves its period out too', async () => {
+    mockStock(stored())
+    mockLookup(ANSWER)
+    mockPatch()
+    const { user } = renderEdit()
+    await screen.findByDisplayValue('Hidroferol gotas')
+    await scanField(user, EAN_MEDICINE, 'EAN13')
+    const dialog = await review()
+    await user.click(within(dialog).getByTestId('stock-values-pick-kind'))
+    await user.click(within(dialog).getByRole('button', { name: 'Apply' }))
+
+    expect(screen.getByDisplayValue(ANSWER.name)).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: 'In units' })).toBeChecked()
+    // Switching to a bottle by hand shows no period: none was taken.
+    await user.click(screen.getByRole('radio', { name: 'By bottle or tube' }))
+    expect(screen.getByTestId('use-within-amount')).toHaveValue(null)
+  })
+
+  it('on edit, a bottle CIMA counts in units is offered the kind alone', async () => {
+    mockStock(stored({ name: ANSWER.name, kind: 'container' }))
+    mockLookup({ ...ANSWER, kind: 'units', use_within_days: null })
+    const { user } = renderEdit()
+    await screen.findByDisplayValue(ANSWER.name)
+    await scanField(user, EAN_MEDICINE, 'EAN13')
+
+    const dialog = await review()
+    expect(
+      within(dialog)
+        .getAllByTestId('stock-values-row')
+        .map((row) => row.textContent),
+    ).toEqual(['How is it counted?By bottle or tube→In units'])
+  })
+
+  it("on edit, the national code the lookup answers replaces the form's and is saved", async () => {
+    const GTIN = '05000394176140' // not an NTIN: no code is derived from it
+    mockStock(stored({ name: ANSWER.name, national_code: '728514' }))
+    mockLookup({ ...ANSWER, kind: 'units', use_within_days: null })
+    mockPatch()
+    const { user } = renderEdit()
+    await screen.findByDisplayValue(ANSWER.name)
+    await scanField(user, GTIN.slice(1), 'EAN13')
+
+    expect(await screen.findByTestId('lookup-note')).toHaveTextContent('the rest already matches')
+    expect(lookups).toEqual([{ category: 'medical', gtin: GTIN }])
+    expect(screen.getByTestId('national-code-input')).toHaveValue('934554')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await screen.findByText('Detail stub')
+    expect(patchBody).toMatchObject({ gtin: GTIN, national_code: '934554' })
+  })
+
+  it('on edit, a bottle with no period is offered "no limit"; the Bidi national code is looked up', async () => {
+    mockStock(stored({ name: ANSWER.name, kind: 'container' }))
+    mockLookup({ ...ANSWER, use_within_days: null, use_within_no_limit: true })
+    const { user } = renderEdit()
+    await screen.findByDisplayValue(ANSWER.name)
+    await scanField(user, '01084700093455497129345549', 'DataMatrix')
+
+    const dialog = await review()
+    expect(lookups).toEqual([{ category: 'medical', gtin: `0${EAN_MEDICINE}`, cn: '934554' }])
+    expect(
+      within(dialog)
+        .getAllByTestId('stock-values-row')
+        .map((row) => row.textContent),
+    ).toEqual(['Use within, once opened—→No limit: until the expiry date'])
+  })
+})
