@@ -18,9 +18,11 @@ from apps.core.permissions import IsOwner
 from apps.notifications.models import NotificationState
 from apps.notifications.push import notify_routine_shared, notify_stock_shared
 from apps.regulatory import services as regulatory_services
+from apps.regulatory.clients import aemps
 from apps.regulatory.models import MedicineLeaflet, Presentation
 from apps.regulatory.serializers import MedicineLeafletSerializer, RegulatoryDetailSerializer
 
+from .lookup import lookup_product
 from .models import (
     LevelReading,
     OpenContainer,
@@ -48,7 +50,9 @@ from .serializers import (
     StockGroupSerializer,
     StockLotSerializer,
     StockSerializer,
+    is_valid_gtin,
 )
+from .throttles import ProductLookupThrottle
 
 logger = logging.getLogger(__name__)
 
@@ -205,6 +209,29 @@ class StockViewSet(OptimisticLockingMixin, viewsets.ModelViewSet):
         instance = self.get_object()
         logger.info("Stock %r deleted (user %s).", instance.name, request.user.username)
         return super().destroy(request, *args, **kwargs)
+
+    @action(detail=False, methods=["get"], url_path="lookup", throttle_classes=[ProductLookupThrottle])
+    def lookup(self, request):
+        """What is known about a product before its stock exists (the creation flow).
+
+        ``category`` is required; ``gtin`` (GTIN-14) and ``cn`` (national code)
+        are optional. Invalid input is a 400 and calls nobody; past validation
+        the answer is always 200, ``unavailable`` when an upstream is off or down.
+        """
+        params = request.query_params
+        category = params.get("category", "")
+        gtin = params.get("gtin", "").strip()
+        cn = params.get("cn", "").strip()
+        errors = {}
+        if category not in Stock.Category.values:
+            errors["category"] = ["Must be one of: " + ", ".join(Stock.Category.values) + "."]
+        if gtin and not is_valid_gtin(gtin):
+            errors["gtin"] = ["Not a valid GTIN-14."]
+        if cn and aemps.normalize_code(cn) is None:
+            errors["cn"] = ["Not a valid national code."]
+        if errors:
+            raise ValidationError(errors)
+        return Response(lookup_product(category, gtin, cn))
 
     @action(detail=True, methods=["patch"], url_path="my-group")
     def my_group(self, request, pk=None):

@@ -16,6 +16,7 @@ Phone / browser ── React PWA (frontend/) ──fetch /api──► nginx ─
    │                                                                   ├─► Redis ◄── Celery worker
    └◄────────────── Web Push (VAPID) ◄─────────────────────────────────┘       Celery beat (own container)
                                                                        └─► CIMA (AEMPS) regulatory API
+                                                                       └─► Open Food Facts / Beauty / Products (product names)
 site/ (Astro landing) ── GitHub Pages
 ```
 
@@ -36,7 +37,7 @@ site/ (Astro landing) ── GitHub Pages
 | `nudge/` | `settings.py` (env-driven), `urls.py`, `celery.py` (the Celery app and the beat scheduler class; the schedule itself is `CELERY_BEAT_SCHEDULE` in `settings.py`), `test_settings.py` |
 | `apps/core/` | cross-cutting: `exception_handler.py` (domain errors → HTTP), `mixins.py` (optimistic locking with `If-Unmodified-Since`, `shared_with`), `permissions.py`, health/version endpoints, the gated seed endpoint and the `seed` command |
 | `apps/users/` | custom `User`, login by email code or password, JWT, logout, lockout and throttles, contacts, disposable-email blocking, `services.py`, emails |
-| `apps/routines/` | routines, entries, stock, lots, groups, consumptions; `exceptions.py` (framework-free domain errors); the dashboard endpoint |
+| `apps/routines/` | routines, entries, stock, lots, groups, consumptions; `exceptions.py` (framework-free domain errors); the dashboard endpoint; `clients/openfoodfacts.py` and `lookup.py` (product lookup for the stock creation flow) |
 | `apps/notifications/` | Web Push subscriptions, `push.py`, Celery tasks for reminders and digests |
 | `apps/regulatory/` | official medicine data from CIMA: `clients/` (HTTP), `services.py`, `sanitize.py`, daily sync tasks |
 | `apps/idempotency/` | `Idempotency-Key` middleware for offline replays, its records and their cleanup task |

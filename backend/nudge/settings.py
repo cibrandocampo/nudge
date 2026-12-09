@@ -216,6 +216,8 @@ REST_FRAMEWORK = {
         "email_dest": "9999/hour" if DEBUG else "3/hour",
         # Per-user rate on /api/auth/change-password/.
         "change_password": "9999/minute" if DEBUG else "5/hour",
+        # Per-user rate on /api/stock/lookup/: each hit may call CIMA and Open Food Facts.
+        "product_lookup": "9999/minute" if DEBUG else "30/minute",
     },
 }
 
@@ -335,6 +337,11 @@ STOCK_DIRECT_CONSUMPTION_HALF_DAYS = env.int("STOCK_DIRECT_CONSUMPTION_HALF_DAYS
 # which must never depend on a third-party service). Forced off in tests.
 REGULATORY_FETCH_ENABLED = env.bool("REGULATORY_FETCH_ENABLED", default=True)
 
+# The backend asks Open Food Facts (and its Beauty and Products sister databases)
+# for the name of a non-medical product from its barcode, when a stock is
+# created. Only the barcode is sent. Forced off in tests.
+PRODUCT_LOOKUP_ENABLED = env.bool("PRODUCT_LOOKUP_ENABLED", default=True)
+
 # ── Web Push VAPID ────────────────────────────────────────────────────────────
 
 VAPID_PRIVATE_KEY = env("VAPID_PRIVATE_KEY", default="")
@@ -427,3 +434,4 @@ if "test" in sys.argv:
     # No test may reach a regulatory agency: a call a test forgot to mock
     # raises `FetchDisabled` instead of silently going to the internet.
     REGULATORY_FETCH_ENABLED = False
+    PRODUCT_LOOKUP_ENABLED = False

@@ -17,6 +17,10 @@ description: REST conventions of Nudge's API — routes under /api, DRF viewsets
   `/api/auth/login/start/`.
 - Actions that are not CRUD are viewset `@action`s or function views on a sub-path
   (`routines/<id>/log/`, `auth/change-password/`, `dashboard/`).
+- `GET stock/lookup/?category=medical|other&gtin=&cn=` (`StockViewSet.lookup`, `apps/routines/lookup.py`):
+  what the creation flow proposes for a product before its stock exists, from CIMA (medical) and
+  Open Food Facts (other, or a code CIMA does not know). 400 for invalid input with no outbound call;
+  otherwise always 200 with `found` and `unavailable` (an upstream off or down is not an error).
 - `api/internal/seed/` exists only when `seed_allowed()` (`apps/core/urls.py`): never in production.
 
 ## Methods and statuses
@@ -102,7 +106,7 @@ rows to prove there is no N+1.
   claim). `auth/logout/` revokes the whole session (`RevokedRefreshSession`), so no token of it
   refreshes again, forks included. The body path (`refresh` in and out) stays for one version.
 - Throttles: the scopes in `DEFAULT_THROTTLE_RATES` (`auth`, `login_start`, `login_verify`,
-  `email_dest`, `change_password`), raised to `9999/…` under `DEBUG`.
+  `email_dest`, `change_password`, `product_lookup`), raised to `9999/…` under `DEBUG`.
 
 ## Checklist for a new endpoint
 
