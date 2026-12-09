@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { Suspense, lazy, useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import FormActions from '../components/FormActions'
@@ -9,6 +9,8 @@ import QueryHandler from '../components/QueryHandler'
 import ShareWithSection from '../components/ShareWithSection'
 import { useContacts } from '../hooks/useContacts'
 import { useServerReachable } from '../hooks/useServerReachable'
+import { useScannerAvailable } from '../hooks/useScannerAvailable'
+import { lookupProduct } from '../hooks/useStockLookup'
 import { useFieldDisclosure } from '../hooks/useFieldDisclosure'
 import { useStock, useStockGroups } from '../hooks/useStock'
 import { useCreateStock } from '../hooks/mutations/useCreateStock'
@@ -29,6 +31,12 @@ import BackLink from '../components/BackLink'
 import OptionCards from '../components/OptionCards'
 import UseWithinField from '../components/UseWithinField'
 import { periodBody, periodOf } from '../utils/containers'
+import { decodeScan, formPatchFromLookup } from '../utils/stockLookup'
+
+const BarcodeScannerModal = lazy(() => import('../components/BarcodeScannerModal'))
+// What the scanner reads for each category: a medicine's Bidi (DataMatrix) or
+// its barcode; anything else only has a barcode.
+const SCAN_MODE = { medical: 'any', other: 'linear' }
 
 // Step ①: what the product is. Keys spelled out so they can be grepped.
 const CATEGORIES = {
@@ -86,6 +94,15 @@ export default function StockFormPage() {
   // Create starts by asking what the product is (step ①): the answer decides
   // the fields. `null` until chosen; editing never asks (T255 shows it there).
   const [category, setCategory] = useState(null)
+  // After step ①: "do you have the pack at hand?" (`pack`), the scanner
+  // (`scanning`), the lookup (`busy`), then the form. Straight to the form when
+  // there is no scanner to offer.
+  const [stage, setStage] = useState('form')
+  const scannerAvailable = useScannerAvailable()
+  const [scanNotice, setScanNotice] = useState(null)
+  // What the lookup said, shown above the name until the user types one.
+  const [lookupNote, setLookupNote] = useState(null)
+  const lookupRef = useRef(null)
   const [form, setForm] = useState(EMPTY_FORM)
   const [myGroups, setMyGroupIds] = useState([])
   const [sharedWith, setSharedWith] = useState([])
@@ -115,6 +132,69 @@ export default function StockFormPage() {
   }, [isEditing, stock])
 
   const field = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }))
+
+  const chooseCategory = (value) => {
+    setCategory(value)
+    setStage(scannerAvailable ? 'pack' : 'form')
+  }
+
+  /**
+   * A read from the scanner. Unusable → `false` keeps it scanning with a notice.
+   * Otherwise the codes go into the form at once (they are known locally) and
+   * the lookup proposes the rest; "Fill in by hand" while it runs aborts it,
+   * so a late answer never overwrites what the user started typing.
+   */
+  const handleDecoded = (text, format) => {
+    const scan = decodeScan(text, format)
+    if (!scan) {
+      setScanNotice(t('scan.errorUnrecognised'))
+      return false
+    }
+    setScanNotice(null)
+    setForm((f) => ({ ...f, gtin: scan.gtin, national_code: category === 'medical' ? scan.cn : '' }))
+    if (category === 'medical' && scan.lot) {
+      const { lotNumber, expiryDate, serialNumber } = scan.lot
+      setBatches([
+        {
+          ...EMPTY_BATCH(form.default_lot_quantity || '1'),
+          expiry_date: expiryDate,
+          lot_number: lotNumber,
+          serial_number: serialNumber,
+        },
+      ])
+      if (lotNumber) disclosure.reveal('lot')
+      if (serialNumber) disclosure.reveal('serial')
+    }
+    setStage('busy')
+    const controller = new AbortController()
+    lookupRef.current = controller
+    lookupProduct({ category, gtin: scan.gtin, cn: category === 'medical' ? scan.cn : '', signal: controller.signal })
+      .catch((err) => (err?.name === 'AbortError' ? undefined : null))
+      .then((answer) => {
+        if (answer === undefined || controller.signal.aborted) return
+        const patch = formPatchFromLookup(answer, category)
+        setForm((f) => ({ ...f, ...patch.fields }))
+        if (patch.useWithin) {
+          setUseWithin(patch.useWithin)
+          setLoadedVersion((v) => v + 1)
+        }
+        setLookupNote(patch.note)
+        setStage('form')
+      })
+  }
+
+  const fillByHand = () => {
+    lookupRef.current?.abort()
+    setStage('form')
+  }
+
+  // Unmounting mid-lookup (Back) must not leave a request whose answer lands nowhere.
+  useEffect(() => () => lookupRef.current?.abort(), [])
+
+  const onNameChange = (e) => {
+    setLookupNote(null)
+    field('name')(e)
+  }
 
   const addBatch = () => setBatches((prev) => [...prev, EMPTY_BATCH(form.default_lot_quantity)])
   const removeBatch = (uid) => setBatches((prev) => prev.filter((b) => b.uid !== uid))
@@ -295,6 +375,25 @@ export default function StockFormPage() {
 
   const disabledCreate = !isEditing && !reachable
 
+  // The category chosen in step ①, with a way back to it.
+  const chosenCategory = category && (
+    <p className={s.categoryChosen}>
+      <Icon name={CATEGORIES[category].icon} size="sm" />
+      <span>{t(CATEGORIES[category].label)}</span>
+      <button
+        type="button"
+        className={cx(buttons.btn, buttons.text, s.categoryChange)}
+        onClick={() => {
+          lookupRef.current?.abort()
+          setCategory(null)
+        }}
+        data-testid="stock-category-change"
+      >
+        {t('stockForm.categoryChange')}
+      </button>
+    </p>
+  )
+
   return (
     <QueryHandler
       isLoading={isEditing && stockLoading}
@@ -321,7 +420,7 @@ export default function StockFormPage() {
                   <button
                     type="button"
                     className={s.categoryChoice}
-                    onClick={() => setCategory(value)}
+                    onClick={() => chooseCategory(value)}
                     data-testid={`stock-category-${value}`}
                   >
                     <Icon name={icon} size="lg" className={s.categoryIcon} />
@@ -332,29 +431,82 @@ export default function StockFormPage() {
               ))}
             </ul>
           </section>
-        ) : (
-          <form ref={formRef} onSubmit={handleSubmit} className={s.form} noValidate>
-            {!isEditing && (
-              <p className={s.categoryChosen}>
-                <Icon name={CATEGORIES[category].icon} size="sm" />
-                <span>{t(CATEGORIES[category].label)}</span>
+        ) : !isEditing && stage !== 'form' ? (
+          <section className={s.categoryStep} aria-labelledby="stock-pack-question">
+            {chosenCategory}
+            {stage === 'busy' ? (
+              <div className={s.lookupBusy} role="status">
+                <div className={layout.spinner} data-testid="spinner" />
+                <p>{t('stockForm.lookupBusy')}</p>
                 <button
                   type="button"
-                  className={cx(buttons.btn, buttons.text, s.categoryChange)}
-                  onClick={() => setCategory(null)}
-                  data-testid="stock-category-change"
+                  className={cx(buttons.btn, buttons.secondary)}
+                  onClick={fillByHand}
+                  data-testid="lookup-fill-by-hand"
                 >
-                  {t('stockForm.categoryChange')}
+                  {t('stockForm.packManual')}
                 </button>
-              </p>
+              </div>
+            ) : (
+              <>
+                <h2 id="stock-pack-question" className={s.categoryQuestion}>
+                  {t('stockForm.packQuestion')}
+                </h2>
+                {category === 'medical' && <p className={forms.helpText}>{t('stockForm.packHintMedical')}</p>}
+                <ul className={s.categoryChoices}>
+                  <li>
+                    <button
+                      type="button"
+                      className={s.categoryChoice}
+                      onClick={() => setStage('scanning')}
+                      data-testid="stock-pack-scan"
+                    >
+                      <Icon name="scan-line" size="lg" className={s.categoryIcon} />
+                      <span className={s.categoryLabel}>{t('stockForm.packScan')}</span>
+                    </button>
+                  </li>
+                  <li>
+                    <button
+                      type="button"
+                      className={s.categoryChoice}
+                      onClick={() => setStage('form')}
+                      data-testid="stock-pack-manual"
+                    >
+                      <Icon name="pencil" size="lg" className={s.categoryIcon} />
+                      <span className={s.categoryLabel}>{t('stockForm.packManual')}</span>
+                    </button>
+                  </li>
+                </ul>
+              </>
             )}
+            {stage === 'scanning' && (
+              <Suspense fallback={null}>
+                <BarcodeScannerModal
+                  mode={SCAN_MODE[category]}
+                  onDecoded={handleDecoded}
+                  onClose={() => setStage((current) => (current === 'scanning' ? 'form' : current))}
+                  onManual={() => setStage('form')}
+                  notice={scanNotice}
+                />
+              </Suspense>
+            )}
+          </section>
+        ) : (
+          <form ref={formRef} onSubmit={handleSubmit} className={s.form} noValidate>
+            {!isEditing && chosenCategory}
             <section className={forms.formSection}>
+              {lookupNote && (
+                <p className={s.lookupNote} role="status" data-testid="lookup-note">
+                  <Icon name="info" size="sm" className={s.lookupNoteIcon} />
+                  <span>{t(lookupNote)}</span>
+                </p>
+              )}
               <FormField label={t('stockForm.nameLabel')} error={errors.name} required>
                 <div className={isOwner ? undefined : forms.lockedInput}>
                   <input
                     className={forms.input}
                     value={form.name}
-                    onChange={field('name')}
+                    onChange={onNameChange}
                     placeholder={t('stockForm.namePlaceholder')}
                     autoFocus={isOwner && shouldAutoFocus()}
                     aria-invalid={errors.name ? true : undefined}

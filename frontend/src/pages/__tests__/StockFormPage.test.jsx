@@ -11,6 +11,36 @@ vi.mock('../../hooks/useServerReachable', () => ({
   useServerReachable: () => reachableRef.current,
 }))
 
+// Off by default (as jsdom would be): create goes straight from step ① to the form.
+const scannerRef = { current: false }
+vi.mock('../../hooks/useScannerAvailable', () => ({
+  useScannerAvailable: () => scannerRef.current,
+}))
+
+// The camera is out of reach in jsdom: the stub "reads" whatever the test set.
+const scanRef = { current: { text: '', format: '' } }
+vi.mock('../../components/BarcodeScannerModal', () => ({
+  default: ({ onDecoded, onClose, onManual, notice, mode }) => (
+    <div role="dialog" aria-label="Scanner" data-mode={mode}>
+      {notice && <p>{notice}</p>}
+      <button
+        type="button"
+        onClick={() => {
+          if (onDecoded(scanRef.current.text, scanRef.current.format) !== false) onClose()
+        }}
+      >
+        Fake read
+      </button>
+      <button type="button" onClick={onManual}>
+        Fake manual
+      </button>
+      <button type="button" onClick={onClose}>
+        Fake close
+      </button>
+    </div>
+  ),
+}))
+
 const BASE = 'http://localhost/api'
 
 // Create opens on step ① (medical or other); every create test goes through it.
@@ -48,6 +78,7 @@ const mockStock = (stock) => server.use(http.get(`${BASE}/stock/${stock.id}/`, (
 
 beforeEach(() => {
   reachableRef.current = true
+  scannerRef.current = false
 })
 
 describe('StockFormPage — create', () => {
@@ -1424,5 +1455,243 @@ describe('StockFormPage — step ①, medical or other', () => {
 
     await screen.findByText('Detail stub')
     expect(body).toMatchObject({ name: 'Insulin', category: 'medical', national_code: '728514' })
+  })
+})
+
+describe('StockFormPage — step ②, scan and lookup', () => {
+  const GS = '\x1d'
+  const CIMA_HIDROFEROL = {
+    source: 'cima',
+    found: true,
+    unavailable: false,
+    national_code: '934554',
+    name: 'HIDROFEROL 0,1 mg/ml GOTAS ORALES EN SOLUCION',
+    kind: 'container',
+    use_within_days: 28,
+    use_within_no_limit: false,
+  }
+  const NOT_FOUND = {
+    source: null,
+    found: false,
+    unavailable: false,
+    national_code: '',
+    name: '',
+    kind: null,
+    use_within_days: null,
+    use_within_no_limit: false,
+  }
+
+  let lookups
+  const mockLookup = (answer, { status = 200, delay } = {}) => {
+    server.use(
+      http.get(`${BASE}/stock/lookup/`, async ({ request }) => {
+        lookups.push(Object.fromEntries(new URL(request.url).searchParams))
+        if (delay) await delay
+        return HttpResponse.json(answer, { status })
+      }),
+    )
+  }
+
+  beforeEach(() => {
+    mockGroups()
+    mockContacts()
+    scannerRef.current = true
+    lookups = []
+  })
+
+  const renderPack = (category) => {
+    const rendered = renderWithProviders(
+      <Routes>
+        <Route path="/inventory/new" element={<StockFormPage />} />
+        <Route path="/inventory/:id" element={<div>Detail stub</div>} />
+      </Routes>,
+      { initialEntries: ['/inventory/new'] },
+    )
+    chooseCategory(category)
+    return rendered
+  }
+
+  const scan = async (user, text, format) => {
+    scanRef.current = { text, format }
+    await user.click(screen.getByTestId('stock-pack-scan'))
+    await user.click(await screen.findByRole('button', { name: 'Fake read' }))
+  }
+
+  it('asks for the pack only when the scanner is available; "Fill in by hand" opens the form', async () => {
+    const { user } = renderPack('medical')
+    expect(screen.getByRole('heading', { level: 2, name: 'Do you have the pack at hand?' })).toBeInTheDocument()
+    expect(screen.getByText(/If the box has a 2D code/)).toBeInTheDocument()
+    await user.click(screen.getByTestId('stock-pack-manual'))
+    expect(screen.getByPlaceholderText('e.g. Ibuprofen 400mg')).toBeInTheDocument()
+  })
+
+  it('goes straight to the form when there is no scanner', () => {
+    scannerRef.current = false
+    renderPack('other')
+    expect(screen.queryByTestId('stock-pack-scan')).not.toBeInTheDocument()
+    expect(screen.getByPlaceholderText('e.g. Ibuprofen 400mg')).toBeInTheDocument()
+  })
+
+  it('scans with the mode of the category', async () => {
+    const { user } = renderPack('other')
+    await user.click(screen.getByTestId('stock-pack-scan'))
+    expect(await screen.findByRole('dialog', { name: 'Scanner' })).toHaveAttribute('data-mode', 'linear')
+  })
+
+  it('medical EAN-13 found in CIMA prefills name, kind and period; the CN shows locked', async () => {
+    mockLookup(CIMA_HIDROFEROL)
+    const { user } = renderPack('medical')
+    await scan(user, '8470009345549', 'EAN13')
+
+    expect(await screen.findByDisplayValue(CIMA_HIDROFEROL.name)).toBeInTheDocument()
+    expect(lookups).toEqual([{ category: 'medical', gtin: '08470009345549' }])
+    expect(screen.getByDisplayValue('08470009345549')).toBeInTheDocument()
+    expect(screen.getByTestId('national-code-input')).toHaveValue('934554')
+    expect(screen.getByTestId('national-code-input')).toHaveAttribute('readonly')
+    expect(screen.getByRole('radio', { name: 'By bottle or tube' })).toBeChecked()
+    expect(screen.getByTestId('use-within-amount')).toHaveValue(4)
+    expect(screen.getByTestId('lookup-note')).toHaveTextContent('Details proposed from CIMA: check them.')
+  })
+
+  it('a medical DataMatrix prefills one batch row with lot, expiry and serial', async () => {
+    mockLookup(CIMA_HIDROFEROL)
+    const { user } = renderPack('medical')
+    await scan(user, `01084700093455491727123110LOT123${GS}21SER9`, 'DataMatrix')
+
+    await screen.findByDisplayValue(CIMA_HIDROFEROL.name)
+    expect(screen.getByLabelText('Batch 1 quantity')).toHaveValue(1)
+    expect(screen.getByLabelText('Batch 1 expiry')).toHaveValue('2027-12-31')
+    expect(screen.getByLabelText('Batch 1 lot number')).toHaveValue('LOT123')
+    expect(screen.getByLabelText('Batch 1 serial')).toHaveValue('SER9')
+  })
+
+  it('a DataMatrix with only an expiry fills it and keeps lot and serial folded', async () => {
+    mockLookup(CIMA_HIDROFEROL)
+    const { user } = renderPack('medical')
+    await scan(user, '010847000934554917271231', 'DataMatrix')
+
+    await screen.findByDisplayValue(CIMA_HIDROFEROL.name)
+    expect(screen.getByLabelText('Batch 1 expiry')).toHaveValue('2027-12-31')
+    expect(screen.queryByLabelText('Batch 1 lot number')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Batch 1 serial')).not.toBeInTheDocument()
+  })
+
+  it('medical not in CIMA but in Open Food Facts: name proposed, code kept', async () => {
+    mockLookup({ ...NOT_FOUND, source: 'off', found: true, national_code: '212125', name: 'Relec roll-on' })
+    const { user } = renderPack('medical')
+    await scan(user, '8470002121256', 'EAN13')
+
+    expect(await screen.findByDisplayValue('Relec roll-on')).toBeInTheDocument()
+    expect(screen.getByTestId('national-code-input')).toHaveValue('212125')
+    expect(screen.getByTestId('lookup-note')).toHaveTextContent('Name proposed from Open Food Facts: check it.')
+  })
+
+  it('other, not found: empty name and a note that goes away when typing', async () => {
+    mockLookup(NOT_FOUND)
+    const { user } = renderPack('other')
+    await scan(user, '4003087444855', 'EAN13')
+
+    const note = await screen.findByTestId('lookup-note')
+    expect(note).toHaveTextContent('We could not find this product: type its name.')
+    expect(lookups).toEqual([{ category: 'other', gtin: '04003087444855' }])
+    expect(screen.getByPlaceholderText('e.g. Ibuprofen 400mg')).toHaveValue('')
+    await user.type(screen.getByPlaceholderText('e.g. Ibuprofen 400mg'), 'Glue')
+    expect(screen.queryByTestId('lookup-note')).not.toBeInTheDocument()
+  })
+
+  it('"Enter it by hand" in the scanner opens the form without a lookup', async () => {
+    const { user } = renderPack('medical')
+    await user.click(screen.getByTestId('stock-pack-scan'))
+    await user.click(await screen.findByRole('button', { name: 'Fake manual' }))
+    expect(screen.queryByRole('dialog', { name: 'Scanner' })).not.toBeInTheDocument()
+    expect(screen.getByPlaceholderText('e.g. Ibuprofen 400mg')).toBeInTheDocument()
+    expect(lookups).toEqual([])
+  })
+
+  it('closing the scanner without a read opens the form without a lookup', async () => {
+    const { user } = renderPack('other')
+    await user.click(screen.getByTestId('stock-pack-scan'))
+    await user.click(await screen.findByRole('button', { name: 'Fake close' }))
+    expect(screen.queryByRole('dialog', { name: 'Scanner' })).not.toBeInTheDocument()
+    expect(screen.getByPlaceholderText('e.g. Ibuprofen 400mg')).toBeInTheDocument()
+    expect(lookups).toEqual([])
+  })
+
+  it('an unreadable code keeps the scanner open with a notice', async () => {
+    const { user } = renderPack('other')
+    await scan(user, 'hello', 'QRCode')
+    expect(screen.getByRole('dialog', { name: 'Scanner' })).toHaveTextContent('Code not recognised')
+    expect(lookups).toEqual([])
+  })
+
+  for (const [label, answer, status] of [
+    ['unavailable', { ...NOT_FOUND, unavailable: true }, 200],
+    ['a server error', { detail: 'boom' }, 500],
+  ]) {
+    it(`${label}: the unavailable note, and the stock can still be created`, async () => {
+      mockLookup(answer, { status })
+      let body
+      server.use(
+        http.post(`${BASE}/stock/`, async ({ request }) => {
+          body = await request.json()
+          return HttpResponse.json({ id: 9, name: body.name, updated_at: '2026-04-22T10:00:00Z' }, { status: 201 })
+        }),
+      )
+      const { user } = renderPack('other')
+      await scan(user, '5000394176140', 'EAN13')
+
+      expect(await screen.findByTestId('lookup-note')).toHaveTextContent(
+        'The product could not be looked up right now: type its name.',
+      )
+      await user.type(screen.getByPlaceholderText('e.g. Ibuprofen 400mg'), 'Batteries')
+      await user.click(screen.getByRole('button', { name: 'Create' }))
+      await screen.findByText('Detail stub')
+      expect(body).toMatchObject({ name: 'Batteries', category: 'other', gtin: '05000394176140', national_code: '' })
+    })
+  }
+
+  it('"Fill in by hand" while looking up shows the form, and a late answer changes nothing', async () => {
+    let release
+    const gate = new Promise((resolve) => (release = resolve))
+    mockLookup(CIMA_HIDROFEROL, { delay: gate })
+    const { user } = renderPack('medical')
+    await scan(user, '8470009345549', 'EAN13')
+
+    expect(await screen.findByText('Looking the product up…')).toBeInTheDocument()
+    await user.click(screen.getByTestId('lookup-fill-by-hand'))
+    await user.type(screen.getByPlaceholderText('e.g. Ibuprofen 400mg'), 'Mine')
+    release()
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(screen.getByPlaceholderText('e.g. Ibuprofen 400mg')).toHaveValue('Mine')
+    expect(screen.queryByTestId('lookup-note')).not.toBeInTheDocument()
+    // The codes came from the scan itself, not from the answer.
+    expect(screen.getByDisplayValue('08470009345549')).toBeInTheDocument()
+  })
+
+  it('creates the stock with the prefilled gtin, code, kind and category', async () => {
+    mockLookup(CIMA_HIDROFEROL)
+    let body
+    server.use(
+      http.post(`${BASE}/stock/`, async ({ request }) => {
+        body = await request.json()
+        return HttpResponse.json({ id: 9, name: body.name, updated_at: '2026-04-22T10:00:00Z' }, { status: 201 })
+      }),
+    )
+    const { user } = renderPack('medical')
+    await scan(user, '8470009345549', 'EAN13')
+    await screen.findByDisplayValue(CIMA_HIDROFEROL.name)
+    await user.click(screen.getByRole('button', { name: 'Create' }))
+
+    await screen.findByText('Detail stub')
+    expect(body).toMatchObject({
+      name: CIMA_HIDROFEROL.name,
+      category: 'medical',
+      gtin: '08470009345549',
+      kind: 'container',
+      use_within_days: 28,
+      use_within_set: true,
+    })
+    // Derived from the NTIN on the server: not sent.
+    expect(body.national_code).toBe('')
   })
 })

@@ -4,10 +4,16 @@ import { stockCard } from './locators.js'
 import { chooseFromMoreMenu, enterEditMode, goToInventory, goToStockDetail } from './navigation.js'
 
 // Creating a stock starts with step ①: what the product is. Medical shows the
-// full form (GTIN and national code); other hides the national code.
+// full form (GTIN and national code); other hides the national code. Where the
+// browser has a camera (specs launched with the fake one) step ② asks for the
+// pack: these flows fill the form by hand.
 export async function chooseStockCategory(page, category = 'medical') {
   await page.getByTestId(`stock-category-${category}`).click()
-  await expect(page.getByPlaceholder(/ibuprofen/i)).toBeVisible()
+  const name = page.getByPlaceholder(/ibuprofen/i)
+  const byHand = page.getByTestId('stock-pack-manual')
+  await expect(name.or(byHand)).toBeVisible()
+  if (await byHand.isVisible()) await byHand.click()
+  await expect(name).toBeVisible()
 }
 
 export async function createStock(page, { name }) {

@@ -174,12 +174,16 @@
 }
 
 .categoryIcon {
-  grid-row: span 2;
   box-sizing: content-box;
   padding: 0.6rem;
   border-radius: 50%;
   color: var(--c-on-primary);
   background: var(--c-primary);
+}
+
+/* Two rows (title, hint) only when there is a hint, so a lone title stays centred. */
+.categoryChoice:has(> .categoryHint) > .categoryIcon {
+  grid-row: span 2;
 }
 
 .categoryLabel {
@@ -205,4 +209,32 @@
 
 .categoryChange {
   margin-inline-start: auto;
+}
+
+/* ── Step ②: the lookup while it runs, and what it said ───── */
+
+.lookupBusy {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 1.5rem 1rem;
+  text-align: center;
+  color: var(--c-text-2);
+}
+.lookupBusy p {
+  margin: 0;
+}
+
+.lookupNote {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.4rem;
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--c-text-2);
+}
+.lookupNoteIcon {
+  flex-shrink: 0;
+  margin-top: 0.15rem;
 }
