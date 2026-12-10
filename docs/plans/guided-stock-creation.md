@@ -270,3 +270,24 @@ Alternatives rejected:
   (not who). Documented, and `PRODUCT_LOOKUP_ENABLED=False` turns it off.
 - **Shared stock**: category, like the name, is written only by the owner; guests see the fields of
   the stored category read-only.
+
+## Implemented
+
+**2026-12-10**, `feat/guided-stock-creation`, T250–T257. Deviations from the design above and decisions
+taken while building:
+
+- **Scan button beside the barcode field** (T257, the owner's request after planning): create and
+  edit. Creating, it fills the form like step ②. Editing, a dialog lists each value the scan would
+  change, current → proposed, each with a checkbox ("ask every time"). The dialog is
+  `StockValuesConfirmModal` in a new selectable mode, not a new primitive. A stock becoming a bottle
+  gets the proposed period in the kind's row, taken or left together, so a units stock is never left
+  with a period. The kind is only proposed while it can change.
+- **The type on edit** is a radio group with the icons of step ① (`OptionCards` gained an optional
+  icon). Turning a medicine with a CN into another product warns that saving drops the code and the
+  CIMA information. A stock cached by an older release falls back to the migration's rule.
+- **The lookup proposes the presentation's name** (pack included, e.g. "…, 1 frasco de 10 ml"), not
+  the medicine's official name; the owner edits it like any typed name.
+- **E2E: three spec files**, one fake camera each, because Playwright cannot change launch options
+  inside a `describe`. The dev stack has both lookups on and CI has them off, so a code no source
+  knows is asserted only through what both share (a note, an empty name).
+- Phone checks: `docs/tasks/PHONE_QA_PENDING.md`, sections T252/T254 and T257.
