@@ -46,7 +46,28 @@ const CATEGORIES = {
   other: { icon: 'shopping-cart', label: 'stockForm.categoryOther', hint: 'stockForm.categoryOtherHint' },
 }
 
-const KIND_LABELS = { units: 'stockForm.kindUnits', container: 'stockForm.kindContainer' }
+// How the product is counted: the kind field's cards and the scan review's labels.
+const KINDS = {
+  units: { label: 'stockForm.kindUnits', hint: 'stockForm.kindUnitsHint' },
+  container: { label: 'stockForm.kindContainer', hint: 'stockForm.kindContainerHint' },
+}
+
+/** Steps ① and ②: a list of cards, each one button that moves the flow on. */
+function ChoiceCards({ choices }) {
+  return (
+    <ul className={s.categoryChoices}>
+      {choices.map(({ key, icon, label, hint, onClick, testId }) => (
+        <li key={key}>
+          <button type="button" className={s.categoryChoice} onClick={onClick} data-testid={testId}>
+            <Icon name={icon} size="lg" className={s.categoryIcon} />
+            <span className={s.categoryLabel}>{label}</span>
+            {hint && <span className={s.categoryHint}>{hint}</span>}
+          </button>
+        </li>
+      ))}
+    </ul>
+  )
+}
 
 /** A "use within" value as words, for the scan review: "2 months", "no limit", or blank. */
 function describePeriod({ days, noLimit }, t) {
@@ -156,6 +177,9 @@ export default function StockFormPage() {
   // Bottles hold one per lot: the default is always 1 and the field is not shown.
   const isContainer = form.kind === 'container'
   const batchQuantity = isContainer ? '1' : form.default_lot_quantity
+  // Units and bottles cannot be converted into each other once the stock has
+  // anything recorded; the server enforces it (`kind_locked`), the form says so.
+  const kindLocked = isEditing && ((stock?.lots ?? []).length > 0 || (stock?.open_containers ?? []).length > 0)
 
   const chooseCategory = (value) => {
     setCategory(value)
@@ -212,18 +236,21 @@ export default function StockFormPage() {
     setLookupNote(patch.note)
   }
 
+  /** The codes of a read, or null after saying it is unusable (the scanner keeps going). */
+  const readScan = (text, format) => {
+    const scan = decodeScan(text, format)
+    setScanNotice(scan ? null : t('scan.errorUnrecognised'))
+    return scan
+  }
+
   /**
    * A read from the scanner. Unusable → `false` keeps it scanning with a notice.
    * Otherwise the codes go into the form at once (they are known locally) and
    * the lookup proposes the rest.
    */
   const handleDecoded = (text, format) => {
-    const scan = decodeScan(text, format)
-    if (!scan) {
-      setScanNotice(t('scan.errorUnrecognised'))
-      return false
-    }
-    setScanNotice(null)
+    const scan = readScan(text, format)
+    if (!scan) return false
     setForm((f) => ({ ...f, gtin: scan.gtin, national_code: category === 'medical' ? scan.cn : '' }))
     if (category === 'medical' && scan.lot) fillLotFromScan(scan.lot)
     setStage('busy')
@@ -248,11 +275,11 @@ export default function StockFormPage() {
     const period = patch.useWithin
     if (name && name !== current.name) rows.push({ field: 'name', current: current.name, next: name })
     if (kind && kind !== current.kind && !kindLocked) {
-      const next = t(KIND_LABELS[kind])
+      const next = t(KINDS[kind].label)
       const nextPeriod = period ? describePeriod(period, t) : ''
       rows.push({
         field: 'kind',
-        current: t(KIND_LABELS[current.kind]),
+        current: t(KINDS[current.kind].label),
         next: nextPeriod ? `${next} · ${nextPeriod}` : next,
       })
     } else if (
@@ -266,12 +293,8 @@ export default function StockFormPage() {
   }
 
   const handleFieldDecoded = (text, format) => {
-    const scan = decodeScan(text, format)
-    if (!scan) {
-      setScanNotice(t('scan.errorUnrecognised'))
-      return false
-    }
-    setScanNotice(null)
+    const scan = readScan(text, format)
+    if (!scan) return false
     setLookupNote(null)
     // A barcode carries no national code: the one the form has stays.
     setForm((f) => ({ ...f, gtin: scan.gtin, ...(category === 'medical' && scan.cn && { national_code: scan.cn }) }))
@@ -395,10 +418,6 @@ export default function StockFormPage() {
     if (err?.body?.kind) return { kind: t('stockForm.kindLocked') }
     return { submit: errorToastMessage(err, t) }
   }
-
-  // Units and bottles cannot be converted into each other once the stock has
-  // anything recorded; the server enforces it (`kind_locked`), the form says so.
-  const kindLocked = isEditing && ((stock?.lots ?? []).length > 0 || (stock?.open_containers ?? []).length > 0)
 
   const handleSubmit = async (e) => {
     e.preventDefault()
@@ -541,22 +560,16 @@ export default function StockFormPage() {
             <h2 id="stock-category-question" className={s.categoryQuestion}>
               {t('stockForm.categoryQuestion')}
             </h2>
-            <ul className={s.categoryChoices}>
-              {Object.entries(CATEGORIES).map(([value, { icon, label, hint }]) => (
-                <li key={value}>
-                  <button
-                    type="button"
-                    className={s.categoryChoice}
-                    onClick={() => chooseCategory(value)}
-                    data-testid={`stock-category-${value}`}
-                  >
-                    <Icon name={icon} size="lg" className={s.categoryIcon} />
-                    <span className={s.categoryLabel}>{t(label)}</span>
-                    <span className={s.categoryHint}>{t(hint)}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
+            <ChoiceCards
+              choices={Object.entries(CATEGORIES).map(([value, { icon, label, hint }]) => ({
+                key: value,
+                icon,
+                label: t(label),
+                hint: t(hint),
+                onClick: () => chooseCategory(value),
+                testId: `stock-category-${value}`,
+              }))}
+            />
           </section>
         ) : !isEditing && stage !== 'form' ? (
           <section
@@ -584,30 +597,24 @@ export default function StockFormPage() {
                   {t('stockForm.packQuestion')}
                 </h2>
                 {category === 'medical' && <p className={forms.helpText}>{t('stockForm.packHintMedical')}</p>}
-                <ul className={s.categoryChoices}>
-                  <li>
-                    <button
-                      type="button"
-                      className={s.categoryChoice}
-                      onClick={() => setStage('scanning')}
-                      data-testid="stock-pack-scan"
-                    >
-                      <Icon name="scan-line" size="lg" className={s.categoryIcon} />
-                      <span className={s.categoryLabel}>{t('stockForm.packScan')}</span>
-                    </button>
-                  </li>
-                  <li>
-                    <button
-                      type="button"
-                      className={s.categoryChoice}
-                      onClick={() => setStage('form')}
-                      data-testid="stock-pack-manual"
-                    >
-                      <Icon name="pencil" size="lg" className={s.categoryIcon} />
-                      <span className={s.categoryLabel}>{t('stockForm.packManual')}</span>
-                    </button>
-                  </li>
-                </ul>
+                <ChoiceCards
+                  choices={[
+                    {
+                      key: 'scan',
+                      icon: 'scan-line',
+                      label: t('stockForm.packScan'),
+                      onClick: () => setStage('scanning'),
+                      testId: 'stock-pack-scan',
+                    },
+                    {
+                      key: 'manual',
+                      icon: 'pencil',
+                      label: t('stockForm.packManual'),
+                      onClick: () => setStage('form'),
+                      testId: 'stock-pack-manual',
+                    },
+                  ]}
+                />
               </>
             )}
             {stage === 'scanning' && (
@@ -802,14 +809,11 @@ export default function StockFormPage() {
                       label={t('stockForm.kindLabel')}
                       value={form.kind}
                       disabled={kindLocked}
-                      options={[
-                        { value: 'units', label: t('stockForm.kindUnits'), hint: t('stockForm.kindUnitsHint') },
-                        {
-                          value: 'container',
-                          label: t('stockForm.kindContainer'),
-                          hint: t('stockForm.kindContainerHint'),
-                        },
-                      ]}
+                      options={Object.entries(KINDS).map(([value, { label, hint }]) => ({
+                        value,
+                        label: t(label),
+                        hint: t(hint),
+                      }))}
                       onChange={(kind) => setForm((f) => ({ ...f, kind }))}
                     />
                   </FormField>

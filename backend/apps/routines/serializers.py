@@ -94,6 +94,29 @@ class OpenContainerInputSerializer(LogInputSerializer):
     label = serializers.CharField(max_length=40, required=False, allow_blank=True, default="")
 
 
+class ProductLookupInputSerializer(serializers.Serializer):
+    """Query of `StockViewSet.lookup`: the category, and optionally a GTIN-14 and a national code."""
+
+    _category_error = "Must be one of: " + ", ".join(Stock.Category.values) + "."
+
+    category = serializers.ChoiceField(
+        choices=Stock.Category.choices,
+        error_messages={"required": _category_error, "invalid_choice": _category_error},
+    )
+    gtin = serializers.CharField(required=False, allow_blank=True, default="")
+    cn = serializers.CharField(required=False, allow_blank=True, default="")
+
+    def validate_gtin(self, value):
+        if value and not is_valid_gtin(value):
+            raise serializers.ValidationError("Not a valid GTIN-14.")
+        return value
+
+    def validate_cn(self, value):
+        if value and aemps.normalize_code(value) is None:
+            raise serializers.ValidationError("Not a valid national code.")
+        return value
+
+
 class ContainerUpdateSerializer(serializers.Serializer):
     """Input of a bottle edit: its level and/or its label."""
 
