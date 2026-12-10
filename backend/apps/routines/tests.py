@@ -7807,6 +7807,8 @@ class ProductLookupApiTests(APITestCase):
         return Presentation.objects.create(source="aemps", code="753608", **{**defaults, **presentation})
 
     def test_medical_found_in_cima_answers_from_the_stored_presentation(self):
+        """The name proposed is the medicine's, the one the official-name offer uses: a stock
+        created from a scan is not asked again, and a re-scan proposes no other name."""
         self.emadine()
         with patch("apps.regulatory.clients.aemps.fetch") as fetch, patch.object(openfoodfacts, "lookup") as off:
             response = self.get(category="medical", gtin=self.EMADINE_NTIN)
@@ -7818,7 +7820,7 @@ class ProductLookupApiTests(APITestCase):
                 "found": True,
                 "unavailable": False,
                 "national_code": "753608",
-                "name": "EMADINE 0,5 MG/ML COLIRIO EN SOLUCION, 1 frasco de 5 ml",
+                "name": "EMADINE 0,5 MG/ML COLIRIO EN SOLUCION",
                 "kind": "container",
                 "use_within_days": 28,
                 "use_within_no_limit": False,
@@ -7845,7 +7847,13 @@ class ProductLookupApiTests(APITestCase):
         fetch.assert_called_once_with("934554")
         self.assertEqual(
             {key: response.data[key] for key in ("source", "found", "national_code", "name", "kind")},
-            {"source": "cima", "found": True, "national_code": "934554", "name": recorded.name, "kind": "container"},
+            {
+                "source": "cima",
+                "found": True,
+                "national_code": "934554",
+                "name": recorded.medicine.name,
+                "kind": "container",
+            },
         )
         self.assertIsNotNone(Presentation.objects.get(code="934554").fetched_at)
 

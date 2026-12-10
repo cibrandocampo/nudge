@@ -284,7 +284,8 @@ them.
   `PRODUCT_LOOKUP_ENABLED=false`; the dev stack has both on. A medical lookup on a seeded CN is the
   same in both (a stored presentation is not fetched again). A code no source knows is "not found"
   locally and "unavailable" in CI: assert what both share (a note, an empty name), never one of them.
-  The lookup proposes the *presentation's* name (pack included), not the medicine's official name.
+  The lookup proposes the medicine's official name, the one the official-name offer writes, so a
+  stock made from a scan is not asked again (it proposed the pack name until the v2.13.0 phone pass).
 - **One fake camera per spec file**: `launchOptions` cannot be set in a `describe` (it forces a new
   worker), so each scanned code has its own spec (`stock-guided-creation*.spec.js`).
   `buildFakeCameraVideo({ bcid: 'ean13', text })` draws a barcode instead of the demo DataMatrix.
