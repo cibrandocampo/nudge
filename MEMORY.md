@@ -47,6 +47,9 @@ them.
   `Stock.group` and the single-category API in a later release.
 - **Dependency policy** (2026-11-04): latest within the current major; a major is a separate,
   deliberate task. Django stays on **5.2 LTS**. Dependabot is limited to stable minor and patch.
+- **Python 3.14** (2026-12-10): the images, CI and ruff (`py314`, so `except A, B:` without
+  parentheses, PEP 758) are on 3.14. 3.15 installed and passed the suite then, but Django 5.2 LTS
+  stops at 3.14: move to 3.15 together with the next Django LTS (6.2), not before.
 - **Image pins**: Postgres `17-alpine`, Redis `8-alpine` (floating tag: `docker pull` it, the cached
   tag goes stale). Changing the Postgres major in dev needs
   `docker volume rm nudge-dev_postgres_data`, then `up -d --build` + migrate + seed; production has

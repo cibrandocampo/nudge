@@ -78,7 +78,7 @@ def admin_access(request):
     try:
         token = AccessToken(token_str)
         user = User.objects.get(id=token["user_id"])
-    except (TokenError, InvalidToken, User.DoesNotExist, KeyError):
+    except TokenError, InvalidToken, User.DoesNotExist, KeyError:
         return HttpResponseForbidden("Invalid or expired token.")
 
     if not user.is_staff:

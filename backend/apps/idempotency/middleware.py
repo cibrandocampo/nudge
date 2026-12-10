@@ -160,7 +160,7 @@ class IdempotencyMiddleware:
         """
         try:
             user_token = self.jwt_authenticator.authenticate(request)
-        except (AuthenticationFailed, TokenError):
+        except AuthenticationFailed, TokenError:
             # A malformed or expired token, or one whose user was deleted or
             # deactivated: let the view reject it with a 401.
             user_token = None
@@ -180,5 +180,5 @@ class IdempotencyMiddleware:
             return None
         try:
             return json.loads(content.decode("utf-8"))
-        except (ValueError, UnicodeDecodeError):
+        except ValueError, UnicodeDecodeError:
             return None
