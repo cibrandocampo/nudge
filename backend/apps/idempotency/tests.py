@@ -2,13 +2,15 @@ from datetime import timedelta
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
-from django.test import TestCase, TransactionTestCase
+from django.http import HttpResponse
+from django.test import SimpleTestCase, TestCase, TransactionTestCase
 from django.utils import timezone
 from rest_framework.test import APITestCase
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from apps.routines.models import Routine
 
+from .middleware import IdempotencyMiddleware
 from .models import IdempotencyRecord
 from .tasks import cleanup_idempotency_records
 
@@ -395,3 +397,22 @@ class ConcurrentRequestsTest(TransactionTestCase):
         self.assertEqual(replay.status_code, 201)
         self.assertEqual(replay.json(), results["first"].json())
         self.assertEqual(len(runs), 1)
+
+
+class ParseResponseBodyTest(SimpleTestCase):
+    """What is stored to replay a response: its JSON, or nothing when the body is not JSON."""
+
+    def parse(self, content):
+        return IdempotencyMiddleware._parse_response_body(HttpResponse(content))
+
+    def test_a_json_body_is_parsed(self):
+        self.assertEqual(self.parse(b'{"id": 1}'), {"id": 1})
+
+    def test_an_empty_body_is_none(self):
+        self.assertIsNone(self.parse(b""))
+
+    def test_a_body_that_is_not_json_is_none(self):
+        self.assertIsNone(self.parse(b"<html>Server Error</html>"))
+
+    def test_a_body_that_is_not_utf8_is_none(self):
+        self.assertIsNone(self.parse(b"\xff\xfe{}"))

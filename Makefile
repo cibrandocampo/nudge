@@ -52,7 +52,7 @@ init:       ## First-time setup: create .env, start dev, migrate, create admin, 
 	bash scripts/install-hooks.sh
 
 lock:       ## Regenerate the Python lockfiles from the requirements.in files
-	docker run --rm -e CUSTOM_COMPILE_COMMAND="make lock" -v "$(CURDIR)":/r -w /r python:3.13-slim sh -c '\
+	docker run --rm -e CUSTOM_COMPILE_COMMAND="make lock" -v "$(CURDIR)":/r -w /r python:3.14-slim sh -c '\
 		pip install -q --root-user-action=ignore pip-tools && \
 		for d in backend dev; do \
 			(cd $$d && pip-compile -q --upgrade --generate-hashes --allow-unsafe --strip-extras --no-emit-index-url \

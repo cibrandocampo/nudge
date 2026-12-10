@@ -73,7 +73,7 @@ def check_notifications():
     for user in users:
         try:
             user_tz = ZoneInfo(user.timezone)
-        except (ZoneInfoNotFoundError, ValueError):
+        except ZoneInfoNotFoundError, ValueError:
             logger.warning("Invalid timezone %r for user %s — skipping.", user.timezone, user.id)
             continue
 
@@ -360,7 +360,7 @@ def _check_reminder(routine, now_utc):
             if routine.respect_quiet_hours:
                 try:
                     member_tz = ZoneInfo(member.timezone)
-                except (ZoneInfoNotFoundError, ValueError):
+                except ZoneInfoNotFoundError, ValueError:
                     logger.warning(
                         "Reminder: invalid timezone %r for user %s — skipping recipient.",
                         member.timezone,

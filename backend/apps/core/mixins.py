@@ -20,7 +20,7 @@ def parse_http_date(value):
     """Parse an HTTP-date header, returning a timezone-aware datetime or None."""
     try:
         dt = parsedate_to_datetime(value)
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         return None
     if dt is None:
         return None
