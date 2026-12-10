@@ -7949,14 +7949,19 @@ class ProductLookupApiTests(APITestCase):
         self.assertEqual((response.status_code, response.data["found"]), (200, False))
 
     def test_invalid_input_is_400_and_calls_nobody(self):
+        category_error = ["Must be one of: medical, other."]
         cases = {
-            "category": {"category": "food", "gtin": "05000394176140"},
-            "missing category": {"gtin": "05000394176140"},
-            "gtin": {"category": "other", "gtin": "05000394176141"},
-            "gtin length": {"category": "other", "gtin": "5000394176140"},
-            "cn": {"category": "medical", "cn": "12ab"},
+            "category": ({"category": "food", "gtin": "05000394176140"}, {"category": category_error}),
+            "missing category": ({"gtin": "05000394176140"}, {"category": category_error}),
+            "gtin": ({"category": "other", "gtin": "05000394176141"}, {"gtin": ["Not a valid GTIN-14."]}),
+            "gtin length": ({"category": "other", "gtin": "5000394176140"}, {"gtin": ["Not a valid GTIN-14."]}),
+            "cn": ({"category": "medical", "cn": "12ab"}, {"cn": ["Not a valid national code."]}),
+            "every field": (
+                {"category": "food", "gtin": "1", "cn": "x"},
+                {"category": category_error, "gtin": ["Not a valid GTIN-14."], "cn": ["Not a valid national code."]},
+            ),
         }
-        for label, params in cases.items():
+        for label, (params, errors) in cases.items():
             with (
                 self.subTest(label),
                 patch("apps.regulatory.services.lookup_presentation") as cima,
@@ -7964,8 +7969,14 @@ class ProductLookupApiTests(APITestCase):
             ):
                 response = self.get(**params)
                 self.assertEqual(response.status_code, 400)
+                self.assertEqual(response.json(), errors)
                 cima.assert_not_called()
                 off.assert_not_called()
+
+    def test_codes_are_trimmed_before_the_lookup(self):
+        with patch("apps.routines.views.lookup_product", return_value={}) as answer:
+            self.assertEqual(self.get(category="other", gtin=" 05000394176140 ", cn=" ").status_code, 200)
+        answer.assert_called_once_with(category="other", gtin="05000394176140", cn="")
 
     def test_unauthenticated_is_401(self):
         self.client.force_authenticate(None)

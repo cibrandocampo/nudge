@@ -18,7 +18,6 @@ from apps.core.permissions import IsOwner
 from apps.notifications.models import NotificationState
 from apps.notifications.push import notify_routine_shared, notify_stock_shared
 from apps.regulatory import services as regulatory_services
-from apps.regulatory.clients import aemps
 from apps.regulatory.models import MedicineLeaflet, Presentation
 from apps.regulatory.serializers import MedicineLeafletSerializer, RegulatoryDetailSerializer
 
@@ -44,13 +43,13 @@ from .serializers import (
     ContainerUpdateSerializer,
     LogInputSerializer,
     OpenContainerInputSerializer,
+    ProductLookupInputSerializer,
     RoutineEntrySerializer,
     RoutineSerializer,
     StockConsumptionSerializer,
     StockGroupSerializer,
     StockLotSerializer,
     StockSerializer,
-    is_valid_gtin,
 )
 from .throttles import ProductLookupThrottle
 
@@ -218,20 +217,9 @@ class StockViewSet(OptimisticLockingMixin, viewsets.ModelViewSet):
         are optional. Invalid input is a 400 and calls nobody; past validation
         the answer is always 200, ``unavailable`` when an upstream is off or down.
         """
-        params = request.query_params
-        category = params.get("category", "")
-        gtin = params.get("gtin", "").strip()
-        cn = params.get("cn", "").strip()
-        errors = {}
-        if category not in Stock.Category.values:
-            errors["category"] = ["Must be one of: " + ", ".join(Stock.Category.values) + "."]
-        if gtin and not is_valid_gtin(gtin):
-            errors["gtin"] = ["Not a valid GTIN-14."]
-        if cn and aemps.normalize_code(cn) is None:
-            errors["cn"] = ["Not a valid national code."]
-        if errors:
-            raise ValidationError(errors)
-        return Response(lookup_product(category, gtin, cn))
+        params = ProductLookupInputSerializer(data=request.query_params)
+        params.is_valid(raise_exception=True)
+        return Response(lookup_product(**params.validated_data))
 
     @action(detail=True, methods=["patch"], url_path="my-group")
     def my_group(self, request, pk=None):
