@@ -32,17 +32,22 @@ const DEMO_PAYLOAD = `01${DEMO_GTIN}17270930` + `10MET-A${GS}21A9F3K2M7QX`
  * Centred matters twice over — the reticle frames the middle of the viewport,
  * and the decoder only ever reads a square centre crop of the video.
  *
+ * Another code can be drawn instead (`{ bcid, text }`, a bwip-js symbology and
+ * its content): the stock form specs scan an EAN-13 (`bcid: 'ean13'`). A linear
+ * code is drawn wide, keeping its proportions, across the centre band the
+ * decoder reads for those.
+ *
  * Returns the path of the generated `.y4m`, inside a container temp dir so no
  * binary ever lands in the repository.
  */
-export async function buildFakeCameraVideo() {
+export async function buildFakeCameraVideo({ bcid = 'datamatrix', text = DEMO_PAYLOAD } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'nudge-cam-'))
-  const codePath = join(dir, 'datamatrix.png')
+  const codePath = join(dir, 'code.png')
   const videoPath = join(dir, 'camera.y4m')
 
   writeFileSync(
     codePath,
-    await toBuffer({ bcid: 'datamatrix', text: DEMO_PAYLOAD, scale: 6, padding: 8, backgroundcolor: 'FFFFFF' }),
+    await toBuffer({ bcid, text, scale: 6, padding: 8, backgroundcolor: 'FFFFFF' }),
   )
 
   // 4:3 like the constraints the modal asks the camera for, so the centre
@@ -64,7 +69,8 @@ export async function buildFakeCameraVideo() {
       'drawbox=x=95:y=45:w=450:h=390:color=0xACA294:t=3,' +
       'drawbox=x=140:y=372:w=170:h=7:color=0x8C8578:t=fill,' +
       'drawbox=x=140:y=392:w=110:h=7:color=0x8C8578:t=fill[bg];' +
-      '[1:v]scale=215:215[dm];[bg][dm]overlay=(W-w)/2:(H-h)/2[v]',
+      `[1:v]scale=${bcid === 'datamatrix' ? '215:215' : '400:-2'}[dm];` +
+      '[bg][dm]overlay=(W-w)/2:(H-h)/2[v]',
     '-map',
     '[v]',
     '-t',

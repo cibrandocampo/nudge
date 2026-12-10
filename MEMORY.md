@@ -94,6 +94,13 @@ them.
   used to answer 500 from the idempotency middleware and from simplejwt's refresh serializer; both
   answer 401 since 2026-11-05, so the client goes to login. Don't run E2E or reseed while someone is
   testing by hand.
+- **A national code does not mean a medicine** (guided stock creation, 2026-12): parapharmacy and
+  biocides carry a CN, even under the `847000` NTIN prefix (Relec roll-on `8470002121256`, CN
+  212125), that CIMA answers with 204. The lookup keeps the CN and falls through to Open Food Facts;
+  `Stock.category` is the owner's choice, and the migration's "CN → medical" is only the starting guess.
+- **GTINs are stored as 14 digits, Open Food Facts is asked with 13**: a scanned EAN-13 is padded
+  with a leading zero (`gtinFromLinear`), and the client strips it again (`_code`). A 404 from Open
+  Food Facts means "not in this database", not an error: Food, Beauty and Products are tried in turn.
 
 ### Frontend
 
@@ -270,6 +277,14 @@ them.
   `unfinished_containers(stock)` / `Stock.remaining_quarters()`, never `open_containers.all()` in a
   serializer. `Stock.record_level()` reads a fresh row: the viewset's instance has its lots
   prefetched before the change being recorded.
+- **Product lookups in E2E**: CI runs with `REGULATORY_FETCH_ENABLED=false` and
+  `PRODUCT_LOOKUP_ENABLED=false`; the dev stack has both on. A medical lookup on a seeded CN is the
+  same in both (a stored presentation is not fetched again). A code no source knows is "not found"
+  locally and "unavailable" in CI: assert what both share (a note, an empty name), never one of them.
+  The lookup proposes the *presentation's* name (pack included), not the medicine's official name.
+- **One fake camera per spec file**: `launchOptions` cannot be set in a `describe` (it forces a new
+  worker), so each scanned code has its own spec (`stock-guided-creation*.spec.js`).
+  `buildFakeCameraVideo({ bcid: 'ean13', text })` draws a barcode instead of the demo DataMatrix.
 
 ### Docker and git
 
@@ -364,5 +379,9 @@ them.
   against the role pairs and the real CSS colour pairs.
 - **Technical-review remediation**: waves A, B, C and I shipped; the rest (T059, T063, T066–T077,
   T084, plus the two in the master plan) is pending in `docs/tasks/INDEX.md`.
+- **Guided stock creation** (`docs/plans/guided-stock-creation.md`, T250–T257, branch
+  `feat/guided-stock-creation`): medical or other first, scan the pack, CIMA or Open Food Facts
+  propose the rest; scan button on edit with a review dialog. Real-phone scans pending
+  (`docs/tasks/PHONE_QA_PENDING.md`).
 - **Dependency majors** (`docs/plans/major-dependency-upgrades.md`): T215–T219 done; T220
   (vite-plugin-pwa 2) and T221 (TypeScript 7 on the site) pending.

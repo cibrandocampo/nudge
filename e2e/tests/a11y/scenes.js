@@ -510,6 +510,62 @@ export const SCENES = [
       await expect(page.getByTestId('national-code-input')).toBeVisible()
     },
   },
+  {
+    // Guided creation, step ①: medicine or other product.
+    id: 'stock-form__category',
+    user: 'user1',
+    run: async ({ page }) => {
+      await go(page, '/inventory/new')
+      await expect(page.getByTestId('stock-category-medical')).toBeVisible()
+      await expect(page.getByTestId('stock-category-other')).toBeVisible()
+    },
+  },
+  {
+    // Step ②: "do you have the pack at hand?" (offered where there is a camera).
+    id: 'stock-form__pack',
+    user: 'user1',
+    camera: true,
+    run: async ({ page }) => {
+      await go(page, '/inventory/new')
+      await page.getByTestId('stock-category-medical').click()
+      await expect(page.getByTestId('stock-pack-scan')).toBeVisible()
+      await expect(page.getByTestId('stock-pack-manual')).toBeVisible()
+    },
+  },
+  {
+    // Edit, scan button by the barcode: the review of what the scan proposes.
+    // The demo code is no medicine, so the lookup's answer is set here.
+    id: 'stock-form__scan-review',
+    user: 'user1',
+    camera: true,
+    run: async ({ page, context, ids }) => {
+      const lookup = /\/api\/stock\/lookup\//
+      const answer = (route) =>
+        route.fulfill({
+          json: {
+            source: 'cima',
+            found: true,
+            unavailable: false,
+            national_code: '934554',
+            name: 'HIDROFEROL 0,1 mg/ml GOTAS ORALES EN SOLUCION , 1 frasco de 10 ml',
+            kind: 'container',
+            use_within_days: 28,
+            use_within_no_limit: false,
+          },
+        })
+      await context.route(lookup, answer)
+      const cleanup = () => context.unroute(lookup, answer)
+      try {
+        await go(page, `/inventory/${ids.stock(S.hidroferol)}/edit`)
+        await page.getByTestId('stock-gtin-scan').click()
+        await expect(page.getByRole('dialog', { name: 'Use the scanned values?' })).toBeVisible({ timeout: 20_000 })
+      } catch (error) {
+        await cleanup()
+        throw error
+      }
+      return cleanup
+    },
+  },
 
   {
     id: 'groups__main',

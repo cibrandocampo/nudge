@@ -132,3 +132,16 @@ export async function shareStockWith(page, stockKeyOrName, username) {
   await page.getByRole('button', { name: 'Save' }).click()
   await page.waitForURL(/\/inventory\/\d+$/)
 }
+
+/** The new stock form at step ②: "+ New", then the category. */
+export async function startNewStock(page, category) {
+  await goToInventory(page)
+  await page.getByRole('button', { name: '+ New' }).click()
+  await page.getByTestId(`stock-category-${category}`).click()
+}
+
+/** Step ② with a fake camera: scan, then wait for the lookup to hand over the form. */
+export async function scanThePack(page) {
+  await page.getByTestId('stock-pack-scan').click()
+  await expect(page.getByPlaceholder(/ibuprofen/i)).toBeVisible({ timeout: 20_000 })
+}
