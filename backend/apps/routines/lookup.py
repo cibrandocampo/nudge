@@ -51,7 +51,7 @@ def lookup_product(category, gtin, cn):
                         source="cima",
                         found=True,
                         national_code=national_code,
-                        name=presentation.name,
+                        name=medicine.name,
                         kind=Stock.Kind.CONTAINER if container else Stock.Kind.UNITS,
                         use_within_days=medicine.use_within_days_suggested,
                         use_within_no_limit=medicine.use_within_no_limit,

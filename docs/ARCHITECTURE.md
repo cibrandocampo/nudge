@@ -220,7 +220,8 @@ and edit (on edit, a dialog lists each proposed change to take or leave).
 
 - **Medical.** The CN comes from an NTIN or the scanned AI 712; CIMA answers
   through `lookup_presentation` (a presentation already stored is not fetched
-  again): the presentation's name, the kind (bottle or units) and the period
+  again): the medicine's name (the one the official-name offer uses, so a
+  scanned product is not asked again), the kind (bottle or units) and the period
   after opening.
 - **Other, or a code CIMA does not know.** Open Food Facts (Food, Beauty,
   Products databases, in that order; a 404 means "try the next one"), from the
