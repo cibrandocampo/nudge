@@ -63,6 +63,13 @@ What makes it more than a checklist:
   names, categories and batch numbers, filters per category, and up to four
   products pinned to the top. What needs attention is one summary line, not a
   wall of alerts.
+- **Any product, filled in from the pack.** Stock is for whatever a routine uses
+  up — medicines, but also filters, batteries or toiletries. A new product
+  starts with what it is (a medicine or something else); scan its pack and the
+  form fills itself in: from CIMA for a medicine (official name, counted by
+  units or by bottle, how long it lasts once opened), from Open Food Facts for
+  the rest (a name to check). On an existing product, the scan button beside
+  the barcode shows what the scan would change and lets you pick.
 - **Scan the box.** Point the camera at the DataMatrix on the packaging and the
   batch, its expiry and the product code fill themselves in — or type them, for
   the boxes where the print is scratched or there is no camera to hand. A pack

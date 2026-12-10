@@ -52,3 +52,24 @@
 .optionDisabled {
   cursor: default;
 }
+/* With an icon: the icon in its own column, beside the title and the hint. */
+.optionWithIcon {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 0.75rem;
+  align-items: center;
+}
+.optionWithIcon > .optionLabel,
+.optionWithIcon > .optionHint {
+  grid-column: 2;
+}
+.optionIcon {
+  grid-row: 1;
+  color: var(--c-primary);
+}
+.optionWithIcon:has(> .optionHint) > .optionIcon {
+  grid-row: span 2;
+}
+.optionActive .optionIcon {
+  color: var(--c-on-primary);
+}

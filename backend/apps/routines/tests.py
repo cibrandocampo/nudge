@@ -1,10 +1,14 @@
 import datetime as dt
 import importlib
+import json
 from datetime import date, timedelta
 from decimal import Decimal
 from math import floor
+from pathlib import Path
 from unittest.mock import patch
 
+import requests
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, connection, transaction
@@ -17,7 +21,9 @@ from rest_framework.exceptions import NotFound
 from rest_framework.test import APITestCase
 
 from apps.notifications.models import NotificationState
+from apps.regulatory.models import Medicine, Presentation
 
+from .clients import openfoodfacts
 from .exceptions import InsufficientStock, InvalidLotSelection, LotExpired, LotUnavailable
 from .models import (
     LevelReading,
@@ -33,7 +39,7 @@ from .models import (
     set_user_stock_groups,
 )
 from .serializers import RoutineSerializer, StockLotSerializer, StockSerializer
-from .views import StockConsumptionViewSet
+from .views import StockConsumptionViewSet, StockViewSet
 
 User = get_user_model()
 
@@ -6066,6 +6072,149 @@ class StockNationalCodeValidationTests(APITestCase):
         self.assertEqual(self.patch({"national_code": "728514"}).status_code, 403)
 
 
+class StockCategoryTests(APITestCase):
+    """`Stock.category`: medical or other, and the national code only on medical.
+
+    docs/plans/guided-stock-creation.md. A CN does not make a product a
+    medicine (parapharmacy and biocides carry NTINs too), so an `other` stock
+    never keeps one, not even one embedded in its GTIN.
+    """
+
+    RELEC_NTIN = "08470002121256"  # insect repellent: CN 212125, not in CIMA
+
+    def setUp(self):
+        self.user = make_user()
+        self.client.force_authenticate(self.user)
+
+    def create(self, body):
+        return self.client.post("/api/stock/", body, format="json")
+
+    def test_a_medical_stock_keeps_its_code_and_is_linked(self):
+        response = self.create({"name": "Insulin", "category": "medical", "national_code": "728514"})
+        self.assertEqual(response.status_code, 201)
+        stock = Stock.objects.get(pk=response.data["id"])
+        self.assertEqual((stock.category, stock.national_code), ("medical", "728514"))
+        self.assertEqual(stock.presentation.code, "728514")
+
+    def test_an_other_stock_does_not_derive_a_code_from_an_ntin(self):
+        response = self.create({"name": "Relec", "category": "other", "gtin": self.RELEC_NTIN})
+        self.assertEqual(response.status_code, 201)
+        stock = Stock.objects.get(pk=response.data["id"])
+        self.assertEqual((stock.gtin, stock.national_code, stock.national_code_source), (self.RELEC_NTIN, "", ""))
+        self.assertIsNone(stock.presentation)
+
+    def test_a_code_sent_with_other_is_dropped_not_refused(self):
+        response = self.create({"name": "Filters", "category": "other", "national_code": "934554"})
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(Stock.objects.get(pk=response.data["id"]).national_code, "")
+
+    def test_without_a_category_or_a_code_the_stock_is_other(self):
+        response = self.create({"name": "Batteries"})
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.data["category"], "other")
+
+    def test_without_a_category_a_code_means_medical(self):
+        """An installed PWA that predates the category still sends codes."""
+        for body in ({"national_code": "728514"}, {"gtin": self.RELEC_NTIN}):
+            with self.subTest(body=body):
+                response = self.create({"name": "Old client", **body})
+                self.assertEqual(response.status_code, 201)
+                self.assertEqual(response.data["category"], "medical")
+                self.assertNotEqual(response.data["national_code"], "")
+
+    def test_an_old_client_patching_an_ntin_turns_an_other_stock_medical(self):
+        """The inference also holds on PATCH: no category sent, a code sent → medical."""
+        stock = Stock.objects.create(user=self.user, name="Relec")
+        response = self.client.patch(f"/api/stock/{stock.pk}/", {"gtin": self.RELEC_NTIN}, format="json")
+        self.assertEqual(response.status_code, 200)
+        stock.refresh_from_db()
+        self.assertEqual((stock.category, stock.national_code), ("medical", "212125"))
+
+    def test_switching_to_other_clears_the_code_and_unlinks(self):
+        stock = _linked_stock(self.user)
+        stock.category = Stock.Category.MEDICAL
+        stock.save(update_fields=["category"])
+        response = self.client.patch(f"/api/stock/{stock.pk}/", {"category": "other"}, format="json")
+        self.assertEqual(response.status_code, 200)
+        stock.refresh_from_db()
+        self.assertEqual((stock.category, stock.national_code, stock.national_code_source), ("other", "", ""))
+        self.assertIsNone(stock.presentation)
+
+    def test_an_edit_that_does_not_touch_the_category_keeps_it(self):
+        stock = _linked_stock(self.user)
+        stock.category = Stock.Category.MEDICAL
+        stock.save(update_fields=["category"])
+        response = self.client.patch(f"/api/stock/{stock.pk}/", {"name": "Renamed"}, format="json")
+        self.assertEqual(response.status_code, 200)
+        stock.refresh_from_db()
+        self.assertEqual((stock.category, stock.national_code), ("medical", "728514"))
+
+    def test_an_unknown_category_is_rejected(self):
+        response = self.create({"name": "X", "category": "food"})
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("category", response.data)
+
+    def test_a_container_always_defaults_to_one_per_lot(self):
+        response = self.create({"name": "Drops", "kind": "container", "default_lot_quantity": 3})
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.data["default_lot_quantity"], 1)
+        response = self.create({"name": "Tablets", "kind": "units", "default_lot_quantity": 3})
+        self.assertEqual(response.data["default_lot_quantity"], 3)
+
+    def test_becoming_a_container_sets_one_per_lot(self):
+        stock = make_stock(self.user, name="Spray")
+        stock.default_lot_quantity = 4
+        stock.save(update_fields=["default_lot_quantity"])
+        response = self.client.patch(f"/api/stock/{stock.pk}/", {"kind": "container"}, format="json")
+        self.assertEqual(response.status_code, 200)
+        stock.refresh_from_db()
+        self.assertEqual(stock.default_lot_quantity, 1)
+
+    def test_a_shared_user_cannot_change_the_category(self):
+        guest = make_user(username="guest")
+        stock = make_stock(self.user, name="Shared")
+        stock.shared_with.add(guest)
+        self.client.force_authenticate(guest)
+        response = self.client.patch(f"/api/stock/{stock.pk}/", {"category": "medical"}, format="json")
+        self.assertEqual(response.status_code, 403)
+        stock.refresh_from_db()
+        self.assertEqual(stock.category, "other")
+        self.assertEqual(self.client.get(f"/api/stock/{stock.pk}/").data["category"], "other")
+
+
+class StockCategoryMigrationTest(TransactionTestCase):
+    """0025 classifies existing stocks and gives bottles one per lot."""
+
+    before = [("routines", "0024_stock_category")]
+    after = [("routines", "0025_stock_category_backfill")]
+
+    def tearDown(self):
+        executor = MigrationExecutor(connection)
+        executor.loader.build_graph()
+        executor.migrate(executor.loader.graph.leaf_nodes())
+
+    def _migrate(self, target):
+        executor = MigrationExecutor(connection)
+        executor.migrate(target)
+        return MigrationExecutor(connection).loader.project_state(target).apps
+
+    def test_a_code_means_medical_and_bottles_get_one_per_lot(self):
+        owner = User.objects.create_user(username="mig-cat", password="pw", email="mig-cat@example.com")
+        apps = self._migrate(self.before)
+        OldStock = apps.get_model("routines", "Stock")
+        coded = OldStock.objects.create(user_id=owner.id, name="Coded", national_code="728514")
+        plain = OldStock.objects.create(user_id=owner.id, name="Plain", default_lot_quantity=6)
+        bottle = OldStock.objects.create(user_id=owner.id, name="Bottle", kind="container", default_lot_quantity=3)
+        apps = self._migrate(self.after)
+        rows = {
+            row["name"]: (row["category"], row["default_lot_quantity"])
+            for row in apps.get_model("routines", "Stock").objects.values("name", "category", "default_lot_quantity")
+        }
+        self.assertEqual(rows, {"Coded": ("medical", None), "Plain": ("other", 6), "Bottle": ("other", 1)})
+        kept = set(apps.get_model("routines", "Stock").objects.values_list("pk", flat=True))
+        self.assertEqual(kept, {coded.pk, plain.pk, bottle.pk})
+
+
 class StockRegulatoryLinkTests(APITestCase):
     def setUp(self):
         self.user = make_user()
@@ -7531,3 +7680,300 @@ class MedicineFormMigrationTest(TransactionTestCase):
         )
         self.assertEqual(Medicine.objects.get(pk=bare.pk).form, "")
         self.assertIsNone(Medicine.objects.get(pk=drops.pk).shelf_life_fetched_at)
+
+
+# ── Product lookup for the creation flow (T251) ─────────────────────────────
+
+OFF_DATA = Path(__file__).parent / "test_data" / "openfoodfacts"
+
+
+class _Recorded:
+    """A `requests` response served from a recorded Open Food Facts answer."""
+
+    def __init__(self, status_code, payload=None, invalid=False):
+        self.status_code = status_code
+        self._payload = payload
+        self._invalid = invalid
+
+    def json(self):
+        if self._invalid:
+            raise ValueError("not JSON")
+        return self._payload
+
+
+def _recorded_off(url, params=None, timeout=None):
+    host = url.split("/")[2]
+    code = url.rsplit("/", 1)[1].removesuffix(".json")
+    database = host.split(".")[1]
+    payload = json.loads((OFF_DATA / f"{code}_{database}.json").read_text())
+    return _Recorded(200 if payload["status"] == 1 else 404, payload)
+
+
+@override_settings(PRODUCT_LOOKUP_ENABLED=True)
+class OpenFoodFactsClientTests(TestCase):
+    def lookup(self, gtin, side_effect=_recorded_off):
+        with patch.object(openfoodfacts._session, "get", side_effect=side_effect) as get:
+            return openfoodfacts.lookup(gtin), get
+
+    def test_the_databases_are_asked_in_turn_until_one_names_the_product(self):
+        product, get = self.lookup("08410262902004")
+        self.assertEqual(product, openfoodfacts.ProductData(name="Dicora Shower Gel Milk & Melon"))
+        hosts = [call.args[0].split("/")[2] for call in get.call_args_list]
+        self.assertEqual(hosts, ["world.openfoodfacts.org", "world.openbeautyfacts.org"])
+
+    def test_the_first_database_with_a_name_wins(self):
+        product, get = self.lookup("05000394176140")
+        self.assertEqual(product.name, "Duracell Plus Power Boost AA 8 Stuks")
+        self.assertEqual(get.call_count, 1)
+
+    def test_a_gtin14_is_asked_as_the_printed_ean13(self):
+        _, get = self.lookup("05000394176140")
+        self.assertEqual(get.call_args.args[0], "https://world.openfoodfacts.org/api/v2/product/5000394176140.json")
+        self.assertEqual(get.call_args.kwargs["timeout"], openfoodfacts.TIMEOUT)
+
+    def test_the_spanish_name_is_preferred(self):
+        payload = {"status": 1, "product": {"product_name": "Pile alcaline", "product_name_es": "Pila alcalina"}}
+        product, _ = self.lookup("05000394176140", side_effect=lambda *a, **k: _Recorded(200, payload))
+        self.assertEqual(product.name, "Pila alcalina")
+
+    def test_a_blank_spanish_name_falls_back_to_the_generic_one(self):
+        payload = {"status": 1, "product": {"product_name": "Pile alcaline", "product_name_es": "  "}}
+        product, _ = self.lookup("05000394176140", side_effect=lambda *a, **k: _Recorded(200, payload))
+        self.assertEqual(product.name, "Pile alcaline")
+
+    def test_a_parapharmacy_product_can_live_in_the_food_database(self):
+        """Apaisyl (a French pharmacy code): found in Open Food Facts, not Beauty."""
+        product, get = self.lookup("03401521212748")
+        self.assertEqual((product.name, get.call_count), ("apaisyl", 1))
+
+    def test_a_product_with_no_name_anywhere_is_none(self):
+        product, get = self.lookup("08700216675246")
+        self.assertIsNone(product)
+        self.assertEqual(get.call_count, 3)
+
+    def test_a_product_no_database_has_is_none(self):
+        product, get = self.lookup("04003087444855")
+        self.assertIsNone(product)
+        self.assertEqual(get.call_count, 3)
+
+    def test_an_upstream_failure_is_unavailable(self):
+        failures = {
+            "timeout": requests.Timeout("slow"),
+            "connection": requests.ConnectionError("down"),
+            "5xx": _Recorded(503),
+            "429": _Recorded(429),
+            "invalid JSON": _Recorded(200, invalid=True),
+        }
+        for label, failure in failures.items():
+            with self.subTest(label), self.assertRaises(openfoodfacts.LookupUnavailable):
+                self.lookup("05000394176140", side_effect=[failure])
+
+    @override_settings(PRODUCT_LOOKUP_ENABLED=False)
+    def test_disabled_makes_no_call(self):
+        with patch.object(openfoodfacts._session, "get") as get, self.assertRaises(openfoodfacts.LookupDisabled):
+            openfoodfacts.lookup("05000394176140")
+        get.assert_not_called()
+
+
+class ProductLookupApiTests(APITestCase):
+    """`GET /api/stock/lookup/`: what the creation flow proposes from a scan or a typed code."""
+
+    RELEC_NTIN = "08470002121256"  # CN 212125: parapharmacy, unknown to CIMA
+    EMADINE_NTIN = "08470007536086"  # CN 753608
+
+    def setUp(self):
+        self.user = make_user()
+        self.client.force_authenticate(self.user)
+
+    def get(self, **params):
+        return self.client.get("/api/stock/lookup/", params)
+
+    def emadine(self, **presentation):
+        medicine = Medicine.objects.create(
+            source="aemps",
+            code="98095001",
+            name="EMADINE 0,5 MG/ML COLIRIO EN SOLUCION",
+            form="COLIRIO EN SOLUCIÓN",
+            form_simplified="COLIRIO",
+            use_within_days_suggested=28,
+            fetched_at=timezone.now(),
+        )
+        defaults = {
+            "medicine": medicine,
+            "name": "EMADINE 0,5 MG/ML COLIRIO EN SOLUCION, 1 frasco de 5 ml",
+            "fetch_status": Presentation.FetchStatus.OK,
+            "fetched_at": timezone.now(),
+        }
+        return Presentation.objects.create(source="aemps", code="753608", **{**defaults, **presentation})
+
+    def test_medical_found_in_cima_answers_from_the_stored_presentation(self):
+        self.emadine()
+        with patch("apps.regulatory.clients.aemps.fetch") as fetch, patch.object(openfoodfacts, "lookup") as off:
+            response = self.get(category="medical", gtin=self.EMADINE_NTIN)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.json(),
+            {
+                "source": "cima",
+                "found": True,
+                "unavailable": False,
+                "national_code": "753608",
+                "name": "EMADINE 0,5 MG/ML COLIRIO EN SOLUCION, 1 frasco de 5 ml",
+                "kind": "container",
+                "use_within_days": 28,
+                "use_within_no_limit": False,
+            },
+        )
+        fetch.assert_not_called()
+        off.assert_not_called()
+
+    def test_medical_tablets_are_units(self):
+        presentation = self.emadine()
+        Medicine.objects.filter(pk=presentation.medicine_id).update(
+            form="COMPRIMIDO RECUBIERTO CON PELÍCULA", form_simplified="COMPRIMIDO", use_within_days_suggested=None
+        )
+        response = self.get(category="medical", cn="753608")
+        self.assertEqual((response.data["kind"], response.data["use_within_days"]), ("units", None))
+
+    def test_medical_with_no_baseline_is_fetched_now(self):
+        """A code never seen before: CIMA is asked inside the request, and its answer stored."""
+        from apps.regulatory.clients import aemps
+
+        recorded = aemps.parse_recorded("934554", Path(aemps.__file__).parents[1] / "test_data" / "aemps")
+        with patch("apps.regulatory.clients.aemps.fetch", return_value=recorded) as fetch:
+            response = self.get(category="medical", gtin="08470009345549")
+        fetch.assert_called_once_with("934554")
+        self.assertEqual(
+            {key: response.data[key] for key in ("source", "found", "national_code", "name", "kind")},
+            {"source": "cima", "found": True, "national_code": "934554", "name": recorded.name, "kind": "container"},
+        )
+        self.assertIsNotNone(Presentation.objects.get(code="934554").fetched_at)
+
+    def test_medical_not_in_cima_falls_back_to_open_food_facts_keeping_the_code(self):
+        Presentation.objects.create(
+            source="aemps", code="212125", fetch_status=Presentation.FetchStatus.NOT_FOUND, fetched_at=timezone.now()
+        )
+        product = openfoodfacts.ProductData(name="Relec Extra Fuerte roll-on")
+        with patch.object(openfoodfacts, "lookup", return_value=product) as off:
+            response = self.get(category="medical", gtin=self.RELEC_NTIN)
+        off.assert_called_once_with(self.RELEC_NTIN)
+        self.assertEqual(
+            {key: response.data[key] for key in ("source", "found", "national_code", "name", "kind")},
+            {"source": "off", "found": True, "national_code": "212125", "name": product.name, "kind": None},
+        )
+
+    def test_medical_not_found_anywhere_keeps_the_code(self):
+        Presentation.objects.create(
+            source="aemps", code="212125", fetch_status=Presentation.FetchStatus.NOT_FOUND, fetched_at=timezone.now()
+        )
+        with patch.object(openfoodfacts, "lookup", return_value=None):
+            response = self.get(category="medical", gtin=self.RELEC_NTIN)
+        self.assertEqual(
+            (response.data["found"], response.data["unavailable"], response.data["national_code"]),
+            (False, False, "212125"),
+        )
+
+    def test_medical_with_a_typed_code_and_no_barcode_does_not_ask_open_food_facts(self):
+        Presentation.objects.create(
+            source="aemps", code="212125", fetch_status=Presentation.FetchStatus.NOT_FOUND, fetched_at=timezone.now()
+        )
+        with patch.object(openfoodfacts, "lookup") as off:
+            response = self.get(category="medical", cn="212125")
+        off.assert_not_called()
+        self.assertEqual((response.data["found"], response.data["national_code"]), (False, "212125"))
+
+    def test_medical_with_cima_switched_off_is_unavailable_not_an_error(self):
+        """No baseline and `REGULATORY_FETCH_ENABLED` off (as in tests): `FetchDisabled`."""
+        response = self.get(category="medical", cn="753608")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            (response.data["found"], response.data["unavailable"], response.data["national_code"]),
+            (False, True, "753608"),
+        )
+
+    def test_medical_with_cima_down_still_asks_open_food_facts(self):
+        from apps.regulatory.clients.types import UpstreamUnavailable
+
+        product = openfoodfacts.ProductData(name="Relec")
+        with (
+            patch("apps.regulatory.clients.aemps.fetch", side_effect=UpstreamUnavailable("down")),
+            patch.object(openfoodfacts, "lookup", return_value=product),
+        ):
+            response = self.get(category="medical", gtin=self.RELEC_NTIN)
+        self.assertEqual((response.data["source"], response.data["unavailable"]), ("off", False))
+
+    def test_other_found(self):
+        product = openfoodfacts.ProductData(name="Duracell Plus Power Boost AA 8 Stuks")
+        with patch.object(openfoodfacts, "lookup", return_value=product) as off:
+            response = self.get(category="other", gtin="05000394176140")
+        off.assert_called_once_with("05000394176140")
+        self.assertEqual(
+            response.json(),
+            {
+                "source": "off",
+                "found": True,
+                "unavailable": False,
+                "national_code": "",
+                "name": product.name,
+                "kind": None,
+                "use_within_days": None,
+                "use_within_no_limit": False,
+            },
+        )
+
+    def test_other_never_asks_cima_even_for_an_ntin(self):
+        with (
+            patch("apps.regulatory.services.lookup_presentation") as cima,
+            patch.object(openfoodfacts, "lookup", return_value=None),
+        ):
+            response = self.get(category="other", gtin=self.RELEC_NTIN)
+        cima.assert_not_called()
+        self.assertEqual(response.data["national_code"], "")
+
+    def test_other_not_found(self):
+        with patch.object(openfoodfacts, "lookup", return_value=None):
+            response = self.get(category="other", gtin="04003087444855")
+        self.assertEqual((response.data["found"], response.data["unavailable"]), (False, False))
+
+    def test_other_unavailable(self):
+        for error in (openfoodfacts.LookupUnavailable("down"), openfoodfacts.LookupDisabled("off")):
+            with self.subTest(error=type(error).__name__), patch.object(openfoodfacts, "lookup", side_effect=error):
+                response = self.get(category="other", gtin="05000394176140")
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual((response.data["found"], response.data["unavailable"]), (False, True))
+
+    def test_other_with_no_barcode_asks_nobody(self):
+        with patch.object(openfoodfacts, "lookup") as off:
+            response = self.get(category="other")
+        off.assert_not_called()
+        self.assertEqual((response.status_code, response.data["found"]), (200, False))
+
+    def test_invalid_input_is_400_and_calls_nobody(self):
+        cases = {
+            "category": {"category": "food", "gtin": "05000394176140"},
+            "missing category": {"gtin": "05000394176140"},
+            "gtin": {"category": "other", "gtin": "05000394176141"},
+            "gtin length": {"category": "other", "gtin": "5000394176140"},
+            "cn": {"category": "medical", "cn": "12ab"},
+        }
+        for label, params in cases.items():
+            with (
+                self.subTest(label),
+                patch("apps.regulatory.services.lookup_presentation") as cima,
+                patch.object(openfoodfacts, "lookup") as off,
+            ):
+                response = self.get(**params)
+                self.assertEqual(response.status_code, 400)
+                cima.assert_not_called()
+                off.assert_not_called()
+
+    def test_unauthenticated_is_401(self):
+        self.client.force_authenticate(None)
+        self.assertEqual(self.get(category="other").status_code, 401)
+
+    def test_the_action_is_throttled_per_user(self):
+        from .throttles import ProductLookupThrottle
+
+        self.assertEqual(StockViewSet.lookup.kwargs["throttle_classes"], [ProductLookupThrottle])
+        self.assertEqual(ProductLookupThrottle.scope, "product_lookup")
+        self.assertIn("product_lookup", settings.REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"])

@@ -512,3 +512,17 @@ def refresh_shelf_life(medicine_id):
         logger.error("Untrusted shelf-life payload for medicine %s: %s", medicine_id, exc)
         return None
     return apply_shelf_life(medicine_id, text)
+
+
+def lookup_presentation(code):
+    """The presentation of ``code``, fetched now when it has no baseline yet.
+
+    For the stock creation flow, which needs the official data before the
+    stock exists. ``FetchDisabled`` and ``UpstreamUnavailable`` propagate. The
+    leaflet is not enqueued: nothing may be linked to this code yet.
+    """
+    presentation, _ = Presentation.objects.get_or_create(source=aemps.SOURCE, code=code)
+    if presentation.fetched_at is None:
+        refreshed = refresh_presentation(presentation.pk, enqueue_leaflet=False)
+        presentation = refreshed or Presentation.objects.get(pk=presentation.pk)
+    return presentation

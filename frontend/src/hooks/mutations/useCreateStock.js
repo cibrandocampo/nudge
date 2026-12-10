@@ -6,11 +6,13 @@ export function useCreateStock() {
   const qc = useQueryClient()
   return useOfflineMutation({
     queueable: false,
-    request: ({ name, myGroups, gtin, nationalCode, defaultLotQuantity, kind, useWithin }) => ({
+    request: ({ name, category, myGroups, gtin, nationalCode, defaultLotQuantity, kind, useWithin }) => ({
       method: 'POST',
       path: '/stock/',
       body: {
         name,
+        // Medical or other (step ①); the server decides what a code means by it.
+        category,
         my_groups: myGroups ?? [],
         // Optional product identity. `''` and `null` are what the serializer
         // treats as "not known yet", so an untouched form sends exactly that.

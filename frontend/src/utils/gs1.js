@@ -85,6 +85,22 @@ export function isValidGtin(gtin) {
   return (10 - (sum % 10)) % 10 === Number(gtin[13])
 }
 
+/**
+ * The GTIN-14 of a plain barcode (EAN-13, EAN-8 or UPC-A), or null.
+ *
+ * A linear barcode decodes to its bare digits: 13, 8 or 12 of them. The
+ * backend stores every GTIN as 14 digits (`is_valid_gtin` in
+ * `backend/apps/routines/serializers.py`), and GS1 pads shorter ones with
+ * leading zeros, which keeps the check digit valid. Padding is also what lets
+ * `spanishCnFromGtin` see the NTIN prefix in a pharmacy EAN-13 (`847000…`).
+ * A misread (wrong length, a failed check digit) returns null.
+ */
+export function gtinFromLinear(text) {
+  if (typeof text !== 'string' || !/^(\d{8}|\d{12}|\d{13})$/.test(text)) return null
+  const gtin = text.padStart(14, '0')
+  return isValidGtin(gtin) ? gtin : null
+}
+
 /** Prefix of an NTIN, the Spanish product code that embeds the 7-digit CN. */
 const NTIN_PREFIX = '0847000'
 

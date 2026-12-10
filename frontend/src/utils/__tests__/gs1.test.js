@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { parseGs1, parseGs1Date, isValidGtin, spanishCnFromGtin, spanishCnFromNhrn } from '../gs1'
+import { parseGs1, parseGs1Date, isValidGtin, spanishCnFromGtin, spanishCnFromNhrn, gtinFromLinear } from '../gs1'
 
 // FNC1 as it surfaces in decoded text.
 const GS = '\u001d'
@@ -253,5 +253,30 @@ describe('spanishCnFromNhrn', () => {
     expect(spanishCnFromNhrn(null)).toBeNull()
     expect(spanishCnFromNhrn(undefined)).toBeNull()
     expect(spanishCnFromNhrn({ ai: '712', value: 7285144 })).toBeNull()
+  })
+})
+
+describe('gtinFromLinear', () => {
+  it('pads an EAN-13 to the GTIN-14 the backend stores', () => {
+    // Relec roll-on: a pharmacy EAN-13, whose padded form is an NTIN.
+    expect(gtinFromLinear('8470002121256')).toBe('08470002121256')
+    expect(spanishCnFromGtin(gtinFromLinear('8470002121256'))).toBe('212125')
+    // Duracell AA batteries.
+    expect(gtinFromLinear('5000394176140')).toBe('05000394176140')
+  })
+
+  it('pads a UPC-A and an EAN-8', () => {
+    expect(gtinFromLinear('036000291452')).toBe('00036000291452')
+    expect(gtinFromLinear('96385074')).toBe('00000096385074')
+  })
+
+  it('refuses a misread check digit', () => {
+    expect(gtinFromLinear('8470002121257')).toBeNull()
+  })
+
+  it('refuses anything that is not 8, 12 or 13 digits', () => {
+    for (const text of ['', '123', '84700021212', '08470002121256', '847000212125X', null, undefined]) {
+      expect(gtinFromLinear(text)).toBeNull()
+    }
   })
 })

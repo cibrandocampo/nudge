@@ -120,3 +120,137 @@
   font-size: var(--fs-sm);
   line-height: 1.5;
 }
+
+/* ── Step ①: medical or other ──────────────────────────────── */
+
+.categoryStep {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.categoryQuestion {
+  margin: 0;
+  font-size: var(--fs-lg);
+  font-weight: 600;
+  color: var(--c-text);
+}
+
+.categoryChoices {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+/* A whole card is one button: choosing moves on, so it is an action, not a
+   radio. Icon in a round badge on the left, title and hint stacked beside it;
+   at 320 px with Extra large text the hint wraps under the title. */
+.categoryChoice {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 0.9rem;
+  row-gap: 0.15rem;
+  align-items: center;
+  width: 100%;
+  min-height: 4.5rem;
+  padding: 0.9rem 1rem;
+  text-align: start;
+  font: inherit;
+  color: var(--c-text);
+  background: var(--c-surface);
+  border: 1px solid var(--c-outline);
+  border-radius: var(--radius-lg);
+  cursor: pointer;
+  transition: background var(--transition);
+}
+.categoryChoice:hover {
+  background: color-mix(in srgb, var(--c-primary) 6%, var(--c-surface));
+}
+.categoryChoice:active {
+  background: color-mix(in srgb, var(--c-primary) 12%, var(--c-surface));
+}
+
+.categoryIcon {
+  box-sizing: content-box;
+  padding: 0.6rem;
+  border-radius: 50%;
+  color: var(--c-on-primary);
+  background: var(--c-primary);
+}
+
+/* Two rows (title, hint) only when there is a hint, so a lone title stays centred. */
+.categoryChoice:has(> .categoryHint) > .categoryIcon {
+  grid-row: span 2;
+}
+
+.categoryLabel {
+  font-weight: 600;
+  font-size: var(--fs-lg);
+}
+
+.categoryHint {
+  font-size: var(--fs-sm);
+  color: var(--c-text-3);
+}
+
+/* The chosen category above the form, with a way back to step ①. */
+.categoryChosen {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0;
+  color: var(--c-text-2);
+  font-weight: 600;
+}
+
+.categoryChange {
+  margin-inline-start: auto;
+}
+
+/* ── Step ②: the lookup while it runs, and what it said ───── */
+
+.lookupBusy {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 1.5rem 1rem;
+  text-align: center;
+  color: var(--c-text-2);
+}
+.lookupBusy p {
+  margin: 0;
+}
+
+.lookupNote {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.4rem;
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--c-text-2);
+}
+.lookupNoteIcon {
+  flex-shrink: 0;
+  margin-top: 0.15rem;
+}
+
+/* The barcode input and its scan button, side by side. */
+.codeRow {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+.codeRow > input {
+  flex: 1;
+  min-width: 0;
+}
+.codeRow .buttonSpinner {
+  width: 1rem;
+  height: 1rem;
+  margin: 0;
+}

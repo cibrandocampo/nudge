@@ -9,7 +9,7 @@
  */
 
 import { test, expect } from '@playwright/test'
-import { login, loginAs, ensureContact, goToInventory, SEED } from './helpers.js'
+import { chooseStockCategory, login, loginAs, ensureContact, goToInventory, SEED } from './helpers.js'
 import path from 'path'
 import fs from 'fs'
 
@@ -58,6 +58,7 @@ test('shared stock in a group is visible to recipient (grouped-stock bug)', asyn
   // ── 4. Create a stock item and assign the category inline ──────────────
   await page.getByRole('button', { name: '+ New' }).click()
   await expect(page).toHaveURL('/inventory/new')
+  await chooseStockCategory(page)
   await page.getByPlaceholder(/ibuprofen/i).fill(stockName)
   await page.getByRole('button', { name: groupName }).click()
   await page.getByRole('button', { name: 'Create' }).click()

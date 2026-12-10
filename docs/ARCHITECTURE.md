@@ -104,7 +104,8 @@ RoutineEntry
  └── routine, created_at, notes
 
 Stock
- ├── name, gtin, default_lot_quantity
+ ├── name, gtin, default_lot_quantity       (always 1 for a container stock)
+ ├── category (medical / other)             (decides the form: only a medicine has a national code)
  ├── kind (units / container)               (a bottle product: open bottles carry a level; locked once it has history)
  ├── use_within_days, use_within_set        (period after opening; set + no days = no limit)
  ├── container_offer_pending                (ask the owner: track it by bottle? use within …?)
@@ -210,6 +211,27 @@ and fields, and it returns the standard shape of `clients/types.py`.
 - **Upgrade.** Existing stocks are linked once with `link_regulatory_stocks`
   (see `docs/upgrade.md`).
 
+### Product lookup (CIMA, Open Food Facts)
+
+Creating a stock asks first what it is (medical or other); with a camera, the
+pack is scanned and `GET /api/stock/lookup/` proposes the rest before the stock
+exists. The stock form's scan button beside the barcode does the same on create
+and edit (on edit, a dialog lists each proposed change to take or leave).
+
+- **Medical.** The CN comes from an NTIN or the scanned AI 712; CIMA answers
+  through `lookup_presentation` (a presentation already stored is not fetched
+  again): the presentation's name, the kind (bottle or units) and the period
+  after opening.
+- **Other, or a code CIMA does not know.** Open Food Facts (Food, Beauty,
+  Products databases, in that order; a 404 means "try the next one"), from the
+  backend only (`apps/routines/clients/openfoodfacts.py`): a name, never
+  imposed. A CN does not mean a medicine: parapharmacy and biocides carry one
+  that CIMA does not know.
+- **Never an error.** An upstream that is off or down answers `unavailable`,
+  and the name is typed by hand. `PRODUCT_LOOKUP_ENABLED=False` keeps the
+  backend off Open Food Facts (CI, E2E, tests); its own throttle
+  (`product_lookup`) limits each user.
+
 ### Inventory — FEFO
 
 When a routine is logged, stock is decremented using FEFO (First Expired, First Out). The order lives in one place, `Stock.consumable_lots()`:
@@ -297,6 +319,7 @@ The legacy endpoint `POST /api/auth/token/` (username + password) is kept operat
 | GET | `/api/entries/` | Global history |
 | GET/POST/PATCH/DELETE | `/api/stock/` | Inventory CRUD |
 | POST/PATCH/DELETE | `/api/stock/{id}/lots/` | Lot management |
+| GET | `/api/stock/lookup/` | `?category=&gtin=&cn=`: what the stock form can prefill (CIMA, Open Food Facts); throttled per user |
 | GET | `/api/stock/{id}/regulatory/` | Official medicine data: supply problems, safety notices, agency link |
 | POST | `/api/stock/{id}/regulatory/refresh/` | Owner: fetch again and re-ask the official-name question (`202`) |
 | POST | `/api/stock/{id}/regulatory/name-offer/` | Owner: `{accept}` — adopt or decline the official name |

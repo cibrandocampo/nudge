@@ -220,6 +220,18 @@ calls it, so it needs outbound HTTPS to `cima.aemps.es`.
 |----------|---------|-------------|
 | `REGULATORY_FETCH_ENABLED` | `True` | Whether the backend may call CIMA. Only the network is gated: national codes are still parsed and validated when it is `False`. Set it to `False` where no outbound access is wanted (CI and E2E run with it off). Always off during the backend test run. |
 
+## Product lookup (Open Food Facts)
+
+When a non-medical stock is created by scanning its barcode (or a medical one
+that CIMA does not know, such as parapharmacy), the backend asks Open Food Facts
+and its sister databases Open Beauty Facts and Open Products Facts for the
+product name. It needs outbound HTTPS to `world.openfoodfacts.org`,
+`world.openbeautyfacts.org` and `world.openproductsfacts.org`.
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `PRODUCT_LOOKUP_ENABLED` | `True` | Whether the backend may call Open Food Facts. Only the barcode is sent, never who looked it up. When `False` the stock form still works and the name is typed by hand. CI and E2E run with it off; always off during the backend test run. |
+
 ## Docker / Infrastructure
 
 | Variable | Default | Description |

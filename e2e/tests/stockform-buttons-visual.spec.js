@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { loginAsUser1 } from './helpers/session.js'
+import { chooseStockCategory } from './helpers/stocks.js'
 
 /**
  * Measures the three secondary buttons on /inventory/new to confirm they
@@ -9,6 +10,7 @@ import { loginAsUser1 } from './helpers/session.js'
 test('StockFormPage: Share with, Add batch and Cancel render the same size', async ({ page }) => {
   await loginAsUser1(page)
   await page.goto('/inventory/new')
+  await chooseStockCategory(page)
 
   const shareBtn = page.getByRole('button', { name: /share with/i })
   const addBatchBtn = page.getByRole('button', { name: /add batch/i })

@@ -1,4 +1,5 @@
 import cx from '../utils/cx'
+import Icon from './Icon'
 import s from './OptionCards.module.css'
 
 /**
@@ -7,13 +8,14 @@ import s from './OptionCards.module.css'
  * radio is the source of truth, visually hidden; the chosen card is filled.
  *
  * Each radio is named by its title only (`aria-label`), so the hint does not
- * leak into its accessible name.
+ * leak into its accessible name. An option may carry an icon (a product's type,
+ * drawn as in the creation's first step); it is decorative.
  *
  * @param {object} props
  * @param {string} props.name the radios' shared name
  * @param {string} props.label the group's accessible name
  * @param {string} props.value the chosen option
- * @param {{value: string, label: string, hint?: string}[]} props.options
+ * @param {{value: string, label: string, hint?: string, icon?: string}[]} props.options
  * @param {(value: string) => void} props.onChange
  * @param {boolean} [props.disabled]
  */
@@ -23,7 +25,12 @@ export default function OptionCards({ name, label, value, options, onChange, dis
       {options.map((option) => (
         <label
           key={option.value}
-          className={cx(s.option, value === option.value && s.optionActive, disabled && s.optionDisabled)}
+          className={cx(
+            s.option,
+            option.icon && s.optionWithIcon,
+            value === option.value && s.optionActive,
+            disabled && s.optionDisabled,
+          )}
         >
           <input
             type="radio"
@@ -34,6 +41,7 @@ export default function OptionCards({ name, label, value, options, onChange, dis
             disabled={disabled}
             onChange={() => onChange(option.value)}
           />
+          {option.icon && <Icon name={option.icon} className={s.optionIcon} />}
           <span className={s.optionLabel}>{option.label}</span>
           {option.hint && <span className={s.optionHint}>{option.hint}</span>}
         </label>

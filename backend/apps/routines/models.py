@@ -49,6 +49,10 @@ class Stock(models.Model):
         UNITS = "units", "Units"
         CONTAINER = "container", "Container"
 
+    class Category(models.TextChoices):
+        MEDICAL = "medical", "Medical"
+        OTHER = "other", "Other"
+
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
@@ -111,6 +115,10 @@ class Stock(models.Model):
     # How the stock is counted: whole units, or bottles/tubes whose open ones
     # carry a level (docs/plans/container-stocks.md). Locked once there is history.
     kind = models.CharField(max_length=16, choices=Kind.choices, default=Kind.UNITS)
+    # Medical or another product, asked when the stock is created
+    # (docs/plans/guided-stock-creation.md). Decides which fields the forms show;
+    # an `other` stock never holds a national code.
+    category = models.CharField(max_length=16, choices=Category.choices, default=Category.OTHER)
     # Use within N days after opening, confirmed by the owner. `use_within_set`
     # with no days means "no limit after opening"; unset means "not known yet".
     use_within_days = models.PositiveIntegerField(null=True, blank=True, validators=[MinValueValidator(1)])

@@ -3,9 +3,23 @@ import { SEED } from './constants.js'
 import { stockCard } from './locators.js'
 import { chooseFromMoreMenu, enterEditMode, goToInventory, goToStockDetail } from './navigation.js'
 
+// Creating a stock starts with step ①: what the product is. Medical shows the
+// full form (GTIN and national code); other hides the national code. Where the
+// browser has a camera (specs launched with the fake one) step ② asks for the
+// pack: these flows fill the form by hand.
+export async function chooseStockCategory(page, category = 'medical') {
+  await page.getByTestId(`stock-category-${category}`).click()
+  const name = page.getByPlaceholder(/ibuprofen/i)
+  const byHand = page.getByTestId('stock-pack-manual')
+  await expect(name.or(byHand)).toBeVisible()
+  if (await byHand.isVisible()) await byHand.click()
+  await expect(name).toBeVisible()
+}
+
 export async function createStock(page, { name }) {
   await goToInventory(page)
   await page.getByRole('button', { name: '+ New' }).click()
+  await chooseStockCategory(page)
   await page.getByPlaceholder(/ibuprofen/i).fill(name)
   await page.getByRole('button', { name: 'Create' }).click()
   // Create navigates to the detail page — go back to the list before returning.
@@ -117,4 +131,17 @@ export async function shareStockWith(page, stockKeyOrName, username) {
   await expect(dialog).toBeHidden()
   await page.getByRole('button', { name: 'Save' }).click()
   await page.waitForURL(/\/inventory\/\d+$/)
+}
+
+/** The new stock form at step ②: "+ New", then the category. */
+export async function startNewStock(page, category) {
+  await goToInventory(page)
+  await page.getByRole('button', { name: '+ New' }).click()
+  await page.getByTestId(`stock-category-${category}`).click()
+}
+
+/** Step ② with a fake camera: scan, then wait for the lookup to hand over the form. */
+export async function scanThePack(page) {
+  await page.getByTestId('stock-pack-scan').click()
+  await expect(page.getByPlaceholder(/ibuprofen/i)).toBeVisible({ timeout: 20_000 })
 }

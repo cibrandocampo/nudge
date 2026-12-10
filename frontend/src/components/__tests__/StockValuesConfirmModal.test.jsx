@@ -132,4 +132,48 @@ describe('StockValuesConfirmModal — reuse for the official-name offer (T112)',
     fireEvent.keyDown(document, { key: 'Escape' })
     expect(onCancel).toHaveBeenCalledTimes(1)
   })
+
+  describe('selectable (the scan review)', () => {
+    const rows = [
+      { field: 'name', current: 'Hidroferol gotas', next: 'HIDROFEROL 0,1 mg/ml' },
+      { field: 'kind', current: 'In units', next: 'By bottle or tube' },
+      { field: 'use_within', current: '', next: '4 weeks' },
+    ]
+
+    it('starts with every row checked and confirms the ones left checked, in order', () => {
+      const onConfirm = vi.fn()
+      renderModal(rows, { selectable: true, onConfirm })
+      const boxes = screen.getAllByRole('checkbox')
+      expect(boxes).toHaveLength(3)
+      boxes.forEach((box) => expect(box).toBeChecked())
+
+      fireEvent.click(screen.getByTestId('stock-values-pick-kind'))
+      fireEvent.click(screen.getByTestId('stock-values-pick-kind'))
+      fireEvent.click(screen.getByTestId('stock-values-pick-name'))
+      fireEvent.click(screen.getByTestId('stock-values-update'))
+      expect(onConfirm).toHaveBeenCalledWith(['kind', 'use_within'])
+    })
+
+    it('labels the new fields and shows a blank current value as a dash', () => {
+      renderModal(rows, { selectable: true })
+      const [, kind, period] = screen.getAllByTestId('stock-values-row')
+      expect(kind).toHaveTextContent('How is it counted?')
+      expect(within(period).getByTestId('stock-values-current')).toHaveTextContent('—')
+      expect(period).toHaveTextContent('Use within, once opened')
+    })
+
+    it('takes its own button labels', () => {
+      renderModal(rows, { selectable: true, confirmLabel: 'stockForm.scanReviewApply', cancelLabel: 'common.cancel' })
+      expect(screen.getByTestId('stock-values-update')).toHaveTextContent('Apply')
+      expect(screen.getByTestId('stock-values-keep')).toHaveTextContent('Cancel')
+    })
+  })
+
+  it('without selectable, has no checkboxes and confirms with no arguments', () => {
+    const onConfirm = vi.fn()
+    renderModal([{ field: 'name', current: 'a', next: 'b' }], { onConfirm })
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByTestId('stock-values-update'))
+    expect(onConfirm).toHaveBeenCalledWith()
+  })
 })

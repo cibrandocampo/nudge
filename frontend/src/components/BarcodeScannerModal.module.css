@@ -79,3 +79,12 @@
   gap: 0.4rem;
   margin: 0.75rem auto 0;
 }
+
+/* A plain barcode is wide and short: the reticle matches the band decoded for
+ * it (`BAND_WIDTH_RATIO` × `BAND_HEIGHT_RATIO` in BarcodeScannerModal.jsx). */
+.reticleBand {
+  top: 32.5%;
+  left: 5%;
+  width: 90%;
+  height: 35%;
+}

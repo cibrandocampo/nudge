@@ -181,6 +181,7 @@ jobs:
           DJANGO_DEBUG=True
           E2E_SEED_ALLOWED=true
           REGULATORY_FETCH_ENABLED=false
+          PRODUCT_LOOKUP_ENABLED=false
           ADMIN_USERNAME=admin
           ADMIN_EMAIL=admin@example.com
           ADMIN_PASSWORD=adminpass
