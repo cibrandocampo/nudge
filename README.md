@@ -67,9 +67,11 @@ What makes it more than a checklist:
   up — medicines, but also filters, batteries or toiletries. A new product
   starts with what it is (a medicine or something else); scan its pack and the
   form fills itself in: from CIMA for a medicine (official name, counted by
-  units or by bottle, how long it lasts once opened), from Open Food Facts for
-  the rest (a name to check). On an existing product, the scan button beside
-  the barcode shows what the scan would change and lets you pick.
+  units or by bottle, how long it lasts once opened), and a name to check from
+  Open Food Facts for the rest when it knows the product (mostly food; for
+  anything else you type the name once, and the code is kept). On an existing
+  product, the scan button beside the barcode shows what the scan would change
+  and lets you pick.
 - **Scan the box.** Point the camera at the DataMatrix on the packaging and the
   batch, its expiry and the product code fill themselves in — or type them, for
   the boxes where the print is scratched or there is no camera to hand. A pack

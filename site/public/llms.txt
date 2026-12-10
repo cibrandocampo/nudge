@@ -12,7 +12,7 @@ Nudge is a self-hosted progressive web app that helps households and small teams
 - Inventory: attach consumables to routines, FEFO lot selection, expiry warnings 30 days out
 - Bottles: syrups, eye drops, sprays and creams tracked per open bottle with a fuel-gauge level, a run-out estimate and a discard-by date after opening
 - Official medicine data (Spain): a stock linked to CIMA (AEMPS) by its national code shows the leaflet, supply problems and safety notices
-- Guided product creation: a new product starts as a medicine or another product; scanning its barcode fills the form in from CIMA (medicines) or Open Food Facts (the rest), for the user to check
+- Guided product creation: a new product starts as a medicine or another product; scanning its barcode fills the form in from CIMA (medicines) or Open Food Facts (mostly food; other products are named by hand), for the user to check
 - Sharing: share routines and stock items with household contacts
 - Languages: English, Spanish, Galician (auto-detected from browser, overridable per user)
 - License: MIT — free to use, modify, and self-host

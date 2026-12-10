@@ -17,6 +17,8 @@ apply on start.
   allows only listed hosts, add them, or set `PRODUCT_LOOKUP_ENABLED=False` to
   keep the backend off them: the name is then typed by hand. See
   [configuration.md](configuration.md#product-lookup-open-food-facts).
+  Open Food Facts mostly knows food: for toiletries, cleaning products or
+  filters the name is usually typed by hand (#231).
 - **Python 3.14.** The backend image moves from Python 3.13 to 3.14. Nothing to
   do: the interpreter ships inside the image.
 
