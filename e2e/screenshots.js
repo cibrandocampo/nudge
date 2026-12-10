@@ -2,7 +2,7 @@
 /*
  * Regenerate docs/screenshots/*.png for the README and the landing.
  *
- * Sixteen scenes captured in a single run from the unified seed
+ * Seventeen scenes captured in a single run from the unified seed
  * fixture (`manage.py seed` — cibran + maria + laura, 15 stocks,
  * 11 routines). Seeding is the Makefile target's
  * responsibility — this script only logs in and captures.
@@ -16,7 +16,7 @@
  * Scenes: login, dashboard, dashboard-sharing, routine-detail,
  * new-routine, inventory, stock-detail, bottles, history, settings,
  * shared-dashboard, offline-banner, conflict-modal, lot-selection,
- * scan-lot, pending-actions.
+ * scan-lot, new-stock-lookup, pending-actions.
  *
  * Every scene but `pending-actions` runs on a set-up device (`setUpDevice`):
  * installed, notifications on, so the «pending actions» notice stays away.
@@ -457,7 +457,33 @@ async function main() {
     await pageS.close()
     await context.unroute('**/*.wasm', holdWasm)
 
-    // 15. The «pending actions» notice, on a device not set up yet: the app
+    // 16. Guided creation, the form once the pack is scanned: a medicine's
+    //     EAN-13 (Hidroferol, a seed stock with recorded CIMA data, so the
+    //     proposal is the same with or without network). Launch flags are per
+    //     browser, so this camera needs its own.
+    const lookupCamera = await buildFakeCameraVideo({ bcid: 'ean13', text: '8470009345549' })
+    const browserL = await chromium.launch({ args: fakeCameraArgs(lookupCamera) })
+    try {
+      const contextG = await browserL.newContext({
+        viewport: { width: 390, height: 844 },
+        locale: 'en-US',
+        hasTouch: true,
+        isMobile: true,
+      })
+      await setUpDevice(contextG)
+      const pageF = await contextG.newPage()
+      await login(pageF, USER_EMAIL, PASS)
+      await pageF.goto(`${BASE}/inventory`)
+      await pageF.getByRole('button', { name: '+ New' }).click()
+      await pageF.getByTestId('stock-category-medical').click()
+      await pageF.getByTestId('stock-pack-scan').click()
+      await pageF.getByTestId('lookup-note').waitFor({ timeout: 20_000 })
+      await screenshot(pageF, 'new-stock-lookup')
+    } finally {
+      await browserL.close()
+    }
+
+    // 17. The «pending actions» notice, on a device not set up yet: the app
     //     says what is missing for reminders to work (install, notifications).
     const contextNew = await browser.newContext({
       viewport: { width: 390, height: 844 },
