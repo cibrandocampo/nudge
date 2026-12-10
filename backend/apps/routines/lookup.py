@@ -41,7 +41,7 @@ def lookup_product(category, gtin, cn):
             national_code = derived[0]
             try:
                 presentation = regulatory_services.lookup_presentation(national_code)
-            except (FetchDisabled, UpstreamUnavailable):
+            except FetchDisabled, UpstreamUnavailable:
                 unavailable = True
             else:
                 if presentation.fetch_status == Presentation.FetchStatus.OK and presentation.medicine_id:
@@ -60,7 +60,7 @@ def lookup_product(category, gtin, cn):
     if gtin:
         try:
             product = openfoodfacts.lookup(gtin)
-        except (openfoodfacts.LookupDisabled, openfoodfacts.LookupUnavailable):
+        except openfoodfacts.LookupDisabled, openfoodfacts.LookupUnavailable:
             unavailable = True
         else:
             if product is not None:

@@ -56,7 +56,7 @@ Browser / Mobile
 | Database | PostgreSQL | 17 |
 | Task queue | Celery + Redis | Celery 5.6, Redis 8 (redis-py 8.2) |
 | Push | Web Push API / VAPID (pywebpush) | 2.x |
-| Runtime | Python 3.13, Node 24 | — |
+| Runtime | Python 3.14, Node 24 | — |
 | Testing (backend) | unittest + coverage.py | — |
 | Testing (frontend) | Vitest + Testing Library + MSW | Vitest 5.x |
 | Linting (backend) | ruff (check + format) | 0.15+ |
@@ -526,7 +526,7 @@ The frontend Dockerfile is multi-stage:
 1. **builder** — Node 24, runs `npm run build`, produces `dist/`
 2. **prod** — nginx:alpine, serves `dist/` and proxies `/api/` to `backend:8000`
 
-The backend Dockerfile uses Python 3.13-slim with a non-root user (`appuser`, uid 1001). `collectstatic` runs at image build time (baked into the image). The entrypoint runs `migrate` and `ensure_admin` before handing off to Gunicorn. Gunicorn options that must hold whatever command a compose file passes live in `backend/gunicorn.conf.py`, which Gunicorn loads from its working directory: it disables the `gunicornc` control socket, which cannot be created in the read-only container.
+The backend Dockerfile uses Python 3.14-slim with a non-root user (`appuser`, uid 1001). `collectstatic` runs at image build time (baked into the image). The entrypoint runs `migrate` and `ensure_admin` before handing off to Gunicorn. Gunicorn options that must hold whatever command a compose file passes live in `backend/gunicorn.conf.py`, which Gunicorn loads from its working directory: it disables the `gunicornc` control socket, which cannot be created in the read-only container.
 
 ### Development (`dev/docker-compose.yml`)
 
@@ -603,7 +603,7 @@ bash scripts/install-hooks.sh   # one-time setup
 
 ### `ci.yml` — runs on every push to `main`, every PR, and on release
 
-1. **test-backend** — Python 3.13, spins up PostgreSQL 17 + Redis 8 as services, runs ruff (check + format), then `python manage.py test` with coverage. Uploads report to Codecov (flag: `backend`).
+1. **test-backend** — Python 3.14, spins up PostgreSQL 17 + Redis 8 as services, runs ruff (check + format), then `python manage.py test` with coverage. Uploads report to Codecov (flag: `backend`).
 2. **test-frontend** — Node 24, runs ESLint (`--max-warnings 0`), Prettier check, then `npm run test:coverage`. Uploads coverage to Codecov (flag: `frontend`).
 3. **build-backend** — Docker multi-arch build (`linux/amd64` + `linux/arm64`), pushed to `cibrandocampo/nudge-backend`. Requires both test jobs to pass.
 4. **build-frontend** — Same, pushed to `cibrandocampo/nudge-frontend`.

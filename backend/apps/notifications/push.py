@@ -236,7 +236,7 @@ def notify_due(routine, *, target_user=None):
             user_tz = ZoneInfo(user.timezone)
             next_due = routine.next_due_at()
             time_str = next_due.astimezone(user_tz).strftime("%H:%M") if next_due else ""
-        except (ZoneInfoNotFoundError, ValueError):
+        except ZoneInfoNotFoundError, ValueError:
             time_str = ""
         body = _m(user, "due_body", time=time_str) if time_str else ""
     send_push_notification(
