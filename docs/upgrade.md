@@ -1,5 +1,25 @@
 # Upgrading Nudge
 
+## v2.12.x → v2.13.0 — guided product creation
+
+Nothing to do: `docker compose pull && docker compose up -d`. The migrations
+apply on start.
+
+- **Every product gets a category, medicine or other.** A product with a
+  national code becomes a medicine; the rest become other products. A medicine
+  you typed by hand without a code lands in "other": that only changes which
+  fields its edit form shows (no national code), and you can switch it in the
+  form. Every product tracked by bottle gets a default of one bottle per batch.
+- **New outbound hosts.** Scanning a non-medical pack (or a medicine CIMA does
+  not know) asks Open Food Facts for its name, over HTTPS to
+  `world.openfoodfacts.org`, `world.openbeautyfacts.org` and
+  `world.openproductsfacts.org`. Only the barcode is sent. If your firewall
+  allows only listed hosts, add them, or set `PRODUCT_LOOKUP_ENABLED=False` to
+  keep the backend off them: the name is then typed by hand. See
+  [configuration.md](configuration.md#product-lookup-open-food-facts).
+- **Python 3.14.** The backend image moves from Python 3.13 to 3.14. Nothing to
+  do: the interpreter ships inside the image.
+
 ## v2.11.x → v2.12.0 — every use of a product in its history
 
 Nothing to do: `docker compose pull && docker compose up -d`.
