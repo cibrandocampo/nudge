@@ -87,7 +87,7 @@ as in add-lot); otherwise step ① leads straight to the form. A "Change" link o
 
 | Category · scan | Lookup | Form |
 |---|---|---|
-| Medical · CN found in CIMA | `Presentation` fetched now if it has no baseline | Name = presentation name; kind and use-within from the medicine's form (`is_container_form`, suggested period); CN locked; GTIN kept |
+| Medical · CN found in CIMA | `Presentation` fetched now if it has no baseline | Name = the medicine's official name; kind and use-within from the medicine's form (`is_container_form`, suggested period); CN locked; GTIN kept |
 | Medical · CN not in CIMA (parapharmacy) | then Open Food Facts with the GTIN, if there is one | CN kept; name proposed if Open Food Facts has one, otherwise empty with a short note; kind asked |
 | Medical · code with no CN (no NTIN, no AI 712) | Open Food Facts with the GTIN | Same as the row above, without a CN |
 | Other · found | Open Food Facts | Name proposed; GTIN kept; kind asked |
@@ -285,8 +285,10 @@ taken while building:
 - **The type on edit** is a radio group with the icons of step ① (`OptionCards` gained an optional
   icon). Turning a medicine with a CN into another product warns that saving drops the code and the
   CIMA information. A stock cached by an older release falls back to the migration's rule.
-- **The lookup proposes the presentation's name** (pack included, e.g. "…, 1 frasco de 10 ml"), not
-  the medicine's official name; the owner edits it like any typed name.
+- **The lookup proposes the medicine's official name** (changed after the v2.13.0 real-phone pass):
+  it first proposed the presentation's name, pack included, which the product page then offered to
+  replace with the official one, and a re-scan proposed back: the name flipped. The owner edits it
+  like any typed name.
 - **E2E: three spec files**, one fake camera each, because Playwright cannot change launch options
   inside a `describe`. The dev stack has both lookups on and CI has them off, so a code no source
   knows is asserted only through what both share (a note, an empty name).

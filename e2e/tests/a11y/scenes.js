@@ -547,7 +547,7 @@ export const SCENES = [
             found: true,
             unavailable: false,
             national_code: '934554',
-            name: 'HIDROFEROL 0,1 mg/ml GOTAS ORALES EN SOLUCION , 1 frasco de 10 ml',
+            name: SEED.regulatory.hidroferol.officialName,
             kind: 'container',
             use_within_days: 28,
             use_within_no_limit: false,
