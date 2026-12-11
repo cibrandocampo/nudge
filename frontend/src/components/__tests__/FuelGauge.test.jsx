@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import FuelGauge from '../FuelGauge'
@@ -60,6 +60,21 @@ describe('FuelGauge — dial', () => {
     expect(vibrate).toHaveBeenCalledWith(40)
     expect(onChange).not.toHaveBeenCalled()
     fireEvent.pointerUp(slider, { pointerId: 1, ...AT[4] })
+    expect(onChange).toHaveBeenCalledTimes(1)
+    expect(onChange).toHaveBeenCalledWith(4)
+  })
+
+  it('a release right after the last move commits that move, even before a re-render (#223)', () => {
+    // A fast drag under load: the release can arrive before React has rendered
+    // the last move. It must commit where the finger was, not the level the
+    // previous render knew (here ¾, the stored value, which would save nothing).
+    const { slider, onChange } = renderDial({ value: 3 })
+    fireEvent.pointerDown(slider, { pointerId: 1, ...AT[2] })
+    fireEvent.pointerMove(slider, { pointerId: 1, ...AT[3] })
+    act(() => {
+      fireEvent.pointerMove(slider, { pointerId: 1, ...AT[4] })
+      fireEvent.pointerUp(slider, { pointerId: 1, ...AT[4] })
+    })
     expect(onChange).toHaveBeenCalledTimes(1)
     expect(onChange).toHaveBeenCalledWith(4)
   })
