@@ -89,8 +89,12 @@ function Dial({ level, small = false }) {
  */
 export default function FuelGauge({ value, onChange, legend, disabled = false }) {
   const { t } = useTranslation()
-  // While dragging, the level under the finger; committed on release.
+  // While dragging, the level under the finger; committed on release. The ref
+  // holds the latest one for the handlers: a fast release can arrive before
+  // React renders the last move, and the render's copy would be one step behind
+  // (#223).
   const [dragLevel, setDragLevel] = useState(null)
+  const dragLevelRef = useRef(null)
   const dragging = useRef(false)
   const level = dragLevel ?? value
 
@@ -109,8 +113,10 @@ export default function FuelGauge({ value, onChange, legend, disabled = false })
   }
 
   const moveTo = (next) => {
-    if (next === level) return
-    vibrateTick(Math.abs(next - level))
+    const current = dragLevelRef.current ?? value
+    if (next === current) return
+    vibrateTick(Math.abs(next - current))
+    dragLevelRef.current = next
     setDragLevel(next)
   }
 
@@ -130,7 +136,8 @@ export default function FuelGauge({ value, onChange, legend, disabled = false })
   const onPointerEnd = (event) => {
     if (!dragging.current) return
     dragging.current = false
-    const final = event.type === 'pointercancel' ? value : (dragLevel ?? value)
+    const final = event.type === 'pointercancel' ? value : (dragLevelRef.current ?? value)
+    dragLevelRef.current = null
     setDragLevel(null)
     commit(final)
   }
