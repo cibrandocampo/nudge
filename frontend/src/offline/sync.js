@@ -150,11 +150,16 @@ function queryKeysForResource(resourceKey) {
         ['routine-entries', id],
         ['entries'],
         ['stock-consumptions'],
+        // A log takes units off the linked product: the inventory and its page
+        // (the prefix covers ['stock', id]), as `useLogRoutine` does online (#218).
+        ['stock'],
       ]
     case 'stock':
       return [['dashboard'], ['stock'], ['stock', id], ['stock-consumptions'], ['stock-lots', id]]
     case 'entry':
-      return [['entries'], ['routine-entries'], ['stock-consumptions']]
+      // An Undo gives the units back and moves the routine's next due date, as
+      // `useUndoLogRoutine` refreshes online (#218).
+      return [['entries'], ['routine-entries'], ['stock-consumptions'], ['stock'], ['dashboard'], ['routines']]
     case 'consumption':
       return [['stock-consumptions']]
     case 'me':
