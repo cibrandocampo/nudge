@@ -835,6 +835,8 @@ describe('offline sync worker', () => {
           ['entries'],
           // The log made a consumption: the product's history changed too.
           ['stock-consumptions'],
+          // ...and its quantity: the inventory and the product page (#218).
+          ['stock'],
         ]),
       )
       // The blanket "no queryKey" call is the old behaviour we removed.
@@ -849,7 +851,10 @@ describe('offline sync worker', () => {
       await processQueue()
 
       const calls = qc.invalidateQueries.mock.calls.map(([arg]) => arg.queryKey)
-      expect(calls).toEqual(expect.arrayContaining([['entries'], ['stock-consumptions']]))
+      // The Undo gives the units back and moves the routine's next due date (#218).
+      expect(calls).toEqual(
+        expect.arrayContaining([['entries'], ['stock-consumptions'], ['stock'], ['dashboard'], ['routines']]),
+      )
     })
 
     it('falls back to dashboard when resourceKey is missing', async () => {
@@ -1090,7 +1095,19 @@ describe('offline sync worker', () => {
 
     it.each([
       ['stock:4', [['dashboard'], ['stock'], ['stock', 4], ['stock-consumptions'], ['stock-lots', 4]]],
-      ['entry:4', [['entries'], ['routine-entries'], ['stock-consumptions']]],
+      [
+        'routine:4',
+        [
+          ['dashboard'],
+          ['routines'],
+          ['routine', 4],
+          ['routine-entries', 4],
+          ['entries'],
+          ['stock-consumptions'],
+          ['stock'],
+        ],
+      ],
+      ['entry:4', [['entries'], ['routine-entries'], ['stock-consumptions'], ['stock'], ['dashboard'], ['routines']]],
       ['consumption:4', [['stock-consumptions']]],
     ])('a drained "%s" entry invalidates exactly its keys', async (resourceKey, keys) => {
       const qc = fakeQueryClient()

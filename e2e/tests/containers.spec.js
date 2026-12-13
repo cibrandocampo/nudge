@@ -27,6 +27,21 @@ const bottles = (page) => page.getByTestId('open-container')
 const dial = (page, name) => page.getByRole('slider', { name: `How much is left in ${name}` })
 const isLevelPatch = (r) => /\/stock\/\d+\/containers\/\d+\/$/.test(r.url()) && r.request().method() === 'PATCH'
 
+/**
+ * The element's box once the page has stopped moving it. The product page
+ * keeps growing above the dials while the CIMA details load (47 px here), so a
+ * box read too early sends the finger above the dial and nothing is saved (#223).
+ */
+async function settledBox(locator) {
+  let previous = await locator.boundingBox()
+  for (;;) {
+    await locator.page().waitForTimeout(150)
+    const box = await locator.boundingBox()
+    if (box.x === previous.x && box.y === previous.y && box.height === previous.height) return box
+    previous = box
+  }
+}
+
 /** Touch-drag from one point to another in `steps` moves, then lift. */
 async function drag(page, from, to, steps = 10) {
   const cdp = await page.context().newCDPSession(page)
@@ -62,7 +77,7 @@ test.describe('Container stocks', () => {
     await goToStockDetail(page, 'emadine')
     const gauge = dial(page, EMADINE.home.label)
     await gauge.evaluate((el) => el.scrollIntoView({ block: 'center' }))
-    const box = await gauge.boundingBox()
+    const box = await settledBox(gauge)
     let patches = 0
     page.on('request', (r) => {
       if (/\/containers\/\d+\/$/.test(r.url()) && r.method() === 'PATCH') patches += 1
@@ -115,7 +130,7 @@ test.describe('Container stocks', () => {
     })
     const link = row.getByTestId('row-open-detail')
     await link.evaluate((el) => el.scrollIntoView({ block: 'center' }))
-    const box = await link.boundingBox()
+    const box = await settledBox(link)
     const y = box.y + box.height / 2
     await drag(page, { x: box.x + box.width / 3, y }, { x: box.x + box.width / 3 + 240, y }, 12)
     await expect(page.getByTestId('container-sheet')).toBeVisible()
