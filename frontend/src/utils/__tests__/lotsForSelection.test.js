@@ -2,12 +2,16 @@ import { QueryClient } from '@tanstack/react-query'
 import { describe, expect, it } from 'vitest'
 import {
   allocateFromGroup,
+  asksForSerial,
+  bulkQuantity,
   consumptionOrder,
   expiryToday,
   findCachedStock,
   groupLots,
   lotsForSelection,
   needsLotChoice,
+  needsPackChoice,
+  packChoiceCount,
   routineLotDecision,
 } from '../lotsForSelection'
 
@@ -137,6 +141,12 @@ describe('lotsForSelection', () => {
           { lot_id: 1, quantity: 1 },
           { lot_id: 2, quantity: 2 },
         ],
+        // A stock that does not ask for the serial: no packs, every row is bulk.
+        packs: [],
+        bulk: [
+          { lot_id: 1, quantity: 1 },
+          { lot_id: 2, quantity: 2 },
+        ],
       },
     ])
   })
@@ -249,6 +259,106 @@ describe('allocateFromGroup', () => {
       { lot_id: 3, quantity: 4 },
       { lot_id: 1, quantity: 2 },
     ])
+  })
+})
+
+// One unit per pack (a sensor): the serial is part of the choice (T259).
+describe('single-unit packs', () => {
+  const SENSORS = { kind: 'units', default_lot_quantity: 1 }
+  const sensor = (id, serial, overrides = {}) => ({
+    id,
+    quantity: 1,
+    expiry_date: '2027-01-01',
+    lot_number: 'A',
+    serial_number: serial,
+    created_at: `2026-01-0${id}`,
+    ...overrides,
+  })
+  const groupsOf = (lots, stock = SENSORS) => lotsForSelection({ ...stock, lots }, TODAY)
+
+  it('asks for the serial only for units with one unit per pack', () => {
+    expect(asksForSerial(SENSORS)).toBe(true)
+    expect(asksForSerial({ default_lot_quantity: 1 })).toBe(true)
+    expect(asksForSerial({ kind: 'units', default_lot_quantity: 30 })).toBe(false)
+    expect(asksForSerial({ kind: 'units', default_lot_quantity: null })).toBe(false)
+    expect(asksForSerial({ kind: 'container', default_lot_quantity: 1 })).toBe(false)
+    expect(asksForSerial(undefined)).toBe(false)
+  })
+
+  it('lists the packs of a group in consumption order and the unserialized rows as bulk', () => {
+    const [group] = groupsOf([sensor(3, 'SN-3'), sensor(1, 'SN-1'), sensor(4, ''), sensor(2, 'SN-2')])
+    expect(group.packs).toEqual([
+      { lot_id: 1, quantity: 1, serial_number: 'SN-1' },
+      { lot_id: 2, quantity: 1, serial_number: 'SN-2' },
+      { lot_id: 3, quantity: 1, serial_number: 'SN-3' },
+    ])
+    expect(group.bulk).toEqual([{ lot_id: 4, quantity: 1 }])
+    expect(packChoiceCount(group)).toBe(4)
+    expect(needsPackChoice(group)).toBe(true)
+    expect(bulkQuantity(group)).toBe(1)
+    expect(needsLotChoice([group])).toBe(true)
+  })
+
+  it('does not ask for a single pack and nothing else', () => {
+    const groups = groupsOf([sensor(1, 'SN-1')])
+    expect(needsPackChoice(groups[0])).toBe(false)
+    expect(needsLotChoice(groups)).toBe(false)
+  })
+
+  it('counts one pack plus unserialized rows as a choice', () => {
+    expect(needsLotChoice(groupsOf([sensor(1, 'SN-1'), sensor(2, '')]))).toBe(true)
+  })
+
+  it('does not ask when a group holds only unserialized rows', () => {
+    const groups = groupsOf([sensor(1, ''), sensor(2, '')])
+    expect(groups[0].packs).toEqual([])
+    expect(needsLotChoice(groups)).toBe(false)
+  })
+
+  it('ignores serials for a multi-unit product, an unknown units per pack and a bottle', () => {
+    const lots = [sensor(1, 'SN-1'), sensor(2, 'SN-2')]
+    for (const stock of [
+      { kind: 'units', default_lot_quantity: 30 },
+      { kind: 'units', default_lot_quantity: null },
+      { kind: 'container', default_lot_quantity: 1 },
+    ]) {
+      const groups = groupsOf(lots, stock)
+      expect(groups[0].packs).toEqual([])
+      expect(groups[0].bulk).toEqual(groups[0].rows)
+      expect(needsLotChoice(groups)).toBe(false)
+    }
+  })
+
+  it('does not offer an expired pack', () => {
+    const groups = groupsOf([sensor(1, 'SN-1'), sensor(2, 'SN-OLD', { expiry_date: '2026-05-01' })])
+    expect(groups.flatMap((g) => g.packs.map((p) => p.serial_number))).toEqual(['SN-1'])
+    expect(needsLotChoice(groups)).toBe(false)
+  })
+
+  it('allocates the chosen packs first, in the order given, then bulk', () => {
+    const [group] = groupsOf([sensor(1, 'SN-1'), sensor(2, 'SN-2'), sensor(3, 'SN-3'), sensor(4, '')])
+    expect(allocateFromGroup(group, 1, [2])).toEqual([{ lot_id: 2, quantity: 1 }])
+    expect(allocateFromGroup(group, 2, [3, 1])).toEqual([
+      { lot_id: 3, quantity: 1 },
+      { lot_id: 1, quantity: 1 },
+    ])
+    expect(allocateFromGroup(group, 2, [3])).toEqual([
+      { lot_id: 3, quantity: 1 },
+      { lot_id: 4, quantity: 1 },
+    ])
+    // "No serial": only the unserialized rows.
+    expect(allocateFromGroup(group, 1, [])).toEqual([{ lot_id: 4, quantity: 1 }])
+    // Without a choice, the consumption order as for any other stock.
+    expect(allocateFromGroup(group, 1)).toEqual([{ lot_id: 1, quantity: 1 }])
+  })
+
+  it('asks on a routine whose stock has one lot of two sensors; a bottle still logs', () => {
+    const routine = { id: 1, stock: 10, stock_usage: 1 }
+    const lots = [sensor(1, 'SN-1'), sensor(2, 'SN-2')]
+    expect(routineLotDecision(routine, { ...SENSORS, lots }, TODAY).action).toBe('ask')
+    expect(routineLotDecision(routine, { kind: 'container', default_lot_quantity: 1, lots }, TODAY)).toEqual({
+      action: 'log',
+    })
   })
 })
 

@@ -92,16 +92,34 @@ function collectGroups(lots) {
 }
 
 /**
+ * Whether consuming this stock asks which pack, by serial: one unit per pack.
+ *
+ * A sensor is its own box, so its serial identifies the unit used. A
+ * multi-unit box's serial is not on the unit, so it is never asked; a bottle
+ * stores `default_lot_quantity` 1 too and is excluded by its kind (a cached
+ * stock without `kind` counts as units). Mirrors `Stock.asks_for_serial` in
+ * `backend/apps/routines/models.py`.
+ */
+export function asksForSerial(stock) {
+  return stock?.kind !== 'container' && stock?.default_lot_quantity === 1
+}
+
+/**
  * Build the lot-selection list from a cached Stock object: what the user picks
  * from when a consumption needs a lot.
  *
- * The user is asked the **lot**, never the box: a unit carries its lot number
- * and expiry, not the serial of the box it came out of. So the list holds one
- * entry per `(lot_number, expiry_date)` group, and inside a group the units are
- * taken in consumption order — the opened box first (see `allocateFromGroup`).
+ * The user is asked the **lot**: a unit carries its lot number and expiry,
+ * not the serial of the box it came out of. So the list holds one entry per
+ * `(lot_number, expiry_date)` group, and inside a group the units are taken in
+ * consumption order — the opened box first (see `allocateFromGroup`).
  *
- * Expired and empty lots are not offered; groups and their rows follow
- * `consumptionOrder`.
+ * The exception is a stock that `asksForSerial` (one unit per pack, a sensor):
+ * there the box *is* the unit, so each group also lists its serialized rows as
+ * `packs` and the picker asks which one after the lot. `bulk` holds the rest
+ * of the group's rows (all of them when the stock does not ask).
+ *
+ * Expired and empty lots are not offered; groups, their rows, packs and bulk
+ * follow `consumptionOrder`.
  *
  * Derived from the cached stock so the lot selection modal works offline:
  * no extra HTTP call, and the stock's own cache (seeded by `useStockList()`
@@ -117,29 +135,60 @@ function collectGroups(lots) {
  *   expiry_date: string | null,
  *   quantity: number,
  *   rows: Array<{ lot_id: number, quantity: number }>,
+ *   packs: Array<{ lot_id: number, serial_number: string, quantity: number }>,
+ *   bulk: Array<{ lot_id: number, quantity: number }>,
  * }>}
  */
 export function lotsForSelection(stock, today) {
   if (!stock || !Array.isArray(stock.lots)) return []
 
-  return collectGroups(consumptionOrder(stock.lots, today)).map((group) => ({
-    key: group.key,
-    lot_number: group.lot_number,
-    expiry_date: group.expiry_date,
-    quantity: group.quantity,
-    rows: group.rows.map((lot) => ({ lot_id: lot.id, quantity: lot.quantity })),
-  }))
+  const withSerial = asksForSerial(stock)
+  const row = (lot) => ({ lot_id: lot.id, quantity: lot.quantity })
+  return collectGroups(consumptionOrder(stock.lots, today)).map((group) => {
+    const isPack = (lot) => withSerial && Boolean(lot.serial_number)
+    return {
+      key: group.key,
+      lot_number: group.lot_number,
+      expiry_date: group.expiry_date,
+      quantity: group.quantity,
+      rows: group.rows.map(row),
+      packs: group.rows.filter(isPack).map((lot) => ({ ...row(lot), serial_number: lot.serial_number })),
+      bulk: group.rows.filter((lot) => !isPack(lot)).map(row),
+    }
+  })
 }
 
 /**
- * Whether consuming from this stock needs the user to choose a lot: only when
- * there is more than one group to choose from. The same rule as the backend's
- * `requires_lot_selection` (`Stock.has_lot_choice()`).
+ * How many things a group offers to pick: each pack, plus one for its
+ * unserialized rows taken together ("No serial"). A group without packs is a
+ * single choice, as every group of a stock that does not ask for the serial.
+ */
+export function packChoiceCount(group) {
+  if (group.packs.length === 0) return 1
+  return group.packs.length + (group.bulk.length > 0 ? 1 : 0)
+}
+
+/** Whether picking this group still leaves a serial to choose. */
+export function needsPackChoice(group) {
+  return packChoiceCount(group) > 1
+}
+
+/** Units held by a group's unserialized rows. */
+export function bulkQuantity(group) {
+  return group.bulk.reduce((sum, row) => sum + row.quantity, 0)
+}
+
+/**
+ * Whether consuming from this stock needs the user to choose: more than one
+ * group, or one group with more than one pack to pick (`needsPackChoice`).
+ * The same rule as the backend's `requires_lot_selection`
+ * (`Stock.has_lot_choice()`), which counts serials only for a stock that
+ * asks for them.
  *
  * @param groups the result of `lotsForSelection`
  */
 export function needsLotChoice(groups) {
-  return groups.length > 1
+  return groups.length > 1 || groups.some(needsPackChoice)
 }
 
 /**
@@ -148,9 +197,10 @@ export function needsLotChoice(groups) {
  *
  * Decided from the cached stock, so it works offline:
  *
- *   - `{ action: 'ask', groups }` — more than one consumable lot: open the
- *     picker with `groups`;
- *   - `{ action: 'log' }` — one lot (or no stock): log without a selection and
+ *   - `{ action: 'ask', groups }` — more than one consumable lot, or one lot
+ *     with more than one sensor to pick (`needsLotChoice`): open the picker
+ *     with `groups`;
+ *   - `{ action: 'log' }` — one choice (or no stock): log without a selection and
  *     let the server apply the consumption order;
  *   - `{ action: 'insufficient' }` — the cached stock has nothing consumable
  *     left (only expired or empty lots): logging would be refused.
@@ -207,13 +257,22 @@ export function groupLots(lots, { minQuantity = 1 } = {}) {
  * holds a single unit, but the model does not forbid more, so the allocation
  * caps at each row's own quantity.
  *
+ * With `packIds` (the serials the user picked, as `lot_id`s) those packs go
+ * first, in the order given, and whatever is still needed comes from the
+ * group's unserialized `bulk` rows. An empty `packIds` ("No serial") takes
+ * only bulk.
+ *
+ * @param packIds optional `lot_id`s of the chosen packs
  * @returns {Array<{ lot_id: number, quantity: number }>}
  */
-export function allocateFromGroup(group, needed) {
+export function allocateFromGroup(group, needed, packIds) {
   if (!group || needed <= 0) return []
+  const rows = packIds
+    ? [...packIds.map((id) => group.packs.find((pack) => pack.lot_id === id)), ...group.bulk]
+    : group.rows
   const selections = []
   let remaining = needed
-  for (const row of group.rows) {
+  for (const row of rows) {
     if (remaining <= 0) break
     const take = Math.min(row.quantity, remaining)
     selections.push({ lot_id: row.lot_id, quantity: take })

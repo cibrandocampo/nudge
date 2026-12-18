@@ -125,13 +125,14 @@ projects, and the preview specs (`offline-*`, `csp`) need the preview on 14173, 
 rebuilds the unified deterministic fixture:
 
 - 3 users: `cibran / maria / laura` (mutual contacts).
-- 10 routines (8 owned by cibran, 2 by maria) covering every status
+- 11 routines (9 owned by cibran, 2 by maria) covering every status
   the dashboard models — never-started, due, overdue, upcoming,
   blocked.
-- 11 stocks (9 owned by cibran, 2 by maria) covering every severity
+- 16 stocks (14 owned by cibran, 2 by maria) covering every severity
   combination — qty out / low / ok × expiry reached / soon / ok —
   plus multi-lot SN/no-SN for dedup tests and a `requires_lot_selection`
-  multi-lot stock (Ebastine) for FEFO modal coverage.
+  multi-lot stock (Ebastine) for FEFO modal coverage, and CGM sensors (one
+  unit per pack: consumed by lot, then serial).
 - 50 routine entries + 3 stock consumptions over the last 14–180 days.
 
 Required env vars:

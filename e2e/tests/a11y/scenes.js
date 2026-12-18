@@ -435,6 +435,18 @@ export const SCENES = [
     },
   },
   {
+    // A product with one unit per pack: after the lot, the serial (T260).
+    id: 'product__lot-picker-serial-step',
+    user: 'user1',
+    run: async ({ page, ids }) => {
+      await go(page, `/inventory/${ids.stock(S.cgmSensors)}`)
+      await page.getByTestId('consume-one').click()
+      const dialog = page.getByRole('dialog')
+      await dialog.getByRole('button', { name: 'Consume 1' }).click()
+      await expect(dialog.getByRole('heading', { name: 'Which serial number?' })).toBeVisible()
+    },
+  },
+  {
     id: 'product__delete-lot-confirm',
     user: 'user1',
     run: async ({ page, ids }) => {

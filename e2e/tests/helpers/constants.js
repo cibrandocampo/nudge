@@ -52,6 +52,8 @@ export const SEED = {
     // Bottle products (container stocks, docs/plans/container-stocks.md).
     emadine: 'Emadine eye drops',
     avancort: 'Avancort nasal spray',
+    // One unit per pack: consumed by lot, then serial (T258, serial-choice.spec.js).
+    cgmSensors: 'CGM sensors',
   },
   // Regulatory data the seed applies from recorded AEMPS answers (T111).
   // `officialName` is the medicine name CIMA writes (the name offer proposes
@@ -109,6 +111,9 @@ export const SEED = {
     // Metformin lots offered by the picker (MET-A holds three serialised boxes).
     METFORMIN_LOTS: ['MET-A', 'MET-B', 'MET-C'],
     BIRTH_CONTROL: 'BCP-2026',
+    // CGM sensors: CGM-A holds three serialized sensors plus one without a
+    // serial; CGM-B a single sensor. The first serial is the consumption order's.
+    CGM: { A: 'CGM-A', A_SERIALS: ['CGM0000A01', 'CGM0000A02', 'CGM0000A03'], B: 'CGM-B', B_SERIAL: 'CGM0000B01' },
   },
   expectedStates: {
     // Routines with zero history → `is_due()` short-circuits to True.

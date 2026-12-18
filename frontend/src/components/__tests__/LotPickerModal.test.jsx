@@ -39,6 +39,37 @@ function renderModal(props = {}) {
 }
 
 describe('LotPickerModal', () => {
+  it('for a sensor, asks the serial after the lot and consumes the one picked', async () => {
+    let receivedBody = null
+    server.use(
+      http.post(`${BASE}/stock/5/consume/`, async ({ request }) => {
+        receivedBody = await request.json()
+        return HttpResponse.json({ id: 5, name: 'Sensors', quantity: 1, lots: [] })
+      }),
+    )
+    const sensor = (id, serial) => ({
+      id,
+      quantity: 1,
+      expiry_date: '2027-01-01',
+      lot_number: 'CGM-A',
+      serial_number: serial,
+    })
+    const { user } = renderModal({
+      stock: buildStock({
+        name: 'Sensors',
+        kind: 'units',
+        default_lot_quantity: 1,
+        lots: [sensor(20, 'SN-1'), sensor(21, 'SN-2')],
+      }),
+    })
+    expect(screen.getByRole('heading', { name: 'Which serial number?' })).toBeInTheDocument()
+    await user.click(screen.getByRole('radio', { name: /SN-2/ }))
+    await user.click(screen.getByRole('button', { name: /consume 1/i }))
+
+    await waitFor(() => expect(receivedBody).not.toBeNull())
+    expect(receivedBody.lot_selections).toEqual([{ lot_id: 21, quantity: 1 }])
+  })
+
   it('renders lots FEFO-ordered with the first preselected', () => {
     renderModal()
     const radios = screen.getAllByRole('radio')

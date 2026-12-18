@@ -225,27 +225,44 @@ class Stock(models.Model):
             F("expiry_date").asc(nulls_last=True), "lot_number", "quantity", "created_at"
         )
 
+    @property
+    def asks_for_serial(self):
+        """Whether consuming asks which pack, by serial: one unit per pack.
+
+        A sensor is its own box, so the serial printed on it identifies the unit
+        used, and the history must record that one. A multi-unit box's serial is
+        not on the unit (a loose cartridge shows its lot, never its box's serial),
+        so it is never asked. A bottle stores `default_lot_quantity = 1` too and
+        is excluded by its kind; an unknown (`None`) quantity does not qualify.
+        The frontend mirror is `asksForSerial` in `utils/lotsForSelection.js`.
+        """
+        return self.kind == self.Kind.UNITS and self.default_lot_quantity == 1
+
     def has_lot_choice(self):
         """True when the user has a lot to choose: more than one consumable group.
 
         A group is a `(lot_number, expiry_date)` pair — what is printed on the
         unit — so two boxes of the same lot are no choice, and two expiries
-        without lot numbers are one. Expired and empty lots do not count.
-        Drives `requires_lot_selection` on stocks and routines.
+        without lot numbers are one. When the stock `asks_for_serial`, the
+        serial joins the key: two sensors of one lot are a choice, and the
+        unserialized rows of a lot count as one more. Expired and empty lots do
+        not count. Drives `requires_lot_selection` on stocks and routines.
 
         Prefetch-aware like `quantity_available`: with `lots` prefetched it
         costs no query.
         """
+        with_serial = self.asks_for_serial
         if "lots" in self.__dict__.get("_prefetched_objects_cache", {}):
             today = date.today()
             groups = {
-                (lot.lot_number, lot.expiry_date)
+                (lot.lot_number, lot.expiry_date, lot.serial_number if with_serial else "")
                 for lot in self.lots.all()
                 if lot.quantity > 0 and (lot.expiry_date is None or lot.expiry_date > today)
             }
             return len(groups) > 1
+        fields = ("lot_number", "expiry_date", "serial_number") if with_serial else ("lot_number", "expiry_date")
         # Unordered: an ORDER BY would add its columns to the DISTINCT.
-        return self._consumable_lots_unordered().values("lot_number", "expiry_date").distinct().count() > 1
+        return self._consumable_lots_unordered().values(*fields).distinct().count() > 1
 
     @transaction.atomic
     def consume_lots(self, quantity, lot_selections=None):

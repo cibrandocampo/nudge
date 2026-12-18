@@ -6,12 +6,25 @@ import { scanThePack, startNewStock } from './helpers/stocks.js'
 
 /**
  * Guided stock creation of another product (see `stock-guided-creation`). The
- * camera shows a restricted-circulation EAN-13 no database knows: "not found"
- * with the lookups on, "unavailable" with them off (CI). The test relies only
- * on what both share, a note and an empty name to type.
+ * camera shows a restricted-circulation EAN-13 and the lookup answers that no
+ * database knows it. The answer is stubbed: Open Food Facts is a live database
+ * users add to (it has known this very code since 2019, #225), so a spec that
+ * asked it would pass or fail on what strangers upload.
  */
 
 const UNKNOWN_EAN = '2000000000008'
+// What `GET /api/stock/lookup/` answers for a code it cannot find (`_answer` in
+// backend/apps/routines/lookup.py).
+const NOT_FOUND = {
+  source: null,
+  found: false,
+  unavailable: false,
+  national_code: '',
+  name: '',
+  kind: null,
+  use_within_days: null,
+  use_within_no_limit: false,
+}
 
 const camera = await buildFakeCameraVideo({ bcid: 'ean13', text: UNKNOWN_EAN })
 test.use({ launchOptions: { args: fakeCameraArgs(camera) }, permissions: ['camera'] })
@@ -21,6 +34,7 @@ const nameInput = (page) => page.getByPlaceholder(/ibuprofen/i)
 test.describe('Guided creation — another product', () => {
   test.beforeEach(async ({ page, context }) => {
     await resetSeed(context)
+    await context.route('**/api/stock/lookup/**', (route) => route.fulfill({ json: NOT_FOUND }))
     await loginAsUser1(page)
   })
 

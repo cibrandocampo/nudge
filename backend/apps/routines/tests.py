@@ -6928,6 +6928,82 @@ class HasLotChoicePathsTests(TestCase):
                 self.assertTrue(loaded.has_lot_choice())
 
 
+class HasLotChoiceSerialTests(APITestCase):
+    """A product with one unit per pack counts each serial as a choice (T258).
+
+    Every case asserts the query and the prefetch paths of `has_lot_choice`.
+    """
+
+    def setUp(self):
+        self.user = make_user()
+        self.stock = Stock.objects.create(user=self.user, name="Sensors", default_lot_quantity=1)
+
+    def choice(self):
+        """`has_lot_choice` on both paths; they must agree."""
+        query = Stock.objects.get(pk=self.stock.pk).has_lot_choice()
+        prefetch = Stock.objects.prefetch_related("lots").get(pk=self.stock.pk).has_lot_choice()
+        self.assertEqual(query, prefetch)
+        return query
+
+    def two_serials_of_one_lot(self):
+        make_lot(self.stock, quantity=1, expiry_date=_in(30), lot_number="L1", serial_number="S1")
+        make_lot(self.stock, quantity=1, expiry_date=_in(30), lot_number="L1", serial_number="S2")
+
+    def test_asks_for_serial(self):
+        self.assertTrue(self.stock.asks_for_serial)
+        for kind, quantity in ((Stock.Kind.UNITS, 30), (Stock.Kind.UNITS, None), (Stock.Kind.CONTAINER, 1)):
+            with self.subTest(kind=kind, quantity=quantity):
+                self.assertFalse(Stock(kind=kind, default_lot_quantity=quantity).asks_for_serial)
+
+    def test_two_serials_of_one_lot_are_a_choice(self):
+        self.two_serials_of_one_lot()
+        self.assertTrue(self.choice())
+
+    def test_one_serial_is_no_choice(self):
+        make_lot(self.stock, quantity=1, expiry_date=_in(30), lot_number="L1", serial_number="S1")
+        self.assertFalse(self.choice())
+
+    def test_a_serial_and_an_unserialized_row_of_one_lot_are_a_choice(self):
+        make_lot(self.stock, quantity=1, expiry_date=_in(30), lot_number="L1", serial_number="S1")
+        make_lot(self.stock, quantity=1, expiry_date=_in(30), lot_number="L1")
+        self.assertTrue(self.choice())
+
+    def test_unserialized_rows_of_one_lot_are_no_choice(self):
+        make_lot(self.stock, quantity=1, expiry_date=_in(30), lot_number="L1")
+        make_lot(self.stock, quantity=2, expiry_date=_in(30), lot_number="L1")
+        self.assertFalse(self.choice())
+
+    def test_a_multi_unit_product_ignores_serials(self):
+        self.stock.default_lot_quantity = 30
+        self.stock.save()
+        self.two_serials_of_one_lot()
+        self.assertFalse(self.choice())
+
+    def test_an_unknown_units_per_pack_ignores_serials(self):
+        self.stock.default_lot_quantity = None
+        self.stock.save()
+        self.two_serials_of_one_lot()
+        self.assertFalse(self.choice())
+
+    def test_a_bottle_ignores_serials(self):
+        self.stock.kind = Stock.Kind.CONTAINER
+        self.stock.save()
+        self.two_serials_of_one_lot()
+        self.assertFalse(self.choice())
+
+    def test_an_expired_serial_is_no_choice(self):
+        make_lot(self.stock, quantity=1, expiry_date=_in(30), lot_number="L1", serial_number="S1")
+        make_lot(self.stock, quantity=1, expiry_date=_in(-1), lot_number="L1", serial_number="S2")
+        self.assertFalse(self.choice())
+
+    def test_requires_lot_selection_on_stock_and_routine(self):
+        self.two_serials_of_one_lot()
+        routine = make_routine(self.user, stock=self.stock)
+        self.client.force_authenticate(user=self.user)
+        self.assertTrue(self.client.get(f"/api/stock/{self.stock.id}/").json()["requires_lot_selection"])
+        self.assertTrue(self.client.get(f"/api/routines/{routine.id}/").json()["requires_lot_selection"])
+
+
 # ── Container stocks (T234) ─────────────────────────────────────────────────
 
 
