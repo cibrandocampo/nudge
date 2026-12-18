@@ -40,6 +40,12 @@ them.
   (the routine's rate covers its uses). The product page has no recent-consumption list: its History
   button is the product's consumptions.
 - **Stock mutations always run inside `transaction.atomic()`**.
+- **Due / overdue by the clock** (2026-12-18, `fix/dashboard-status-from-clock`): the dashboard
+  sections, the status colours, the nav badge and the detail page compute `is_due` / `is_overdue`
+  with `routineStatus` (`utils/time.js`, the server's rule in the owner's `user_timezone`) every
+  minute (`useNow`). The server's flags and its `due` / `upcoming` split are frozen at fetch time, so
+  a cached response (offline) kept an overdue routine green under Upcoming. Optimistic updates and
+  rollbacks must therefore keep `next_due_at` right: the flags alone no longer move a card.
 - **Audience and accessibility** (UX audit, 2026-11-18): users are the account owner and family,
   older people included, and the general public; **WCAG 2.2 AA is mandatory**, 44–48 px targets a
   usability goal. Status colours are teal / amber / crimson: an equal-luminance red and amber

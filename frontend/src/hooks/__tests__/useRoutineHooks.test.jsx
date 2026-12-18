@@ -208,7 +208,14 @@ describe('routine mutation hooks — optimistic updates (T062)', () => {
       due: [],
       upcoming: [{ id: 6, name: 'Yoga', interval_hours: 48, next_due_at: '2099-01-01T00:00:00.000Z' }],
     })
-    qc.setQueryData(['routine', 6], { id: 6, name: 'Yoga', is_due: false, is_overdue: false, last_entry_at: null })
+    qc.setQueryData(['routine', 6], {
+      id: 6,
+      name: 'Yoga',
+      interval_hours: 48,
+      is_due: false,
+      is_overdue: false,
+      last_entry_at: null,
+    })
 
     await act(async () => {
       await result.current.mutateAsync({ routineId: 6, clientCreatedAt: '2026-11-04T08:00:00.000Z' })
@@ -216,9 +223,13 @@ describe('routine mutation hooks — optimistic updates (T062)', () => {
     expect(qc.getQueryData(['routine', 6])).toEqual({
       id: 6,
       name: 'Yoga',
+      interval_hours: 48,
       is_due: false,
       is_overdue: false,
       last_entry_at: '2026-11-04T08:00:00.000Z',
+      // The detail page reads its status from the due date (routineStatus).
+      next_due_at: '2026-11-06T08:00:00.000Z',
+      hours_until_due: 48,
     })
   })
 
@@ -443,6 +454,25 @@ describe('rollback edge cases', () => {
     expect(dash.upcoming.map((r) => r.id)).toEqual([5, 7])
     expect(dash.upcoming[0]).toMatchObject(previous)
     expect(qc.getQueryData(['routine', 5])).toMatchObject(previous)
+  })
+
+  it('logRoutine rollback from due puts the previous dates back, so the clock places it in Today again', async () => {
+    const { applyRollback } = await import('../../offline/rollbacks')
+    const previous = {
+      next_due_at: '2026-01-01T00:00:00.000Z',
+      last_entry_at: '2025-12-31T00:00:00.000Z',
+      hours_until_due: -3,
+    }
+    const optimistic = { id: 5, name: 'Pills', next_due_at: '2099-03-01T00:00:00.000Z', is_due: false }
+    const qc = makeQc({
+      [JSON.stringify(['dashboard'])]: { due: [], upcoming: [optimistic] },
+      [JSON.stringify(['routine', 5])]: optimistic,
+    })
+    applyRollback(qc, 'logRoutine', { routineId: 5, from: 'due', previous })
+    const dash = qc.getQueryData(['dashboard'])
+    expect(dash.upcoming).toEqual([])
+    expect(dash.due).toEqual([{ ...optimistic, ...previous, is_due: true, is_overdue: true }])
+    expect(qc.getQueryData(['routine', 5])).toMatchObject({ ...previous, is_due: true })
   })
 
   it('logRoutine rollback from upcoming no-ops when the routine is no longer listed', async () => {
