@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { UNIT_FACTORS, UNIT_KEYS, UNIT_MAX_VALUES, clampValue, hoursToHuman, toHours } from '../interval'
+import {
+  UNIT_FACTORS,
+  UNIT_KEYS,
+  UNIT_MAX_VALUES,
+  clampValue,
+  hoursToHuman,
+  intervalHoursAfterLog,
+  toHours,
+} from '../interval'
 
 describe('interval util — constants', () => {
   it('exposes 5 units ordered from smallest to largest', () => {
@@ -71,5 +79,41 @@ describe('interval util — clampValue', () => {
   it('falls back to the hours cap when the unit is unknown', () => {
     // Unknown unit → uses UNIT_MAX_VALUES.hours (17520) as the cap.
     expect(clampValue(99999, 'decades')).toBe(17520)
+  })
+})
+
+// The same cases as the backend's RoutineIntervalPhasesTest (backend/apps/routines/tests.py): there
+// "N entries → interval"; here the routine has N - 1 entries and this completion is the Nth.
+describe('intervalHoursAfterLog — mirrors Routine.next_due_at', () => {
+  const TWO_PHASE = [{ count: 4, interval_hours: 360 }, { interval_hours: 720 }]
+  const THREE_PHASE = [{ count: 2, interval_hours: 100 }, { count: 3, interval_hours: 200 }, { interval_hours: 300 }]
+  const after = (phases, entries) =>
+    intervalHoursAfterLog({ interval_hours: 24, interval_phases: phases, entry_count: entries - 1 })
+
+  it('a fixed schedule uses interval_hours', () => {
+    expect(intervalHoursAfterLog({ interval_hours: 48, interval_phases: null, entry_count: 3 })).toBe(48)
+    expect(intervalHoursAfterLog({ interval_hours: 24, interval_phases: [], entry_count: 3 })).toBe(24)
+  })
+
+  it.each([
+    [1, 360],
+    [3, 360],
+    [4, 720],
+    [10, 720],
+  ])('two phases: %i entries → %i h', (entries, hours) => {
+    expect(after(TWO_PHASE, entries)).toBe(hours)
+  })
+
+  it.each([
+    [1, 100],
+    [2, 200],
+    [4, 200],
+    [5, 300],
+  ])('three phases: %i entries → %i h', (entries, hours) => {
+    expect(after(THREE_PHASE, entries)).toBe(hours)
+  })
+
+  it('without entry_count (a cache from before the field) it keeps interval_hours', () => {
+    expect(intervalHoursAfterLog({ interval_hours: 24, interval_phases: TWO_PHASE })).toBe(24)
   })
 })

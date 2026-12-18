@@ -463,6 +463,7 @@ describe('DashboardPage', () => {
       is_due: true,
       is_overdue: true,
       hours_until_due: -1,
+      entry_count: 3,
       stock_name: null,
       stock_quantity: null,
     }
@@ -476,6 +477,14 @@ describe('DashboardPage', () => {
     await user.click(screen.getByRole('button', { name: /done/i }))
 
     await waitFor(async () => expect(await list()).toHaveLength(1))
+    // A discard puts back what the routine had, its entry count too (the phase of the next log).
+    const [entry] = await list()
+    expect(entry.rollbackArgs.previous).toEqual({
+      next_due_at: dueRoutine.next_due_at,
+      last_entry_at: null,
+      hours_until_due: -1,
+      entry_count: 3,
+    })
     await clear()
   })
 

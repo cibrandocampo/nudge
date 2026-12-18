@@ -87,6 +87,7 @@ export default function DashboardPage() {
       next_due_at: found.next_due_at,
       last_entry_at: found.last_entry_at ?? null,
       hours_until_due: found.hours_until_due,
+      entry_count: found.entry_count,
     }
     // The optimistic update moves the routine into Upcoming right away:
     // highlight it there so it does not look deleted.

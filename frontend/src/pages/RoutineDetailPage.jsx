@@ -91,6 +91,7 @@ export default function RoutineDetailPage() {
           next_due_at: routine.next_due_at,
           last_entry_at: routine.last_entry_at ?? null,
           hours_until_due: routine.hours_until_due,
+          entry_count: routine.entry_count,
         },
       })
     } catch (err) {

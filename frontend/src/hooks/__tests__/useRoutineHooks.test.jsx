@@ -788,3 +788,102 @@ describe('useRoutine — initialData from list caches', () => {
     expect(result.current.data?.name).toBe('Cached')
   })
 })
+
+// #241 and #242: a log queued offline reaches the routine list (the Routines tab badge reads it) and
+// predicts the interval of the routine's phase.
+describe('useLogRoutine offline: the routine list and the phases', () => {
+  const PHASES = [{ count: 2, interval_hours: 100 }, { interval_hours: 300 }]
+  const hoursAhead = (iso) => Math.round((new Date(iso).getTime() - Date.now()) / 3600_000)
+
+  beforeEach(async () => {
+    await clear()
+    server.use(mockNetworkError('post', '/routines/5/log/'))
+  })
+
+  afterEach(async () => {
+    await clear()
+  })
+
+  it('patches the routine in the routine list, with one more entry', async () => {
+    const { result, qc } = renderMut(() => useLogRoutine())
+    qc.setQueryData(
+      ['routines'],
+      [
+        { id: 5, name: 'Pills', interval_hours: 24, next_due_at: null, is_due: true, entry_count: 0 },
+        { id: 6, name: 'Yoga', interval_hours: 24, next_due_at: '2099-01-01T00:00:00Z', entry_count: 4 },
+      ],
+    )
+
+    await act(async () => {
+      await result.current.mutateAsync({ routineId: 5, routineName: 'Pills' })
+    })
+
+    const [pills, yoga] = qc.getQueryData(['routines'])
+    expect(pills).toMatchObject({ is_due: false, entry_count: 1 })
+    expect(hoursAhead(pills.next_due_at)).toBe(24)
+    expect(yoga).toEqual({
+      id: 6,
+      name: 'Yoga',
+      interval_hours: 24,
+      next_due_at: '2099-01-01T00:00:00Z',
+      entry_count: 4,
+    })
+  })
+
+  it('two logs in a row cross into the next phase', async () => {
+    const { result, qc } = renderMut(() => useLogRoutine())
+    const routine = { id: 5, name: 'Sensor', interval_hours: 24, interval_phases: PHASES, entry_count: 0 }
+    qc.setQueryData(['dashboard'], { due: [routine], upcoming: [] })
+    qc.setQueryData(['routine', 5], routine)
+    qc.setQueryData(['routines'], [routine])
+
+    await act(async () => {
+      await result.current.mutateAsync({ routineId: 5, routineName: 'Sensor' })
+    })
+    // The first entry falls in the first phase (100 h)...
+    expect(hoursAhead(qc.getQueryData(['dashboard']).upcoming[0].next_due_at)).toBe(100)
+    await act(async () => {
+      await result.current.mutateAsync({ routineId: 5, routineName: 'Sensor' })
+    })
+    // ...the second ends it: the next interval is the last phase's, in every cache.
+    expect(hoursAhead(qc.getQueryData(['dashboard']).upcoming[0].next_due_at)).toBe(300)
+    expect(qc.getQueryData(['routine', 5])).toMatchObject({ entry_count: 2, hours_until_due: 300 })
+    expect(qc.getQueryData(['routines'])[0]).toMatchObject({ entry_count: 2, hours_until_due: 300 })
+  })
+})
+
+describe('logRoutine rollback: the routine list', () => {
+  beforeEach(async () => {
+    await import('../mutations/useLogRoutine')
+  })
+
+  const previous = {
+    next_due_at: '2026-01-01T00:00:00.000Z',
+    last_entry_at: '2025-12-31T00:00:00.000Z',
+    hours_until_due: -3,
+    entry_count: 3,
+  }
+  const optimistic = { id: 5, name: 'Pills', next_due_at: '2099-03-01T00:00:00.000Z', is_due: false, entry_count: 4 }
+  const other = { id: 6, name: 'Yoga' }
+
+  it.each([
+    ['due', { ...optimistic, ...previous, is_due: true, is_overdue: true }],
+    ['upcoming', { ...optimistic, ...previous }],
+  ])('a discarded log from %s restores it', async (from, restored) => {
+    const { applyRollback } = await import('../../offline/rollbacks')
+    const qc = new QueryClient()
+    qc.setQueryData(['dashboard'], { due: [], upcoming: [optimistic] })
+    qc.setQueryData(['routines'], [optimistic, other])
+
+    applyRollback(qc, 'logRoutine', { routineId: 5, from, previous })
+
+    expect(qc.getQueryData(['routines'])).toEqual([restored, other])
+  })
+
+  it('leaves a missing routine list alone', async () => {
+    const { applyRollback } = await import('../../offline/rollbacks')
+    const qc = new QueryClient()
+    applyRollback(qc, 'logRoutine', { routineId: 5, from: 'due', previous })
+    expect(qc.getQueryData(['routines'])).toBeUndefined()
+  })
+})
