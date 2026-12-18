@@ -1,5 +1,7 @@
-import { render, screen } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { act, render, screen } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
+import { afterEach, describe, expect, it } from 'vitest'
+import { __resetForTests, setReachable } from '../../offline/reachability'
 import QueryHandler from '../QueryHandler'
 
 describe('QueryHandler', () => {
@@ -104,5 +106,52 @@ describe('QueryHandler', () => {
       </QueryHandler>,
     )
     expect(screen.getByText('content')).toBeInTheDocument()
+  })
+})
+
+// The server unreachable and nothing to show (no copy on the device): the offline placeholder, not
+// an error or "not found" (T264).
+describe('QueryHandler with the server unreachable', () => {
+  afterEach(() => __resetForTests())
+
+  const renderOffline = (props) => {
+    act(() => setReachable(false))
+    return render(
+      <MemoryRouter>
+        <QueryHandler notFoundKey="stockDetail.notFound" {...props}>
+          <div>content</div>
+        </QueryHandler>
+      </MemoryRouter>,
+    )
+  }
+
+  it.each([
+    ['its load failed', { isError: true, error: {} }],
+    ['it ended with no data', { notFound: true }],
+  ])('shows the placeholder when %s', (_, props) => {
+    renderOffline(props)
+    expect(screen.getByTestId('offline-locked-placeholder')).toBeInTheDocument()
+    expect(screen.queryByText('content')).not.toBeInTheDocument()
+  })
+
+  it('keeps the spinner while it may still get a copy', () => {
+    renderOffline({ isLoading: true })
+    expect(screen.getByTestId('spinner')).toBeInTheDocument()
+  })
+
+  it('shows the data it has', () => {
+    renderOffline({ isError: true, error: {}, data: { id: 1 } })
+    expect(screen.getByText('content')).toBeInTheDocument()
+  })
+
+  it('leaves a page that loads nothing alone (a create form)', () => {
+    renderOffline({})
+    expect(screen.getByText('content')).toBeInTheDocument()
+  })
+
+  it('swaps to the page once the server answers', () => {
+    renderOffline({ isError: true, error: {} })
+    act(() => setReachable(true))
+    expect(screen.queryByTestId('offline-locked-placeholder')).not.toBeInTheDocument()
   })
 })
