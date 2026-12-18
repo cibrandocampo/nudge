@@ -3047,6 +3047,51 @@ class DashboardViewTest(APITestCase):
         self.assertIn("is_overdue", routine_data)
 
 
+class RoutineEntryCountTest(APITestCase):
+    """``entry_count`` lets an offline client pick the phase of the next interval."""
+
+    def setUp(self):
+        self.user = make_user()
+        self.client.force_authenticate(user=self.user)
+
+    def _log(self, routine, times):
+        for i in range(times):
+            make_entry(routine, offset_hours=-(times - i))
+
+    def test_a_new_routine_has_no_entries(self):
+        routine = make_routine(self.user, name="Fresh")
+        self.assertEqual(self.client.get(f"/api/routines/{routine.id}/").json()["entry_count"], 0)
+
+    def test_the_count_is_the_same_in_the_list_the_detail_and_the_dashboard(self):
+        routine = make_routine(self.user, name="Counted", interval_hours=1)
+        self._log(routine, 3)
+        listed = self.client.get("/api/routines/").json()
+        rows = listed["results"] if isinstance(listed, dict) else listed
+        self.assertEqual(next(r for r in rows if r["id"] == routine.id)["entry_count"], 3)
+        self.assertEqual(self.client.get(f"/api/routines/{routine.id}/").json()["entry_count"], 3)
+        dashboard = self.client.get("/api/dashboard/").json()
+        cards = dashboard["due"] + dashboard["upcoming"]
+        self.assertEqual(next(r for r in cards if r["id"] == routine.id)["entry_count"], 3)
+
+    def test_the_count_costs_no_extra_queries(self):
+        # More routines, each with more entries: a count that queried per
+        # routine would grow with the first, one that queried per entry with
+        # the second.
+        self._log(make_routine(self.user, name="Budget 0"), 1)
+        with CaptureQueriesContext(connection) as list_few:
+            self.client.get("/api/routines/")
+        with CaptureQueriesContext(connection) as dashboard_few:
+            self.client.get("/api/dashboard/")
+        for i in range(1, 4):
+            self._log(make_routine(self.user, name=f"Budget {i}"), 4)
+        with CaptureQueriesContext(connection) as list_many:
+            self.client.get("/api/routines/")
+        with CaptureQueriesContext(connection) as dashboard_many:
+            self.client.get("/api/dashboard/")
+        self.assertEqual(len(list_many), len(list_few))
+        self.assertEqual(len(dashboard_many), len(dashboard_few))
+
+
 # ── StockGroup API ──────────────────────────────────────────────────────────
 
 

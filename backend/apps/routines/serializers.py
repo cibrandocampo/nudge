@@ -884,6 +884,8 @@ class RoutineSerializer(SharedWithMixin, FlexFieldsModelSerializer):
     - ``interval_phases`` — optional list of phases for dynamic scheduling. When set,
       overrides ``interval_hours`` for next-due-date calculation.
     - ``last_entry_at`` — ISO timestamp of the most recent completion (UTC).
+    - ``entry_count`` — how many completions the routine has; with ``interval_phases`` it
+      says which phase the next interval comes from.
     - ``next_due_at`` — ISO timestamp of the next due moment (UTC), derived
       from ``last_entry_at`` + the current phase's ``interval_hours``.
     - ``user_timezone`` — IANA string of the routine owner. Use it to render
@@ -912,6 +914,7 @@ class RoutineSerializer(SharedWithMixin, FlexFieldsModelSerializer):
 
     # Computed fields
     last_entry_at = serializers.SerializerMethodField()
+    entry_count = serializers.IntegerField(read_only=True)
     next_due_at = serializers.SerializerMethodField()
     is_due = serializers.SerializerMethodField()
     is_overdue = serializers.SerializerMethodField()
@@ -964,6 +967,7 @@ class RoutineSerializer(SharedWithMixin, FlexFieldsModelSerializer):
             "created_at",
             "updated_at",
             "last_entry_at",
+            "entry_count",
             "next_due_at",
             "user_timezone",
             "is_due",
