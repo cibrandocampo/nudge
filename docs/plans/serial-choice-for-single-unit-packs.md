@@ -182,3 +182,20 @@ A group with exactly one pack shows its serial on the lot row, as before #111.
   units per pack become 30, which is also what a tablet box holds.
 - **Modal complexity**: the two-step modal was removed once; the tests must cover every branch (one
   group, several groups, packs + bulk, dose > 1) so it does not regress again.
+
+## Implemented
+
+**2026-12-18**, `feat/serial-choice-for-single-unit-packs`, T258–T261. Deviations from the design above
+and decisions taken while building:
+
+- **The serial step works on a snapshot.** Both product-page callers pass the live cached stock, and
+  the optimistic update of a confirmed consume removed the pack while the modal was still open, which
+  crashed it (found by QA). The serial steps freeze the lots, units and choices when they open and
+  never read `groups` again.
+- **Seed:** Metformin's units per pack became 30 (see Risks) and the new product is "CGM sensors"
+  (CGM-A: three serialized sensors plus one without a serial; CGM-B: one sensor), with no routine;
+  the E2E routine case creates its own through the API.
+- **Out of scope, fixed on the way:** `stock-guided-creation-other.spec.js` asked the live Open Food
+  Facts, which now knows its "unknown" barcode; it stubs the lookup (#225). Found and filed: #239
+  (the lot step's rows select with Enter but not Space).
+- Phone check: `docs/tasks/PHONE_QA_PENDING.md`, section T260.

@@ -435,7 +435,7 @@ export const SCENES = [
     },
   },
   {
-    // A product with one unit per pack: after the lot, the serial (T252).
+    // A product with one unit per pack: after the lot, the serial (T260).
     id: 'product__lot-picker-serial-step',
     user: 'user1',
     run: async ({ page, ids }) => {

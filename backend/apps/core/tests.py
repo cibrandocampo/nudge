@@ -286,7 +286,7 @@ class SeedCommandTest(TestCase):
         # 3 demo users (cibran/maria/laura) plus the seeded admin = 4 total.
         self.assertEqual(User.objects.filter(is_superuser=False).count(), 3)
         # 11 and 15 since the container stocks added "Eye drops", Emadine and Avancort;
-        # 16 with CGM sensors, the single-unit product consumed by serial (T250).
+        # 16 with CGM sensors, the single-unit product consumed by serial (T258).
         self.assertEqual(Routine.objects.count(), 11)
         self.assertEqual(Stock.objects.count(), 16)
         # 27 = 23 + SEN-NEW (the mixed stock) + the opened Paracetamol box (T127)

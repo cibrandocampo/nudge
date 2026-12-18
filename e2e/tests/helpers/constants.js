@@ -52,7 +52,7 @@ export const SEED = {
     // Bottle products (container stocks, docs/plans/container-stocks.md).
     emadine: 'Emadine eye drops',
     avancort: 'Avancort nasal spray',
-    // One unit per pack: consumed by lot, then serial (T250, serial-choice.spec.js).
+    // One unit per pack: consumed by lot, then serial (T258, serial-choice.spec.js).
     cgmSensors: 'CGM sensors',
   },
   // Regulatory data the seed applies from recorded AEMPS answers (T111).

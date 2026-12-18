@@ -262,7 +262,7 @@ describe('allocateFromGroup', () => {
   })
 })
 
-// One unit per pack (a sensor): the serial is part of the choice (T251).
+// One unit per pack (a sensor): the serial is part of the choice (T259).
 describe('single-unit packs', () => {
   const SENSORS = { kind: 'units', default_lot_quantity: 1 }
   const sensor = (id, serial, overrides = {}) => ({

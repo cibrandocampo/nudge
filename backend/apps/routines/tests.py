@@ -6929,7 +6929,7 @@ class HasLotChoicePathsTests(TestCase):
 
 
 class HasLotChoiceSerialTests(APITestCase):
-    """A product with one unit per pack counts each serial as a choice (T250).
+    """A product with one unit per pack counts each serial as a choice (T258).
 
     Every case asserts the query and the prefetch paths of `has_lot_choice`.
     """

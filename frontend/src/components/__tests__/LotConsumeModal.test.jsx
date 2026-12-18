@@ -263,7 +263,7 @@ describe('LotConsumeModal — one step, the lot', () => {
   })
 })
 
-// One unit per pack (a sensor): after the lot, the serial (T252).
+// One unit per pack (a sensor): after the lot, the serial (T260).
 describe('LotConsumeModal — serial step', () => {
   const onConfirm = vi.fn()
   const onCancel = vi.fn()
@@ -376,7 +376,7 @@ describe('LotConsumeModal — serial step', () => {
 
   it('keeps working when the stock loses the chosen pack while the modal is open', async () => {
     // The product page passes the live cached stock: the optimistic update of
-    // the consume removes the pack before the modal closes (T252 QA, B1).
+    // the consume removes the pack before the modal closes (T260 QA, B1).
     const lots = [sensor(1, 'A', 'SN-A1'), sensor(2, 'A', 'SN-A2')]
     const { user, rerender } = render({ groups: sensorGroups(lots) })
     await user.click(serialRadio('SN-A2'))

@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test'
 import { SEED, loginAsUser1, resetSeed, goToStockDetail } from './helpers.js'
 
 /**
- * T253 — a product with one unit per pack (a sensor) is consumed by serial:
+ * T261 — a product with one unit per pack (a sensor) is consumed by serial:
  * the picker asks the lot, then the serial, and the history records the one
  * chosen (docs/plans/serial-choice-for-single-unit-packs.md). The seed's
  * "CGM sensors" holds CGM-A (three serialized sensors and one without a

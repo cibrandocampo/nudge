@@ -15,7 +15,7 @@ them.
   `(lot_number, expiry_date)` group). The frontend mirror is `consumptionOrder(lots, expiryToday())`
   in `utils/lotsForSelection.js`, used by the picker and the optimistic consume; the picker asks for
   the lot, never the box (T125) — **except** for a product with one unit per pack
-  (`Stock.asks_for_serial`: kind `units`, `default_lot_quantity == 1`, e.g. sensors; T250–T253):
+  (`Stock.asks_for_serial`: kind `units`, `default_lot_quantity == 1`, e.g. sensors; T258–T261):
   there the box is the unit, `has_lot_choice` keys on the serial too, and the picker asks the lot,
   then the serial (`asksForSerial`, `packs`/`bulk` in `lotsForSelection`). An empty units per pack
   never qualifies; bottles never do.
