@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { onlineManager } from '@tanstack/react-query'
 
 // `reachability` imports `forceSync` from `./sync`. The real module boots
 // the sync worker (window listeners, IDB access) — mock it so the suite
@@ -16,6 +17,7 @@ import {
   getReachable,
   noteServerError,
   setReachable,
+  startReachability,
   subscribe,
 } from '../reachability'
 
@@ -285,6 +287,106 @@ describe('offline/reachability', () => {
       setReachable(false)
       expect(bad).toHaveBeenCalled()
       expect(good).toHaveBeenCalled()
+    })
+  })
+})
+
+// #244: TanStack Query asks this module, not navigator.onLine, whether it is online.
+describe('offline/reachability drives TanStack Query', () => {
+  let fetchSpy
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    forceSyncMock.mockReset()
+    fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 200 }))
+  })
+
+  afterEach(() => {
+    fetchSpy.mockRestore()
+    __resetForTests()
+    vi.useRealTimers()
+  })
+
+  it('follows the reachable flag both ways', () => {
+    setReachable(false)
+    expect(onlineManager.isOnline()).toBe(false)
+    setReachable(true)
+    expect(onlineManager.isOnline()).toBe(true)
+  })
+
+  it('ignores the browser events: network back does not mean the server is back', () => {
+    setReachable(false)
+    window.dispatchEvent(new Event('online'))
+    expect(onlineManager.isOnline()).toBe(false)
+    expect(getReachable()).toBe(false)
+  })
+
+  it('a gateway error streak takes it offline too', () => {
+    noteServerError()
+    noteServerError()
+    expect(onlineManager.isOnline()).toBe(false)
+  })
+
+  describe('startReachability', () => {
+    it('is offline until the server answers, then online', async () => {
+      startReachability()
+      expect(onlineManager.isOnline()).toBe(false)
+      await vi.runOnlyPendingTimersAsync()
+      expect(fetchSpy.mock.calls[0][0]).toMatch(/\/api\/health\/$/)
+      expect(onlineManager.isOnline()).toBe(true)
+      expect(getReachable()).toBe(true)
+    })
+
+    it.each([
+      ['a network error', () => Promise.reject(new TypeError('Failed to fetch'))],
+      [
+        'the service worker copy',
+        () => Promise.resolve(new Response(null, { status: 200, headers: { 'X-From-Cache': 'offline' } })),
+      ],
+      ['a server error', () => Promise.resolve(new Response(null, { status: 503 }))],
+    ])('stays offline and polls after %s', async (_, answer) => {
+      fetchSpy.mockImplementationOnce(answer)
+      startReachability()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(onlineManager.isOnline()).toBe(false)
+      expect(getReachable()).toBe(false)
+
+      await vi.advanceTimersByTimeAsync(HEALTH_POLL_INTERVAL_MS)
+      expect(fetchSpy).toHaveBeenCalledTimes(2)
+      expect(onlineManager.isOnline()).toBe(true)
+    })
+
+    it('polls when the page loads with the browser offline', async () => {
+      // The module starts unreachable without a poll (navigator.onLine false at load): the start
+      // check must start it, or nothing would ask again while every query waits.
+      vi.resetModules()
+      const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+      const fresh = await import('../reachability')
+      fetchSpy.mockImplementationOnce(() => Promise.reject(new TypeError('Failed to fetch')))
+      fresh.startReachability()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(fetchSpy).toHaveBeenCalledTimes(1)
+
+      onLine.mockReturnValue(true)
+      await vi.advanceTimersByTimeAsync(HEALTH_POLL_INTERVAL_MS)
+      expect(fetchSpy).toHaveBeenCalledTimes(2)
+      expect(fresh.getReachable()).toBe(true)
+      expect(onlineManager.isOnline()).toBe(true)
+      fresh.__resetForTests()
+      onLine.mockRestore()
+    })
+
+    it('asks the server at once when the network comes back', async () => {
+      fetchSpy.mockImplementationOnce(() => Promise.reject(new TypeError('Failed to fetch')))
+      startReachability()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(onlineManager.isOnline()).toBe(false)
+
+      window.dispatchEvent(new Event('online'))
+      await vi.advanceTimersByTimeAsync(0)
+      expect(onlineManager.isOnline()).toBe(true)
+      // At least once: a module loaded by another test of this file listens too.
+      expect(forceSyncMock).toHaveBeenCalled()
     })
   })
 })

@@ -18,8 +18,17 @@
  *
  * The poll uses a raw `fetch` (NOT the project's `api` client) so its
  * success/failure does not recursively update the same state.
+ *
+ * TanStack Query follows this flag instead of `navigator.onLine` (#244): with
+ * the network up and the server down, a refetch would be answered by the
+ * service worker's cached copy and that older copy would replace what the
+ * user changed offline (the optimistic state of a queued action). While the
+ * flag is false, queries pause instead, and resume when the server answers.
+ * `startReachability()` (called once from main.jsx) keeps them paused until
+ * the first answer about the server.
  */
 
+import { onlineManager } from '@tanstack/react-query'
 import { forceSync } from './sync'
 import { FROM_CACHE_HEADER } from '../swCacheFallback'
 
@@ -62,12 +71,16 @@ let lastReachableAt = null
 // browser knows there is no network at all, which is strictly worse than
 // "backend not responding". Fold it into the same reachable flag so the
 // banner appears even when the Service Worker is able to serve cached
-// reads. We deliberately DO NOT handle `online`: coming back to network
-// does not prove the backend is up, so let the health poll (started by
-// setReachable(false)) verify it.
+// reads. `online` does not flip it back: coming back to network does not
+// prove the backend is up, so it only asks the server at once (registered
+// by `startReachability`), as the health poll would.
 if (typeof window !== 'undefined') {
   window.addEventListener('offline', () => setReachable(false))
 }
+
+// No browser listener for TanStack Query: only this module tells it whether
+// it is online (see the header).
+onlineManager.setEventListener(() => undefined)
 
 function notify() {
   for (const listener of listeners) {
@@ -117,6 +130,40 @@ function stopPoll() {
   pollTimer = null
 }
 
+/**
+ * Called once at start, before the first render. Until the server answers,
+ * TanStack Query counts as offline: the restored cache paints at once, and
+ * its refresh waits for this check, so a cached copy served while the server
+ * is down cannot replace what the user changed before closing the app. Any
+ * api response before the check settles it too (`setReachable`).
+ */
+export function startReachability() {
+  onlineManager.setOnline(false)
+  // Back on the network: ask the server now instead of waiting for the poll.
+  window.addEventListener('online', probeOnReconnect)
+  void checkServerAtStart()
+}
+
+function probeOnReconnect() {
+  void probeHealth()
+}
+
+async function checkServerAtStart() {
+  try {
+    const res = await fetch(HEALTH_URL, { method: 'GET', cache: 'no-store' })
+    if (res.ok && !res.headers.get(FROM_CACHE_HEADER)) {
+      setReachable(true)
+      return
+    }
+  } catch {
+    // Unreachable: below.
+  }
+  setReachable(false)
+  // A page that starts with the browser offline is already "unreachable", so
+  // the flip above does not start the poll; nothing else would ask again.
+  startPoll()
+}
+
 export function setReachable(value) {
   // Dev-only E2E lock: when tests need to force a stable reachability
   // state they set `window.__NUDGE_REACHABILITY_LOCK__ = true` so
@@ -144,6 +191,7 @@ export function setReachable(value) {
     consecutiveServerErrors = 0
     lastReachableAt = Date.now()
   }
+  onlineManager.setOnline(next)
   if (next === reachable) return
   reachable = next
   if (reachable) {
@@ -180,6 +228,7 @@ export function noteServerError() {
 
 export function __resetForTests() {
   stopPoll()
+  onlineManager.setOnline(true)
   listeners.clear()
   reachable = true
   consecutiveServerErrors = 0

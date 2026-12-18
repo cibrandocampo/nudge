@@ -41,47 +41,48 @@ an offline log ignores `interval_phases`).
 banner reads it): false on a network error or a service-worker cached copy, back to true on any live
 response or the health poll. TanStack Query's `onlineManager` follows that flag instead of
 `navigator.onLine`: the default browser listener is replaced, and every change of the flag is passed
-on. While the flag is false:
+on. When the flag turns true, TanStack Query resumes paused fetches and refetches stale queries
+(`refetchOnReconnect`), so the screens refresh on their own after the sync.
 
-- queries in the default `networkMode: 'online'` do not fetch: an invalidation marks them stale, a
-  mount does not refetch, a first fetch waits (`fetchStatus: 'paused'`);
-- when the flag turns true, TanStack Query resumes the paused fetches and refetches stale queries
-  (`refetchOnReconnect`), so the screens refresh on their own after the sync.
+Mutations are never paused (`networkMode: 'always'` by default): queueable actions go through
+`useOfflineMutation`, and the others (pin, groups, offers, regulatory refresh) keep failing and
+saying so, as today.
 
-Mutations are not affected: `useOfflineMutation` and `useUpdateMe` already run in
-`networkMode: 'always'` and queue on their own.
+### 2. A query's network mode follows what it holds
 
-### 2. Read-only and boot queries keep asking
+The app's `QueryClient` (`NudgeQueryClient` in `query/queryClient.js`) decides each query's network
+mode when it computes its options (`defaultQueryOptions`):
 
-Some queries are never changed by an offline action and must keep working with the server down,
-from the service worker's copy or with their own error handling. They use
-`networkMode: 'offlineFirst'` (the fetch runs once even "offline"; retries pause):
+- **with data → `online`**: while the server is unreachable it does not fetch (an invalidation marks
+  it stale, a mount does not refetch). This is what keeps a queued change on screen;
+- **with no data → `always`**: it asks anyway, and the service worker's copy, if there is one, is
+  shown (a screen the persister had not saved yet, a product opened for the first time this
+  session). With no copy it fails, and the page shows the offline placeholder (§4);
+- a query that sets its own `networkMode` keeps it: only `['me']` in `AuthContext` (`always`, the
+  boot must never wait for the server; pausing it was what broke boot in the first attempt).
 
-- `['me']` in `AuthContext` (both the boot `fetchQuery` and the `useQuery`): a persisted `null` user
-  is filled from the copy, as today. Pausing it was what broke boot in the first attempt.
-- `['auth-config']`: the login copy.
-- the leaflet (`useLeaflet`) and the regulatory detail (`useRegulatoryDetail`): reference data,
-  with their own offline states.
-
-Every other query (dashboard, routines, routine detail and entries, stock list, detail and groups,
-entries, stock consumptions, contacts) is edited by offline actions and keeps the default.
+`refetchOnReconnect` is set to true for every query (TanStack turns it off for `always`), so a query
+that asked with no data refreshes when the server is back. It replaces the leaflet's own "fetch it
+when back online" effect.
 
 ### 3. Start: no refresh before the server is confirmed
 
 On start the flag is `navigator.onLine` (true with wifi), so the restored cache would refetch at
 once and, with the server down, the service worker's copy would replace persisted optimistic state
-(a queued action, then the app reopened). TanStack Query starts offline (`onlineManager` false) until
-the first answer about the server: the health probe that `reachability.js` runs today only while
-the server is unreachable (`probeHealth`) also runs once at start (new), and the first live response
-or a failed request settles it too. The persisted data paints at once
-either way; only its refresh waits for that check.
+(a queued action, then the app reopened). `startReachability()` (called from `main.jsx`) sets
+TanStack Query offline until the first answer about the server: a health probe at start (new), or
+the first live response or failed request. A failed start probe starts the health poll (a page that
+loads with the browser offline would otherwise never ask again), and the native `online` event asks
+the server at once. After the persisted cache is restored, its queries are only marked stale while
+the server has not answered (`refreshRestoredCache` with `refetchType: 'none'`): they refetch when it
+does. The persisted data paints at once either way.
 
-### 4. No saved data and no server: the offline placeholder
+### 4. No data and no server: the offline placeholder
 
-A detail or form page whose query is paused with no data renders `OfflineLockedPlaceholder` instead
-of a spinner or «not found». `QueryHandler` (used by the routine and stock detail and form pages) is
-the one place: no data and the server unreachable → the placeholder. The dashboard and the inventory
-show the same placeholder when they have nothing at all.
+A detail or form page with no data while the server is unreachable (its query failed with no copy,
+or is waiting) renders `OfflineLockedPlaceholder` instead of a spinner, an error or «not found».
+`QueryHandler` (used by the routine and stock detail and form pages) is the one place. The dashboard
+and the inventory show the same placeholder when they have nothing at all.
 
 ### 5. #241: the badge follows an offline log
 
@@ -104,8 +105,8 @@ moves on correctly.
                                ▼
                       onlineManager (TanStack Query)
                      online │            │ offline
-             fetch, refetch ▼            ▼ paused: no SW copy over local changes
-                                          (read-only / boot queries: offlineFirst)
+             fetch, refetch ▼            ▼ with data: paused, no SW copy over local changes
+                                          with none: asks, shows the SW copy if any
 ```
 
 ## Scope
@@ -113,8 +114,7 @@ moves on correctly.
 ### Included
 
 - `onlineManager` driven by `reachability.js`, started offline until the first check.
-- `networkMode: 'offlineFirst'` for `['me']`, `['auth-config']`, the leaflet and the regulatory
-  detail.
+- Each query's network mode from what it holds (`NudgeQueryClient`); `['me']` always asks.
 - The offline placeholder for pages with no data while the server is unreachable.
 - #241 and #242 (with `entry_count` on the routine serializer).
 - E2E specs with the network up and the server down.
@@ -131,7 +131,7 @@ moves on correctly.
 |------|--------|
 | backend/ (Django/DRF) | `entry_count` on `RoutineSerializer` (#242); query-count tests unchanged |
 | Celery / Redis | None |
-| frontend/ (React, offline queue, Service Worker) | `offline/reachability.js`, `query/queryClient.js`, `AuthContext`, `useLeaflet`, `useRegulatoryDetail`, `QueryHandler`, dashboard and inventory empty states, `useLogRoutine` (#241, #242), a phase helper; unit-test setup resets reachability between tests |
+| frontend/ (React, offline queue, Service Worker) | `offline/reachability.js` (+ `main.jsx` starts it), `query/queryClient.js` (`NudgeQueryClient`), `AuthContext` (`['me']`), `LeafletAccordion` (its manual reconnect refetch goes), `QueryHandler`, dashboard and inventory empty states, `useLogRoutine` (#241, #242), a phase helper; the test setup resets TanStack's online state and the shared test helpers use `NudgeQueryClient` |
 | database (migrations) | None |
 | e2e/ (specs, a11y scenes, screenshots) | A helper for "server down, network up" (`context.route` abort, already used in `offline-read.spec.js`) and specs for it |
 | site/ | None |
@@ -141,8 +141,8 @@ moves on correctly.
 
 1. Backend: `entry_count` on the routine serializer, with tests (field present, no extra queries).
 2. Frontend foundation: `onlineManager` from reachability, start offline until the first check,
-   `offlineFirst` on the read-only and boot queries, test setup resets reachability; existing
-   suites green.
+   network mode by what a query holds, `['me']` always asks, test setup resets the online state;
+   existing suites green.
 3. Frontend: the offline placeholder in `QueryHandler` and the dashboard and inventory.
 4. Frontend: #241 and #242 in `useLogRoutine`, with the phase helper.
 5. E2E: server down with the network up: a queued action stays on screen (also after switching
@@ -184,6 +184,14 @@ moves on correctly.
     with a persisted `null`), so read-only and boot queries opt out (`offlineFirst`).
   - A paused query with no data reports `isLoading` false, so the detail pages would have shown
     «not found»: hence the placeholder in `QueryHandler`.
+  - **During T263** (implementation): an `offlineFirst` opt-out for read-only queries would pause
+    their retries, so a boot with no copy of the user would hang; and pausing every query left a
+    reload with an unsaved screen empty (`offline-read` E2E: the persister writes once a second,
+    TanStack used to fetch the service worker copy because it starts online). The rule became
+    "the network mode follows what the query holds" (§2), which also covers the leaflet, the
+    regulatory detail and `['auth-config']` with no explicit mode. A refetch right after the
+    restore would use options computed before it (no data, `always`), hence the restore only marks
+    queries stale until the server answers (§3).
   - Without the start-up check the restored cache would refetch before the first failure and the
     copy would win on reopen, so TanStack Query starts offline.
 - **Alternatives rejected:**

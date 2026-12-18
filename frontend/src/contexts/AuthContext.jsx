@@ -95,7 +95,10 @@ export function AuthProvider({ children }) {
     }
     // Offline too: the service worker answers /auth/me/ from its cache, which
     // is how the PWA reopened with no network before the token left storage.
-    const loadMe = () => queryClient.fetchQuery({ queryKey: ['me'], queryFn: fetchMe }).catch(() => {})
+    // `networkMode: 'always'`: the boot must not wait for the server to answer
+    // (offline/reachability.js pauses the other queries while it does not).
+    const loadMe = () =>
+      queryClient.fetchQuery({ queryKey: ['me'], queryFn: fetchMe, networkMode: 'always' }).catch(() => {})
     refreshSession()
       .then(loadMe)
       .then(activate)
@@ -104,7 +107,7 @@ export function AuthProvider({ children }) {
       })
   }, [queryClient])
 
-  const query = useQuery({ queryKey: ['me'], queryFn: fetchMe, enabled: session === 'active' })
+  const query = useQuery({ queryKey: ['me'], queryFn: fetchMe, enabled: session === 'active', networkMode: 'always' })
 
   // Public, unauthenticated server-side feature flags. Currently just
   // `allow_self_signup`, used by /login to switch between "Sign in" and
