@@ -14,7 +14,11 @@ them.
   `lot_expired`. `requires_lot_selection` = `Stock.has_lot_choice()` (more than one consumable
   `(lot_number, expiry_date)` group). The frontend mirror is `consumptionOrder(lots, expiryToday())`
   in `utils/lotsForSelection.js`, used by the picker and the optimistic consume; the picker asks for
-  the lot, never the box (T125).
+  the lot, never the box (T125) — **except** for a product with one unit per pack
+  (`Stock.asks_for_serial`: kind `units`, `default_lot_quantity == 1`, e.g. sensors; T250–T253):
+  there the box is the unit, `has_lot_choice` keys on the serial too, and the picker asks the lot,
+  then the serial (`asksForSerial`, `packs`/`bulk` in `lotsForSelection`). An empty units per pack
+  never qualifies; bottles never do.
 - **Container stocks** (`docs/plans/container-stocks.md`, T234–T242): `Stock.kind` `units` /
   `container` (locked once `has_history()`). Opening a bottle is a one-unit `StockConsumption`
   (consumption order, Undo for free) that creates an `OpenContainer`; its level is 0 Reserve … 4
@@ -25,8 +29,9 @@ them.
   (`container_offer_pending`) comes from the form (`Medicine.form_simplified`) and section 6.3
   (`parse_use_within`), raised by the backend, cleared only by the owner's answer.
 - **Lot selection on routines**: confirming a routine that consumes lot-numbered stock opens
-  `LotConsumeModal` (one step, the lot). Backend: the lots go on the log's consumption
-  (`StockConsumption.consumed_lots`), `requires_lot_selection` on `Routine`.
+  `LotConsumeModal` (the lot; then the serial for a single-unit product, see above). Backend: the
+  lots go on the log's consumption (`StockConsumption.consumed_lots`), `requires_lot_selection` on
+  `Routine`.
 - **Every use of a product is a `StockConsumption`** (2026-12-07, plan `stock-page-redesign`; prod
   bug: routine uses never reached the product's history). A routine log creates one linked to its
   entry (`routine_entry`, 1:1, CASCADE; 0 units for a bottle dose); it is undone only from the

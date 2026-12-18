@@ -217,7 +217,8 @@ docker compose -f dev/docker-compose.yml exec backend python manage.py migrate
   empty lots and orders by
   `F("expiry_date").asc(nulls_last=True), "lot_number", "quantity", "created_at"`
   (opened box before a full one). `stock.has_lot_choice()` decides
-  `requires_lot_selection`.
+  `requires_lot_selection`; for a stock that `asks_for_serial` (units, one
+  unit per pack) it counts each serial as a choice.
 - **Stock mutations** must use `transaction.atomic()` to prevent partial updates:
   ```python
   from django.db import transaction

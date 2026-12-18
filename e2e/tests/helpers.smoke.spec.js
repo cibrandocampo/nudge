@@ -91,8 +91,9 @@ test.describe('helpers smoke', () => {
     // 11 since the container stocks added "Eye drops" (on the Emadine bottle).
     expect(Object.keys(H.SEED.routines ?? {}).length).toBe(11)
     // 13 since T111 added "Fast-acting insulin", the regulatory showcase; 15 since
-    // the container stocks added Emadine (a bottle product) and Avancort (its offer).
-    expect(Object.keys(H.SEED.stocks ?? {}).length).toBe(15)
+    // the container stocks added Emadine (a bottle product) and Avancort (its offer);
+    // 16 with CGM sensors, the single-unit product consumed by serial (T250).
+    expect(Object.keys(H.SEED.stocks ?? {}).length).toBe(16)
     for (const key of H.SEED.regulatory ? Object.keys(H.SEED.regulatory) : []) {
       expect(H.SEED.stocks, `regulatory key "${key}" must be a SEED.stocks key`).toHaveProperty(key)
     }

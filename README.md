@@ -49,7 +49,8 @@ What makes it more than a checklist:
 - **Stock that decrements itself.** Attach a consumable to a routine and every
   completion draws it down, lot by lot, First Expired First Out — never an
   expired lot, the opened box before a new one — with expiry warnings before
-  anything goes off.
+  anything goes off. For packs of one, like glucose sensors, it asks which
+  serial you used, so a faulty one can be traced to its lot and serial.
 - **Bottles, not just pills.** A syrup, eye drops, a nasal spray or a cream is
   tracked by bottle: drag the needle of a fuel gauge to say how much is left —
   Reserve, ¼, ½, ¾, Full — on each open bottle, as many as you keep open (one at

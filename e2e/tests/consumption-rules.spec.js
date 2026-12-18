@@ -7,7 +7,8 @@ import { SEED, loginAsUser1, resetSeed, goToDashboard, goToStockDetail, markRout
  *   1. an expired lot is never consumed;
  *   2. inside a lot, the opened box goes first;
  *   3. a routine whose stock has one consumable lot logs without the picker;
- *   4. the picker asks the lot, never the box.
+ *   4. the picker asks the lot, never the box (of a multi-unit product: a
+ *      single-unit one is asked its serial too, `serial-choice.spec.js`).
  *
  * The seed carries the shapes: Glucose monitor sensors is the mixed stock
  * (SEN-OLD expired + SEN-NEW valid, behind `Replace glucose sensor`);
