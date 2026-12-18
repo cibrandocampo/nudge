@@ -262,3 +262,171 @@ describe('LotConsumeModal — one step, the lot', () => {
     expect(screen.getByText('GOOD')).toBeInTheDocument()
   })
 })
+
+// One unit per pack (a sensor): after the lot, the serial (T252).
+describe('LotConsumeModal — serial step', () => {
+  const onConfirm = vi.fn()
+  const onCancel = vi.fn()
+  const SENSORS = { kind: 'units', default_lot_quantity: 1 }
+  const sensor = (id, lot, serial, created = id) => ({
+    id,
+    quantity: 1,
+    lot_number: lot,
+    expiry_date: lot === 'A' ? '2027-01-01' : '2028-01-01',
+    serial_number: serial,
+    created_at: `2026-01-0${created}`,
+  })
+  const sensorGroups = (lots) => lotsForSelection({ ...SENSORS, lots }, TODAY)
+  const twoLots = sensorGroups([sensor(1, 'A', 'SN-A1'), sensor(2, 'A', 'SN-A2'), sensor(3, 'B', 'SN-B1')])
+  const render = (props) =>
+    renderWithProviders(<LotConsumeModal needed={1} onConfirm={onConfirm} onCancel={onCancel} {...props} />)
+  const serialRadio = (serial) => screen.getByRole('radio', { name: new RegExp(serial) })
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('asks the lot, then the serial, with the first one preselected; the one picked is sent', async () => {
+    const { user } = render({ groups: twoLots })
+    expect(screen.getByText('Select items to consume')).toBeInTheDocument()
+    await user.click(screen.getByText('Confirm'))
+    expect(screen.getByRole('heading', { name: 'Which serial number?' })).toBeInTheDocument()
+    expect(screen.getByText(/A · exp\. 1 Jan 2027 · 2 packs/)).toBeInTheDocument()
+    expect(serialRadio('SN-A1')).toHaveAttribute('aria-checked', 'true')
+    expect(serialRadio('SN-A2')).toHaveAttribute('aria-checked', 'false')
+    await user.click(serialRadio('SN-A2'))
+    await user.click(screen.getByTestId('serial-confirm'))
+    expect(onConfirm).toHaveBeenCalledWith([{ lot_id: 2, quantity: 1 }])
+  })
+
+  it('opens on the serial step when there is a single lot, with Cancel and no Back', async () => {
+    const groups = sensorGroups([sensor(1, 'A', 'SN-A1'), sensor(2, 'A', 'SN-A2')])
+    const { user } = render({ groups })
+    expect(screen.getByRole('heading', { name: 'Which serial number?' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Back' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(onCancel).toHaveBeenCalled()
+  })
+
+  it('offers the unserialized units as "No serial number", which takes a bulk row', async () => {
+    const groups = sensorGroups([sensor(1, 'A', 'SN-A1'), sensor(2, 'A', '')])
+    const { user } = render({ groups })
+    await user.click(screen.getByRole('radio', { name: /No serial number/ }))
+    await user.click(screen.getByTestId('serial-confirm'))
+    expect(onConfirm).toHaveBeenCalledWith([{ lot_id: 2, quantity: 1 }])
+  })
+
+  it('Back returns to the lot step and keeps the lot chosen', async () => {
+    const { user } = render({ groups: twoLots })
+    await user.click(screen.getByText('A'))
+    await user.click(screen.getByText('Confirm'))
+    await user.click(screen.getByRole('button', { name: 'Back' }))
+    expect(screen.getByText('Select items to consume')).toBeInTheDocument()
+    const rows = screen.getAllByTestId('lot-group-row')
+    expect(rows[0]).toHaveAttribute('aria-checked', 'true')
+  })
+
+  it('a dose of two preselects two serials; with nothing unserialized, one less cannot be confirmed', async () => {
+    const groups = sensorGroups([sensor(1, 'A', 'SN-A1'), sensor(2, 'A', 'SN-A2'), sensor(3, 'A', 'SN-A3')])
+    const { user } = render({ groups, needed: 2 })
+    const box = (serial) => screen.getByRole('checkbox', { name: new RegExp(serial) })
+    expect(box('SN-A1')).toHaveAttribute('aria-checked', 'true')
+    expect(box('SN-A2')).toHaveAttribute('aria-checked', 'true')
+    expect(box('SN-A3')).toHaveAttribute('aria-checked', 'false')
+    await user.click(box('SN-A1'))
+    expect(screen.getByTestId('serial-confirm')).toBeDisabled()
+    await user.click(box('SN-A3'))
+    await user.click(screen.getByTestId('serial-confirm'))
+    expect(onConfirm).toHaveBeenCalledWith([
+      { lot_id: 2, quantity: 1 },
+      { lot_id: 3, quantity: 1 },
+    ])
+  })
+
+  it('a dose of two takes from the unserialized units what is not named', async () => {
+    const groups = sensorGroups([sensor(1, 'A', 'SN-A1'), sensor(2, 'A', 'SN-A2'), sensor(3, 'A', '')])
+    const { user } = render({ groups, needed: 2 })
+    await user.click(screen.getByRole('checkbox', { name: /SN-A2/ }))
+    expect(screen.getByText(/1 without serial number/)).toBeInTheDocument()
+    await user.click(screen.getByTestId('serial-confirm'))
+    expect(onConfirm).toHaveBeenCalledWith([
+      { lot_id: 1, quantity: 1 },
+      { lot_id: 3, quantity: 1 },
+    ])
+  })
+
+  it('shows the serial of a lot holding a single sensor and does not ask it again', async () => {
+    const { user } = render({ groups: twoLots })
+    expect(screen.getByTestId('group-serial')).toHaveTextContent('SN-B1')
+    await user.click(screen.getByText('B'))
+    await user.click(screen.getByText('Confirm'))
+    expect(onConfirm).toHaveBeenCalledWith([{ lot_id: 3, quantity: 1 }])
+  })
+
+  it('never asks the serial of a multi-unit product', async () => {
+    const groups = lotsForSelection(
+      { kind: 'units', default_lot_quantity: 30, lots: [sensor(1, 'A', 'SN-A1'), sensor(2, 'A', 'SN-A2')] },
+      TODAY,
+    )
+    const { user } = render({ groups })
+    await user.click(screen.getByText('Confirm'))
+    expect(screen.queryByText('Which serial number?')).not.toBeInTheDocument()
+    expect(onConfirm).toHaveBeenCalledWith([{ lot_id: 1, quantity: 1 }])
+  })
+
+  it('keeps working when the stock loses the chosen pack while the modal is open', async () => {
+    // The product page passes the live cached stock: the optimistic update of
+    // the consume removes the pack before the modal closes (T252 QA, B1).
+    const lots = [sensor(1, 'A', 'SN-A1'), sensor(2, 'A', 'SN-A2')]
+    const { user, rerender } = render({ groups: sensorGroups(lots) })
+    await user.click(serialRadio('SN-A2'))
+    await user.click(screen.getByTestId('serial-confirm'))
+    expect(onConfirm).toHaveBeenCalledWith([{ lot_id: 2, quantity: 1 }])
+    rerender(<LotConsumeModal needed={1} groups={sensorGroups([lots[0]])} onConfirm={onConfirm} onCancel={onCancel} />)
+    expect(screen.getByRole('heading', { name: 'Which serial number?' })).toBeInTheDocument()
+    expect(serialRadio('SN-A2')).toHaveAttribute('aria-checked', 'true')
+    expect(screen.queryByRole('button', { name: 'Back' })).not.toBeInTheDocument()
+  })
+
+  it('a dose spread over two lots asks the serials of each, forward and back', async () => {
+    const groups = sensorGroups([
+      sensor(1, 'A', 'SN-A1'),
+      sensor(2, 'A', 'SN-A2'),
+      sensor(3, 'B', 'SN-B1'),
+      sensor(4, 'B', 'SN-B2'),
+    ])
+    const { user } = render({ groups, needed: 3 })
+    // Preset: two from A, one from B.
+    await user.click(screen.getByText('Confirm'))
+    expect(screen.getByText(/A · exp. 1 Jan 2027 · 2 packs/)).toBeInTheDocument()
+    await user.click(screen.getByTestId('serial-confirm'))
+    expect(screen.getByText(/B · exp. 1 Jan 2028 · 2 packs/)).toBeInTheDocument()
+    expect(serialRadio('SN-B1')).toHaveAttribute('aria-checked', 'true')
+    await user.click(serialRadio('SN-B2'))
+    // Back to A's step, then on again: B starts from its preselection.
+    await user.click(screen.getByRole('button', { name: 'Back' }))
+    expect(screen.getByText(/A · exp. 1 Jan 2027 · 2 packs/)).toBeInTheDocument()
+    await user.click(screen.getByTestId('serial-confirm'))
+    await user.click(serialRadio('SN-B2'))
+    await user.click(screen.getByTestId('serial-confirm'))
+    expect(onConfirm).toHaveBeenCalledWith([
+      { lot_id: 1, quantity: 1 },
+      { lot_id: 2, quantity: 1 },
+      { lot_id: 4, quantity: 1 },
+    ])
+  })
+
+  it('picks a serial with the keyboard', async () => {
+    const groups = sensorGroups([sensor(1, 'A', 'SN-A1'), sensor(2, 'A', 'SN-A2')])
+    const { user } = render({ groups })
+    serialRadio('SN-A2').focus()
+    await user.keyboard(' ')
+    expect(serialRadio('SN-A2')).toHaveAttribute('aria-checked', 'true')
+    // Cancel follows the list in the Tab order, then Confirm.
+    await user.tab()
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus()
+    await user.tab()
+    await user.keyboard('{Enter}')
+    expect(onConfirm).toHaveBeenCalledWith([{ lot_id: 2, quantity: 1 }])
+  })
+})
