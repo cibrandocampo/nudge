@@ -416,6 +416,20 @@ describe('LotConsumeModal — serial step', () => {
     ])
   })
 
+  it('a dose spread over two lots asks only the lot with a serial to choose; the other is taken as is', async () => {
+    // B holds a single sensor: nothing to choose there.
+    const groups = sensorGroups([sensor(1, 'A', 'SN-A1'), sensor(2, 'A', 'SN-A2'), sensor(3, 'B', 'SN-B1')])
+    const { user } = render({ groups, needed: 3 })
+    await user.click(screen.getByText('Confirm'))
+    expect(screen.getByText(/A · exp. 1 Jan 2027 · 2 packs/)).toBeInTheDocument()
+    await user.click(screen.getByTestId('serial-confirm'))
+    expect(onConfirm).toHaveBeenCalledWith([
+      { lot_id: 1, quantity: 1 },
+      { lot_id: 2, quantity: 1 },
+      { lot_id: 3, quantity: 1 },
+    ])
+  })
+
   it('picks a serial with the keyboard', async () => {
     const groups = sensorGroups([sensor(1, 'A', 'SN-A1'), sensor(2, 'A', 'SN-A2')])
     const { user } = render({ groups })
