@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
@@ -10,6 +10,7 @@ import Spinner from '../components/Spinner'
 import { useToast } from '../components/useToast'
 import { useRoutines } from '../hooks/useRoutines'
 import { useDashboard } from '../hooks/useDashboard'
+import { useNow } from '../hooks/useNow'
 import { useServerReachable } from '../hooks/useServerReachable'
 import { useStockList } from '../hooks/useStock'
 import { useLogRoutine } from '../hooks/mutations/useLogRoutine'
@@ -18,6 +19,7 @@ import cx from '../utils/cx'
 import { errorToastMessage, lotDecisionError } from '../utils/errors'
 import { vibrateIfOutOfStock, vibrateRefused } from '../utils/haptics'
 import { expiryToday, findCachedStock, routineLotDecision } from '../utils/lotsForSelection'
+import { routineStatus } from '../utils/time'
 import buttons from '../styles/buttons.module.css'
 import layout from '../styles/layout.module.css'
 import s from './DashboardPage.module.css'
@@ -59,20 +61,31 @@ export default function DashboardPage() {
   const [sheetStockId, setSheetStockId] = useState(null)
   const undoLogMutation = useUndoLogRoutine()
 
-  const dueList = data?.due ?? []
-  const upcomingList = data?.upcoming ?? []
+  // The sections and the status colours by the clock, not by the server's flags, which a cached
+  // response (offline, or a page left open) keeps from the moment it was fetched.
+  const now = useNow()
+  const { dueList, upcomingList } = useMemo(() => {
+    const all = [...(data?.due ?? []), ...(data?.upcoming ?? [])].map((r) => ({ ...r, ...routineStatus(r, now) }))
+    return {
+      dueList: all.filter((r) => r.is_due),
+      // Sorted again: a routine the cached `due` holds can be on a later day (a discarded offline
+      // log puts it back with its previous dates), and none without a date reaches Upcoming.
+      upcomingList: all.filter((r) => !r.is_due).sort((a, b) => a.next_due_at.localeCompare(b.next_due_at)),
+    }
+  }, [data, now])
   const allRoutines = [...dueList, ...upcomingList]
 
   const runLog = async (routineId, { lotSelections, revert } = {}) => {
     setCompleting(routineId)
     // Where the routine was found decides how a discarded offline entry is
-    // undone: an upcoming one gets its previous dates back (useLogRoutine).
+    // undone, with its previous dates back (useLogRoutine): the sections follow `next_due_at`.
     const upcomingRoutine = upcomingList.find((r) => r.id === routineId)
     const from = upcomingRoutine ? 'upcoming' : 'due'
-    const previous = upcomingRoutine && {
-      next_due_at: upcomingRoutine.next_due_at,
-      last_entry_at: upcomingRoutine.last_entry_at ?? null,
-      hours_until_due: upcomingRoutine.hours_until_due,
+    const found = upcomingRoutine ?? dueList.find((r) => r.id === routineId)
+    const previous = found && {
+      next_due_at: found.next_due_at,
+      last_entry_at: found.last_entry_at ?? null,
+      hours_until_due: found.hours_until_due,
     }
     // The optimistic update moves the routine into Upcoming right away:
     // highlight it there so it does not look deleted.

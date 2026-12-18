@@ -160,7 +160,13 @@ describe('Layout', () => {
       http.get(`${BASE}/routines/`, () =>
         HttpResponse.json([
           { id: 1, name: 'Water plants', interval_hours: 24, is_due: true },
-          { id: 2, name: 'Call dad', interval_hours: 168, is_due: false },
+          {
+            id: 2,
+            name: 'Call dad',
+            interval_hours: 168,
+            is_due: false,
+            next_due_at: new Date(Date.now() + 48 * 3600000).toISOString(),
+          },
         ]),
       ),
     )
@@ -184,7 +190,15 @@ describe('Layout', () => {
   ])('Routines uses the list-checks icon %s pending routines', async (_, isDue) => {
     server.use(
       http.get(`${BASE}/routines/`, () =>
-        HttpResponse.json([{ id: 1, name: 'Water plants', interval_hours: 24, is_due: isDue }]),
+        HttpResponse.json([
+          {
+            id: 1,
+            name: 'Water plants',
+            interval_hours: 24,
+            is_due: isDue,
+            next_due_at: new Date(Date.now() + (isDue ? -2 : 48) * 3600000).toISOString(),
+          },
+        ]),
       ),
     )
     const { queryClient } = renderWithProviders(<Layout />)

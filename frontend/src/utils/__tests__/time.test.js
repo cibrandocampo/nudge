@@ -1,4 +1,11 @@
-import { formatAbsoluteDate, formatRelativeTime, formatShortDate, formatTimeAgo, localIsoDate } from '../time'
+import {
+  formatAbsoluteDate,
+  formatRelativeTime,
+  formatShortDate,
+  formatTimeAgo,
+  localIsoDate,
+  routineStatus,
+} from '../time'
 
 describe('formatAbsoluteDate', () => {
   it('returns dash for null', () => {
@@ -180,5 +187,41 @@ describe('localIsoDate', () => {
 
   it('defaults to today', () => {
     expect(localIsoDate()).toBe(localIsoDate(new Date()))
+  })
+})
+
+describe('routineStatus', () => {
+  // 18 Dec 2026, 22:30 UTC: 23:30 in Madrid, 17:30 in New York.
+  const now = new Date('2026-12-18T22:30:00Z')
+  const at = (next_due_at, user_timezone = 'UTC') => routineStatus({ next_due_at, user_timezone }, now)
+
+  it('a routine never logged is due and overdue', () => {
+    expect(at(null)).toEqual({ is_due: true, is_overdue: true })
+  })
+
+  it('past its due time it is due and overdue', () => {
+    expect(at('2026-12-18T21:30:00Z')).toEqual({ is_due: true, is_overdue: true })
+    expect(at('2026-12-10T08:00:00Z')).toEqual({ is_due: true, is_overdue: true })
+  })
+
+  it('exactly at its due time it is overdue', () => {
+    expect(at('2026-12-18T22:30:00Z')).toEqual({ is_due: true, is_overdue: true })
+  })
+
+  it('later today it is due, not overdue', () => {
+    expect(at('2026-12-18T23:30:00Z')).toEqual({ is_due: true, is_overdue: false })
+  })
+
+  it('on a later day it is neither', () => {
+    expect(at('2026-12-20T09:00:00Z')).toEqual({ is_due: false, is_overdue: false })
+  })
+
+  // 00:30 UTC on the 19th: tomorrow in UTC and in Madrid (01:30), still the 18th in New York (19:30).
+  it.each([
+    ['UTC', false],
+    ['Europe/Madrid', false],
+    ['America/New_York', true],
+  ])("'today' is the owner's day: in %s is_due is %s", (timeZone, isDue) => {
+    expect(at('2026-12-19T00:30:00Z', timeZone)).toEqual({ is_due: isDue, is_overdue: false })
   })
 })

@@ -1397,6 +1397,9 @@ describe('T114 — rollback rollout: persistence + discard for the remaining 10 
     expect(dash.due[0].id).toBe(9)
     expect(dash.due[0].is_due).toBe(true)
     expect(dash.due[0].last_entry_at).toBeNull()
+    // Without `previous`, back to never logged: not the optimistic future date, which would place
+    // it in Upcoming by the clock (routineStatus).
+    expect(dash.due[0].next_due_at).toBeNull()
   })
 
   it('useDeleteRoutine — discard re-inserts the routine from the detail cache (delta inverse)', async () => {

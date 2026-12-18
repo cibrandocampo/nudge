@@ -96,3 +96,26 @@ export function localIsoDate(date = new Date()) {
   const pad = (n) => String(n).padStart(2, '0')
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
 }
+
+// The calendar date of `date` in `timeZone` (YYYY-MM-DD); en-CA formats it so.
+function isoDateIn(date, timeZone) {
+  return new Intl.DateTimeFormat('en-CA', { timeZone }).format(date)
+}
+
+/**
+ * A routine's `is_due` / `is_overdue` at `now`, by the server's rule
+ * (`Routine.is_due` / `is_overdue`): never logged is both; overdue once the
+ * due time has passed; due when that time falls today or earlier in the
+ * owner's timezone. The server's flags are frozen when the response is
+ * fetched, so a cached one (offline, or a page left open) goes stale while
+ * `next_due_at` stays right.
+ */
+export function routineStatus(routine, now = new Date()) {
+  if (!routine.next_due_at) return { is_due: true, is_overdue: true }
+  const due = new Date(routine.next_due_at)
+  const timeZone = routine.user_timezone || undefined
+  return {
+    is_due: isoDateIn(now, timeZone) >= isoDateIn(due, timeZone),
+    is_overdue: now >= due,
+  }
+}

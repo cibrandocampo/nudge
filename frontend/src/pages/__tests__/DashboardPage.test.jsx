@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { vi } from 'vitest'
 import { mockNetworkError } from '../../test/mocks/handlers'
@@ -520,12 +520,12 @@ describe('DashboardPage — completing routines', () => {
   const upcomingRoutine = {
     id: 2,
     name: 'Water filter',
-    next_due_at: new Date(Date.now() + 5 * hour).toISOString(),
+    next_due_at: new Date(Date.now() + 50 * hour).toISOString(),
     last_entry_at: null,
     created_at: '2025-01-01T00:00:00Z',
     is_due: false,
     is_overdue: false,
-    hours_until_due: 5,
+    hours_until_due: 50,
     interval_hours: 48,
     stock_name: null,
     stock_quantity: null,
@@ -1011,5 +1011,108 @@ describe('DashboardPage — a routine on a bottle', () => {
     expect(within(toast).getByRole('button', { name: 'How much is left?' })).toBeInTheDocument()
     expect(within(toast).queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument()
     await screen.findByTestId('sync-status-badge')
+  })
+})
+
+// The server's `is_due` / `is_overdue` and its two lists are frozen when the response is fetched:
+// offline the dashboard keeps showing that response, so it places and colours each routine by
+// the clock (a routine shown green under Upcoming with "Overdue by 1h", 2026-12-18).
+describe('DashboardPage — status by the clock', () => {
+  const routine = (fields) => ({
+    created_at: '2025-01-01T00:00:00Z',
+    last_entry_at: '2026-12-17T00:30:00Z',
+    interval_hours: 24,
+    user_timezone: 'UTC',
+    stock_name: null,
+    stock_quantity: null,
+    ...fields,
+  })
+  const section = (title) => screen.getByRole('heading', { name: title }).closest('section')
+  const card = (name) => screen.getByText(name).closest('[data-testid="routine-card"]')
+
+  afterEach(() => vi.useRealTimers())
+
+  it('puts a routine the cached response calls upcoming under Today, red, once it is overdue', async () => {
+    server.use(
+      http.get(`${BASE}/dashboard/`, () =>
+        HttpResponse.json({
+          due: [],
+          upcoming: [
+            routine({
+              id: 1,
+              name: 'Sensor change',
+              next_due_at: new Date(Date.now() - 3600000).toISOString(),
+              is_due: false,
+              is_overdue: false,
+              hours_until_due: 1,
+            }),
+          ],
+        }),
+      ),
+    )
+    renderWithProviders(<DashboardPage />)
+    await screen.findByText('Sensor change')
+    expect(within(section('Today')).getByText('Sensor change')).toBeInTheDocument()
+    expect(card('Sensor change')).toHaveAttribute('data-status', 'overdue')
+    expect(screen.queryByText('All caught up!')).not.toBeInTheDocument()
+  })
+
+  it('orders Upcoming by due date, also a routine the cached response kept in Today', async () => {
+    const days = (n) => new Date(Date.now() + n * 86400000).toISOString()
+    const later = { is_due: false, is_overdue: false }
+    server.use(
+      http.get(`${BASE}/dashboard/`, () =>
+        HttpResponse.json({
+          due: [routine({ id: 1, name: 'In three days', next_due_at: days(3), is_due: true, is_overdue: true })],
+          upcoming: [
+            routine({ id: 2, name: 'In two days', next_due_at: days(2), ...later }),
+            routine({ id: 3, name: 'In five days', next_due_at: days(5), ...later }),
+          ],
+        }),
+      ),
+    )
+    renderWithProviders(<DashboardPage />)
+    await screen.findByText('In three days')
+    const names = within(section('Upcoming'))
+      .getAllByText(/^In (two|three|five) days$/)
+      .map((n) => n.textContent)
+    expect(names).toEqual(['In two days', 'In three days', 'In five days'])
+    expect(screen.getByText('All caught up!')).toBeInTheDocument()
+  })
+
+  it('moves a routine to Today, then to overdue, as the clock passes its day and its time', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+    vi.setSystemTime(new Date('2026-12-18T10:00:00Z'))
+    server.use(
+      http.get(`${BASE}/dashboard/`, () =>
+        HttpResponse.json({
+          due: [],
+          upcoming: [
+            routine({
+              id: 1,
+              name: 'Sensor change',
+              next_due_at: '2026-12-19T00:30:00Z',
+              is_due: false,
+              is_overdue: false,
+              hours_until_due: 14.5,
+            }),
+          ],
+        }),
+      ),
+    )
+    renderWithProviders(<DashboardPage />)
+    await screen.findByText('Sensor change')
+    expect(within(section('Upcoming')).getByText('Sensor change')).toBeInTheDocument()
+    expect(card('Sensor change')).toHaveAttribute('data-status', 'ok')
+
+    // Past midnight UTC, the owner's day: due today, not overdue yet.
+    vi.setSystemTime(new Date('2026-12-19T00:10:00Z'))
+    act(() => vi.advanceTimersByTime(60_000))
+    expect(within(section('Today')).getByText('Sensor change')).toBeInTheDocument()
+    expect(card('Sensor change')).toHaveAttribute('data-status', 'due')
+
+    vi.setSystemTime(new Date('2026-12-19T00:40:00Z'))
+    act(() => vi.advanceTimersByTime(60_000))
+    expect(card('Sensor change')).toHaveAttribute('data-status', 'overdue')
   })
 })

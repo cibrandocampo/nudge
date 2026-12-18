@@ -16,7 +16,8 @@ const byNextDue = (a, b) => (a.next_due_at ?? '').localeCompare(b.next_due_at ??
  *   (the optimistic returned prev unchanged because the cache wasn't loaded
  *   when the user clicked Done), no-op. Composable: discarding any one of N
  *   queued logs of the same routine moves it back to `due` exactly once;
- *   subsequent discards find the routine already there and no-op.
+ *   subsequent discards find the routine already there and no-op. Its dates
+ *   come back from `previous` when the caller sends them.
  * - From `upcoming` (T102): the routine never left that list, so it stays
  *   there with its `previous` dates restored and `due` untouched.
  */
@@ -36,13 +37,16 @@ registerRollback('logRoutine', (qc, { routineId, from, previous }) => {
     qc.setQueryData(['routine', id], (prev) => (prev ? { ...prev, ...previous } : prev))
     return
   }
+  // The dates it had before the log (the dashboard sends them); else back to never logged, as the
+  // flags say: the optimistic future `next_due_at` would place it in Upcoming (routineStatus).
+  const unlogged = previous ?? { next_due_at: null, hours_until_due: null }
   qc.setQueryData(['dashboard'], (prev) => {
     if (!prev) return prev
     const upcoming = prev.upcoming ?? []
     const due = prev.due ?? []
     const routine = upcoming.find((r) => r.id === id)
     if (!routine) return prev
-    const restored = { ...routine, is_due: true, is_overdue: true, last_entry_at: null }
+    const restored = { ...routine, is_due: true, is_overdue: true, last_entry_at: null, ...unlogged }
     return {
       ...prev,
       upcoming: upcoming.filter((r) => r.id !== id),
@@ -50,7 +54,7 @@ registerRollback('logRoutine', (qc, { routineId, from, previous }) => {
     }
   })
   qc.setQueryData(['routine', id], (prev) =>
-    prev ? { ...prev, is_due: true, is_overdue: true, last_entry_at: null } : prev,
+    prev ? { ...prev, is_due: true, is_overdue: true, last_entry_at: null, ...unlogged } : prev,
   )
 })
 
@@ -86,8 +90,8 @@ export function useLogRoutine() {
       key: 'offline.label.logRoutine',
       args: { name: routineName ?? '?' },
     }),
-    // `from` / `previous` (T102): where the caller found the routine and, for
-    // an upcoming one, the dates to restore if the queued entry is discarded.
+    // `from` / `previous` (T102): where the caller found the routine and the
+    // dates to restore if the queued entry is discarded.
     // Entries queued before T102 carry neither and keep the `due` behaviour.
     rollback: ({ routineId, from, previous }) => ({ type: 'logRoutine', args: { routineId, from, previous } }),
     request: ({ routineId, notes, lotSelections, clientCreatedAt }) => ({
@@ -132,7 +136,16 @@ export function useLogRoutine() {
       })
       client.setQueryData(['routine', id], (prev) => {
         if (!prev) return prev
-        return { ...prev, is_due: false, is_overdue: false, last_entry_at: new Date(now).toISOString() }
+        // The new due date too: the detail page reads its status from it (routineStatus).
+        const intervalHours = prev.interval_hours ?? 0
+        return {
+          ...prev,
+          is_due: false,
+          is_overdue: false,
+          last_entry_at: new Date(now).toISOString(),
+          next_due_at: new Date(now + intervalHours * 3600 * 1000).toISOString(),
+          hours_until_due: intervalHours,
+        }
       })
       return () => restoreKeys(client, snap)
     },

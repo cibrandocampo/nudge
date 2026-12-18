@@ -46,6 +46,9 @@ function renderDetail(overrides = {}) {
   )
 }
 
+// Not due by the clock either: the page reads due / overdue from `next_due_at` (routineStatus).
+const NOT_DUE_AT = new Date(Date.now() + 48 * 3600000).toISOString()
+
 const routine = {
   id: 1,
   name: 'Take vitamins',
@@ -451,7 +454,13 @@ describe('RoutineDetailPage', () => {
   it('shows advance button when routine is not due but active', async () => {
     server.use(
       http.get(`${BASE}/routines/1/`, () =>
-        HttpResponse.json({ ...routine, is_due: false, is_overdue: false, hours_until_due: 12 }),
+        HttpResponse.json({
+          ...routine,
+          is_due: false,
+          is_overdue: false,
+          next_due_at: NOT_DUE_AT,
+          hours_until_due: 48,
+        }),
       ),
     )
     renderDetail()
@@ -460,7 +469,9 @@ describe('RoutineDetailPage', () => {
 
   it('shows inactive status and activate button', async () => {
     server.use(
-      http.get(`${BASE}/routines/1/`, () => HttpResponse.json({ ...routine, is_active: false, is_due: false })),
+      http.get(`${BASE}/routines/1/`, () =>
+        HttpResponse.json({ ...routine, is_active: false, is_due: false, next_due_at: NOT_DUE_AT }),
+      ),
     )
     const { user } = renderDetail()
     await waitFor(() => expect(screen.getByText('Inactive')).toBeInTheDocument())
@@ -532,7 +543,7 @@ describe('RoutineDetailPage — advance button', () => {
     is_active: true,
     is_due: false,
     requires_lot_selection: false,
-    next_due_at: new Date(Date.now() + 20 * 3600000).toISOString(),
+    next_due_at: NOT_DUE_AT,
     stock_name: null,
     stock_quantity: null,
     stock_usage: null,
@@ -553,7 +564,26 @@ describe('RoutineDetailPage — advance button', () => {
   })
 
   it('does not show advance button when due', async () => {
-    server.use(http.get(`${BASE}/routines/1/`, () => HttpResponse.json({ ...notDueRoutine, is_due: true })))
+    server.use(
+      http.get(`${BASE}/routines/1/`, () =>
+        HttpResponse.json({
+          ...notDueRoutine,
+          is_due: true,
+          next_due_at: new Date(Date.now() - 3600000).toISOString(),
+        }),
+      ),
+    )
+    renderDetail()
+    await waitFor(() => expect(screen.getByText('Mark as done')).toBeInTheDocument())
+    expect(screen.queryByText('Do it now')).not.toBeInTheDocument()
+  })
+
+  it('offers Mark as done when the cached flags say not due but the due time has passed', async () => {
+    server.use(
+      http.get(`${BASE}/routines/1/`, () =>
+        HttpResponse.json({ ...notDueRoutine, next_due_at: new Date(Date.now() - 3600000).toISOString() }),
+      ),
+    )
     renderDetail()
     await waitFor(() => expect(screen.getByText('Mark as done')).toBeInTheDocument())
     expect(screen.queryByText('Do it now')).not.toBeInTheDocument()
@@ -768,6 +798,7 @@ describe('RoutineDetailPage — stock-depleted disables action buttons', () => {
       ...routine,
       is_due: false,
       is_overdue: false,
+      next_due_at: NOT_DUE_AT,
       is_active: true,
       stock: 9,
       stock_name: 'Descaler tablets',
@@ -823,6 +854,7 @@ describe('RoutineDetailPage — stock-depleted disables action buttons', () => {
           ...routine,
           is_due: false,
           is_overdue: false,
+          next_due_at: NOT_DUE_AT,
           is_active: true,
           stock: 9,
           stock_name: 'Descaler tablets',
@@ -840,6 +872,30 @@ describe('RoutineDetailPage — stock-depleted disables action buttons', () => {
     expect(screen.queryByText(/Log this routine ahead of schedule/i)).not.toBeInTheDocument()
   })
 
+  it('due later today: amber border and Mark as done, by the clock in the owner timezone', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-18T10:00:00Z'))
+    try {
+      server.use(
+        http.get(`${BASE}/routines/1/`, () =>
+          HttpResponse.json({
+            ...routine,
+            is_due: false,
+            is_overdue: false,
+            user_timezone: 'UTC',
+            next_due_at: '2026-12-18T18:00:00Z',
+          }),
+        ),
+      )
+      const { container } = renderDetail()
+      expect(await screen.findByText('Mark as done')).toBeInTheDocument()
+      expect(container.querySelector('[class*="cardBorderWarning"]')).toBeInTheDocument()
+      expect(container.querySelector('[class*="cardBorderDanger"]')).not.toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('keeps the "not due" border when stock is depleted (T106 reverses the T173 follow-up)', async () => {
     // The border says when, like the card's dot; the stock row carries the
     // depletion (see "colour meaning" below).
@@ -847,6 +903,7 @@ describe('RoutineDetailPage — stock-depleted disables action buttons', () => {
       ...routine,
       is_due: false,
       is_overdue: false,
+      next_due_at: NOT_DUE_AT,
       stock: 9,
       stock_name: 'Descaler tablets',
       stock_quantity: 0,
@@ -1027,7 +1084,13 @@ describe('RoutineDetailPage — back-date completion (pick-time button)', () => 
   it('opens the date picker directly from the advance pick-time button (no advance confirm)', async () => {
     server.use(
       http.get(`${BASE}/routines/1/`, () =>
-        HttpResponse.json({ ...routine, is_due: false, is_overdue: false, hours_until_due: 12 }),
+        HttpResponse.json({
+          ...routine,
+          is_due: false,
+          is_overdue: false,
+          next_due_at: NOT_DUE_AT,
+          hours_until_due: 48,
+        }),
       ),
     )
     const { user } = renderDetail()
@@ -1108,6 +1171,7 @@ describe('RoutineDetailPage — colour meaning (T106)', () => {
     ...routine,
     is_due: false,
     is_overdue: false,
+    next_due_at: NOT_DUE_AT,
     stock: 9,
     stock_name: 'Descaler tablets',
     stock_quantity: 0,

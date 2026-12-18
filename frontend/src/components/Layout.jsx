@@ -2,8 +2,10 @@ import { useEffect, useLayoutEffect, useRef } from 'react'
 import { Link, Outlet, matchPath, useLocation } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import cx from '../utils/cx'
+import { routineStatus } from '../utils/time'
 import { useKeyboardOpen } from '../hooks/useKeyboardOpen'
 import { useRoutines } from '../hooks/useRoutines'
+import { useNow } from '../hooks/useNow'
 import { useServerReachable } from '../hooks/useServerReachable'
 import AutoUpdater from './AutoUpdater'
 import Header from './Header'
@@ -65,7 +67,8 @@ function useSlidingPill(listRef, current) {
 export default function Layout() {
   const { t } = useTranslation()
   const { data: routines = [] } = useRoutines()
-  const hasPendingRoutines = routines.some((r) => r.is_due)
+  const now = useNow()
+  const hasPendingRoutines = routines.some((r) => routineStatus(r, now).is_due)
   const reachable = useServerReachable()
   const { showToast } = useToast()
   const { pathname } = useLocation()

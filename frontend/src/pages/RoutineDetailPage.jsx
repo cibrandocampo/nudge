@@ -14,6 +14,7 @@ import SyncStatusBadge from '../components/SyncStatusBadge'
 import { useToast } from '../components/useToast'
 import { useQueueEntries } from '../hooks/useQueueEntries'
 import { useRoutine, useRoutineEntries } from '../hooks/useRoutines'
+import { useNow } from '../hooks/useNow'
 import { useServerReachable } from '../hooks/useServerReachable'
 import { afterOverlayClosed } from '../hooks/useOverlay'
 import { useStockList } from '../hooks/useStock'
@@ -25,7 +26,7 @@ import cx from '../utils/cx'
 import { avatarInitial } from '../utils/displayName'
 import { errorToastMessage, lotDecisionError } from '../utils/errors'
 import { vibrateIfOutOfStock, vibrateRefused } from '../utils/haptics'
-import { formatAbsoluteDate, formatRelativeTime } from '../utils/time'
+import { formatAbsoluteDate, formatRelativeTime, routineStatus } from '../utils/time'
 import { groupEntriesByDate } from '../utils/historyGroups'
 import { expiryToday, findCachedStock, routineLotDecision } from '../utils/lotsForSelection'
 import buttons from '../styles/buttons.module.css'
@@ -44,6 +45,9 @@ export default function RoutineDetailPage() {
   const { user } = useAuth()
 
   const { data: routine, isLoading: routineLoading, isError: routineError, error: routineErr } = useRoutine(id)
+  // Due and overdue by the clock: a cached routine (offline) keeps the server's flags from its fetch.
+  const now = useNow()
+  const status = routine ? routineStatus(routine, now) : null
   const { data: entries = [] } = useRoutineEntries(id)
   const logMutation = useLogRoutine()
   const updateMutation = useUpdateRoutine()
@@ -82,6 +86,12 @@ export default function RoutineDetailPage() {
         routineName: routine?.name,
         lotSelections,
         clientCreatedAt,
+        // Its dates come back if a queued log is discarded (useLogRoutine).
+        previous: routine && {
+          next_due_at: routine.next_due_at,
+          last_entry_at: routine.last_entry_at ?? null,
+          hours_until_due: routine.hours_until_due,
+        },
       })
     } catch (err) {
       vibrateIfOutOfStock(err)
@@ -126,9 +136,9 @@ export default function RoutineDetailPage() {
   }
 
   // Auto-log when opened from a push notification "Mark as done" action.
-  // Depends on the query having loaded so `routine.is_due` is reliable.
+  // Depends on the query having loaded so the routine (and its status) is there.
   useEffect(() => {
-    if (searchParams.get('action') === 'mark-done' && !routineLoading && routine?.is_due) {
+    if (searchParams.get('action') === 'mark-done' && !routineLoading && status?.is_due) {
       setSearchParams({}, { replace: true })
       markDone()
     }
@@ -178,9 +188,9 @@ export default function RoutineDetailPage() {
     (c) => routine?.is_owner !== false || c.id !== user?.id,
   )
   // Time only, like RoutineCard's status dot (T106): stock never recolours it.
-  const borderClass = !routine?.is_due
+  const borderClass = !status?.is_due
     ? cards.cardBorderSuccess
-    : routine.is_overdue
+    : status.is_overdue
       ? cards.cardBorderDanger
       : cards.cardBorderWarning
 
@@ -408,7 +418,7 @@ export default function RoutineDetailPage() {
             </section>
           )}
 
-          {routine.is_due && (
+          {status.is_due && (
             <div className={s.actionRow}>
               <button
                 className={cx(
@@ -449,7 +459,7 @@ export default function RoutineDetailPage() {
             </div>
           )}
 
-          {!routine.is_due && routine.is_active && (
+          {!status.is_due && routine.is_active && (
             <div className={s.actionRow}>
               <button
                 className={cx(
