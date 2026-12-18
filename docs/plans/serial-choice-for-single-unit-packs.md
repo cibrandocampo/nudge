@@ -176,7 +176,9 @@ A group with exactly one pack shows its serial on the lot row, as before #111.
 - **Existing sensor products have an empty "units per pack"** and will not ask until it is set to 1.
   The release notes say so.
 - **Seed and specs**: the seeded "Glucose monitor sensors" are relied on by `consumption-rules.spec.js`
-  ("asks nothing"); the new single-unit product must be a separate seed stock or that spec updated on
-  purpose, never broken silently.
+  ("asks nothing"); the new single-unit product is a separate seed stock, "CGM sensors". Found while
+  dividing the tasks: the seeded Metformin had `default_lot_quantity = 1` and serialized MET-A boxes,
+  so it would have started asking the serial and broken "the picker asks the lot, never the box". Its
+  units per pack become 30, which is also what a tablet box holds.
 - **Modal complexity**: the two-step modal was removed once; the tests must cover every branch (one
   group, several groups, packs + bulk, dose > 1) so it does not regress again.

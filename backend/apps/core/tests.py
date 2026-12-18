@@ -270,6 +270,7 @@ class SeedCommandTest(TestCase):
         "Birth control pills",
         "Emadine eye drops",
         "Avancort nasal spray",
+        "CGM sensors",
     }
 
     def test_creates_expected_fixture(self):
@@ -284,12 +285,14 @@ class SeedCommandTest(TestCase):
 
         # 3 demo users (cibran/maria/laura) plus the seeded admin = 4 total.
         self.assertEqual(User.objects.filter(is_superuser=False).count(), 3)
-        # 11 and 15 since the container stocks added "Eye drops", Emadine and Avancort.
+        # 11 and 15 since the container stocks added "Eye drops", Emadine and Avancort;
+        # 16 with CGM sensors, the single-unit product consumed by serial (T250).
         self.assertEqual(Routine.objects.count(), 11)
-        self.assertEqual(Stock.objects.count(), 15)
+        self.assertEqual(Stock.objects.count(), 16)
         # 27 = 23 + SEN-NEW (the mixed stock) + the opened Paracetamol box (T127)
-        # + the sealed bottles of Emadine and Avancort.
-        self.assertEqual(StockLot.objects.count(), 27)
+        # + the sealed bottles of Emadine and Avancort; 32 with the five CGM
+        # sensor rows (three CGM-A serials, one CGM-A without, CGM-B).
+        self.assertEqual(StockLot.objects.count(), 32)
         self.assertEqual(RoutineEntry.objects.count(), 51)
         # Direct: 8 = 6 + the two Metformin consumptions that give history a
         # serialised snapshot and a pre-serial one.

@@ -11,6 +11,7 @@ fixture is shaped to:
    shared-with-me / private sharing modes · multi-lot FEFO · bulk_create
    to bypass `delete_empty_lot` · mixed lot-number/no-lot-number/no-expiry
    shapes · GS1-serialised packs (scanned boxes) next to anonymous counts ·
+   single-unit packs consumed by serial (CGM sensors) ·
    a scanned pack whose code carries no serial · a mixed stock (expired +
    valid lot) · an opened box next to a full one · consumed-lot snapshots in
    history with a serial, without one, and in the pre-serial legacy shape ·
@@ -381,6 +382,38 @@ class Command(BaseCommand):
             ]
         )
 
+        # CGM sensors — one unit per pack (`default_lot_quantity` 1), so each
+        # box is a sensor and consuming one asks the lot, then its serial
+        # (`Stock.asks_for_serial`, `serial-choice.spec.js`). CGM-A holds three
+        # scanned sensors and one typed by hand without a serial (the "No
+        # serial" option); CGM-B a single sensor. No routine uses it.
+        stocks["cgm_sensors"] = Stock.objects.create(
+            user=cibran,
+            name="CGM sensors",
+            group=groups[("cibran", "Diabetes")],
+            default_lot_quantity=1,
+        )
+        cgm_a_expiry = today + timedelta(days=200)
+        for serial in ("CGM0000A01", "CGM0000A02", "CGM0000A03"):
+            StockLot.objects.create(
+                stock=stocks["cgm_sensors"],
+                quantity=1,
+                expiry_date=cgm_a_expiry,
+                lot_number="CGM-A",
+                serial_number=serial,
+                raw_scan=_gs1_payload("CGM-A", cgm_a_expiry, serial),
+            )
+        StockLot.objects.create(stock=stocks["cgm_sensors"], quantity=1, expiry_date=cgm_a_expiry, lot_number="CGM-A")
+        cgm_b_expiry = today + timedelta(days=400)
+        StockLot.objects.create(
+            stock=stocks["cgm_sensors"],
+            quantity=1,
+            expiry_date=cgm_b_expiry,
+            lot_number="CGM-B",
+            serial_number="CGM0000B01",
+            raw_scan=_gs1_payload("CGM-B", cgm_b_expiry, "CGM0000B01"),
+        )
+
         # ── Cibran — Medicine cabinet ───────────────────────────────────────
 
         # Ibuprofen — multi-lot same SKU, exercises FEFO ordering when picked
@@ -419,7 +452,10 @@ class Command(BaseCommand):
         # demo data actually exercises what serials unlock:
         #   - MET-A ×3: three physical boxes of one batch. The detail list
         #     collapses them into a single row reading "3 packs" and expands to
-        #     show each serial; the consumption modals ask which box.
+        #     show each serial. A box holds many tablets (`default_lot_quantity`
+        #     30), so the consumption modals ask the lot, never the box
+        #     (`consumption-rules.spec.js`); CGM sensors is the product whose
+        #     packs are asked by serial.
         #   - MET-A also holds an unserialized row, making it a MIXED group:
         #     identified boxes alongside an anonymous count.
         #   - MET-B: a lone pack, so a single-box group is on screen too.
@@ -436,7 +472,7 @@ class Command(BaseCommand):
             name="Metformin 850mg",
             group=groups[("cibran", "Medicine cabinet")],
             gtin=_DEMO_GTIN,
-            default_lot_quantity=1,
+            default_lot_quantity=30,
         )
         met_a_expiry = today + timedelta(days=300)
         for serial in ("A9F3K2M7QX", "A9F3K2M8RT", "A9F3K2M9SV"):
