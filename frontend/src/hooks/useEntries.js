@@ -1,4 +1,4 @@
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
+import { useInfiniteQuery } from '@tanstack/react-query'
 import { api } from '../api/client'
 
 async function getJson(path) {
@@ -11,19 +11,14 @@ async function getJson(path) {
   return res.json()
 }
 
-function entriesQueryString(filters, page) {
-  const params = new URLSearchParams({ page: String(page) })
-  if (filters?.routine) params.set('routine', filters.routine)
-  if (filters?.dateFrom) params.set('date_from', filters.dateFrom)
-  if (filters?.dateTo) params.set('date_to', filters.dateTo)
-  return params.toString()
-}
-
-export function useEntries(filters = {}) {
+// A paginated list read page by page: each page is `{ items, next, page }`,
+// and `fetchNextPage` asks for the next one while the API reports `next`.
+function usePagedList(key, path, params, enabled) {
   return useInfiniteQuery({
-    queryKey: ['entries', filters],
+    queryKey: key,
     queryFn: async ({ pageParam }) => {
-      const data = await getJson(`/entries/?${entriesQueryString(filters, pageParam)}`)
+      const qs = new URLSearchParams({ ...params, page: String(pageParam) })
+      const data = await getJson(`${path}?${qs}`)
       return {
         items: data.results ?? data,
         next: data.next ?? null,
@@ -32,23 +27,31 @@ export function useEntries(filters = {}) {
     },
     initialPageParam: 1,
     getNextPageParam: (lastPage) => (lastPage.next ? lastPage.page + 1 : undefined),
-    enabled: filters?.enabled !== false,
+    enabled,
   })
 }
 
+export function useEntries(filters = {}) {
+  const params = {}
+  if (filters.routine) params.routine = filters.routine
+  if (filters.dateFrom) params.date_from = filters.dateFrom
+  if (filters.dateTo) params.date_to = filters.dateTo
+  return usePagedList(['entries', filters], '/entries/', params, filters.enabled !== false)
+}
+
 export function useStockConsumptions(filters = {}) {
-  return useQuery({
-    queryKey: ['stock-consumptions', filters],
-    queryFn: async () => {
-      const params = new URLSearchParams()
-      if (filters.stock) params.set('stock', filters.stock)
-      if (filters.dateFrom) params.set('date_from', filters.dateFrom)
-      if (filters.dateTo) params.set('date_to', filters.dateTo)
-      if (filters.direct) params.set('direct', 'true')
-      const qs = params.toString()
-      const data = await getJson(`/stock-consumptions/${qs ? `?${qs}` : ''}`)
-      return data.results ?? data
-    },
-    enabled: filters?.enabled !== false,
-  })
+  const params = {}
+  if (filters.stock) params.stock = filters.stock
+  if (filters.dateFrom) params.date_from = filters.dateFrom
+  if (filters.dateTo) params.date_to = filters.dateTo
+  if (filters.direct) params.direct = 'true'
+  // 'paged' keeps these pages apart from the plain array a cache persisted before
+  // #216 holds under ['stock-consumptions', filters]: an infinite query restored
+  // from that array throws. The ['stock-consumptions'] invalidations still match.
+  return usePagedList(
+    ['stock-consumptions', 'paged', filters],
+    '/stock-consumptions/',
+    params,
+    filters.enabled !== false,
+  )
 }
