@@ -1,5 +1,8 @@
 # Server down, network up: keep what the user changed
 
+**Status:** implemented (T262–T266). Deviations from the first design are recorded in Refuting
+("During T263") and below ("During T265–T266").
+
 ## Context
 
 Nudge works offline: writes go to a queue (`hooks/useOfflineMutation.js`, `offline/queue.js`) with
@@ -181,7 +184,8 @@ moves on correctly.
   `Routine.entry_count` reads; `interval_phases` is already serialized.
 - **What the refuting changed:**
   - The first draft paused every query. The first attempt showed that breaks boot (`['me']` paused
-    with a persisted `null`), so read-only and boot queries opt out (`offlineFirst`).
+    with a persisted `null`), so read-only and boot queries were to opt out (`offlineFirst`; replaced
+    during T263, below).
   - A paused query with no data reports `isLoading` false, so the detail pages would have shown
     «not found»: hence the placeholder in `QueryHandler`.
   - **During T263** (implementation): an `offlineFirst` opt-out for read-only queries would pause
@@ -192,6 +196,11 @@ moves on correctly.
     regulatory detail and `['auth-config']` with no explicit mode. A refetch right after the
     restore would use options computed before it (no data, `always`), hence the restore only marks
     queries stale until the server answers (§3).
+  - **During T265–T266:** the phase helper went into `utils/interval.js` (same domain) instead of a
+    new file, and a log also invalidates `['routines']` once the server answers. A product cannot be
+    edited offline, so the E2E queues a consumption instead of a rename. A reload within the
+    persister's 1 s window restores the snapshot from before the change and, with the server down,
+    nothing heals it until it answers: the E2E waits for the saved snapshot, follow-up #245.
   - Without the start-up check the restored cache would refetch before the first failure and the
     copy would win on reopen, so TanStack Query starts offline.
 - **Alternatives rejected:**

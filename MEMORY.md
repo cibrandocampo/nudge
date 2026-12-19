@@ -46,6 +46,16 @@ them.
   minute (`useNow`). The server's flags and its `due` / `upcoming` split are frozen at fetch time, so
   a cached response (offline) kept an overdue routine green under Upcoming. Optimistic updates and
   rollbacks must therefore keep `next_due_at` right: the flags alone no longer move a card.
+- **TanStack Query is online only while the server answers** (#244, plan
+  `server-down-keeps-local-changes`, T262–T266): `offline/reachability.js` drives `onlineManager`
+  (the browser's events no longer do) and starts offline until a live answer. With the network up
+  and the server down, a refetch got the service worker's copy, which overwrote the queued changes.
+  A query that already has data waits (`online`); one with no data still fetches (`always`) and may
+  take the copy: `NudgeQueryClient.defaultQueryOptions` decides it per render, unless the query sets
+  `networkMode` itself. `['me']` is always `always` (boot). `offlineFirst` was rejected: its paused
+  retries hang the boot. A screen with nothing saved shows `OfflineLockedPlaceholder` (after the
+  retries). Optimistic routine logs patch `['dashboard']`, `['routine', id]` and `['routines']`, and
+  predict the next due date by the interval phase (`intervalHoursAfterLog`, `entry_count`).
 - **Audience and accessibility** (UX audit, 2026-11-18): users are the account owner and family,
   older people included, and the general public; **WCAG 2.2 AA is mandatory**, 44–48 px targets a
   usability goal. Status colours are teal / amber / crimson: an equal-luminance red and amber
@@ -206,9 +216,19 @@ them.
   and `gl` (633 each on 2026-11-28); parity is checked by comparing the key sets.
 - **Run the E2E suite after any change to a form's or list's shape**, not only the unit suite:
   `e2e/tests/helpers/stocks.js` drives the stock form directly (T049).
+- **Unit tests need `NudgeQueryClient`** for offline behaviour (T263): a plain `QueryClient` pauses
+  a no-data query while `onlineManager` is offline. The shared helpers (`test/helpers.jsx`,
+  `test/utils/renderWithProviders.jsx`) use it and `test/setup.js` sets online before each test;
+  about 20 test files still build a plain client, fine while they stay online.
 
 ### E2E
 
+- **Server down, network up** (#244, T266): `serverDown` / `serverUp` (`helpers/offline.js`) refuse
+  the absolute `/api/` URLs, so the service worker answers from its cache and `navigator.onLine`
+  stays true; `goOffline` (`setOffline`) is the other case and cannot reproduce #244. Wait for
+  `networkidle` before the cut: a request already on its way lands live and flips reachability back.
+  Before a reload, wait for the persisted snapshot (`persistedUpcoming` in
+  `offline-server-down.spec.js`): with the server down a stale restore is not healed (#245).
 - **Seeded medicines and their folds** (T247): `fastInsulin` has an active supply problem and the
   first-link name offer pending (a spec that opens it must answer it and reseed); `hidroferol` and
   `ibuprofen` have safety notices (their notices fold opens); `emadine` has no warning, only the
@@ -400,3 +420,6 @@ them.
   (`docs/tasks/PHONE_QA_PENDING.md`).
 - **Dependency majors** (`docs/plans/major-dependency-upgrades.md`): T215–T219 done; T220
   (vite-plugin-pwa 2) and T221 (TypeScript 7 on the site) pending.
+- **Server down keeps local changes** (`docs/plans/server-down-keeps-local-changes.md`, T262–T266,
+  branch `feat/server-down-keeps-local-changes`): closes #244, #241, #242. Real-phone check pending
+  (`docs/tasks/PHONE_QA_PENDING.md`); follow-up #245.
