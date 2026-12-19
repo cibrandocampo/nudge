@@ -4,7 +4,7 @@ import '@testing-library/jest-dom'
 // unrelated tests raise "ReferenceError: indexedDB is not defined" as soon
 // as they render a subtree that touches the queue.
 import 'fake-indexeddb/auto'
-import { notifyManager } from '@tanstack/react-query'
+import { notifyManager, onlineManager } from '@tanstack/react-query'
 import i18n from 'i18next'
 import { initReactI18next } from 'react-i18next'
 import en from '../i18n/en.json'
@@ -118,5 +118,10 @@ afterEach(() => {
 // the test body starts, independent of afterEach hook ordering.
 beforeEach(async () => {
   resetOverlays()
+  // TanStack Query's online state follows offline/reachability.js: a test that
+  // ended with the server unreachable would leave the next one's queries
+  // paused. Reset here, not through that module: importing it from the setup
+  // would load it (and the real sync worker) before a test file's vi.mock.
+  onlineManager.setOnline(true)
   await clearOfflineQueue()
 })

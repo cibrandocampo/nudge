@@ -140,6 +140,13 @@ const res = await api.delete('/push/unsubscribe/', { endpoint })
 - `BASE_URL` defaults to `/api` — paths are relative (e.g., `/auth/me/` becomes `/api/auth/me/`)
 - Auto-refreshes JWT on 401 using a mutex to prevent duplicate refresh requests
 - Always include trailing slashes in paths (Django requires them)
+- **Queries and the server being down**: TanStack's online state follows `offline/reachability.js`.
+  Leave `networkMode` unset on a new query: `NudgeQueryClient` keeps one that has data from
+  refetching while the server is unreachable (the service worker's copy would overwrite queued
+  changes) and lets one with nothing fetch. Set `networkMode: 'always'` only for what boot needs
+  (`['me']`). A screen whose data may be missing offline renders through `QueryHandler`, or shows
+  `OfflineLockedPlaceholder` itself. An optimistic update must patch every cache that shows the
+  item (list, detail, dashboard): nothing refetches them until the server answers.
 - Backend refusals with a `code` (`insufficient_stock`, …) map to i18n keys in
   `ERROR_CODE_I18N_KEYS` (`src/utils/errors.js`). Show them through
   `errorToastMessage(err, t, fallbackKey)` (toasts and inline errors) or

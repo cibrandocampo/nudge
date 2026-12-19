@@ -40,13 +40,9 @@ export default function LeafletAccordion({ stockId, summary }) {
   // none) — as opposed to loading, pending, failed or missing offline.
   const available = Boolean(data) && !data.pending
 
-  // Back online after a failed or offline-skipped load: fetch it now, as the
-  // offline message promised, instead of waiting for the next visit.
-  const wasReachable = useRef(reachable)
-  useEffect(() => {
-    if (reachable && !wasReachable.current && !available) refetch()
-    wasReachable.current = reachable
-  }, [reachable, available, refetch])
+  // Back online after a failed or offline-skipped load, TanStack Query fetches
+  // it by itself (`refetchOnReconnect`, query/queryClient.js), as the offline
+  // message promises.
 
   const sections = data?.sections ?? []
   const retryButton = (

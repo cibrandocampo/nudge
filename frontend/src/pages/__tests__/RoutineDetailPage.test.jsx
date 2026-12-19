@@ -178,6 +178,28 @@ describe('RoutineDetailPage', () => {
     await waitFor(() => expect(screen.getByText(/Something went wrong/)).toBeInTheDocument())
   })
 
+  it('a log queued offline keeps what the routine had, its entry count too, for a discard', async () => {
+    await clear()
+    const plain = { ...routine, stock: null, stock_name: null, stock_quantity: null, entry_count: 3 }
+    server.use(
+      http.get(`${BASE}/routines/1/`, () => HttpResponse.json(plain)),
+      mockNetworkError('post', '/routines/1/log/'),
+    )
+    const { user } = renderDetail()
+    await waitFor(() => expect(screen.getByText('Mark as done')).toBeInTheDocument())
+    await user.click(screen.getByText('Mark as done'))
+
+    await waitFor(async () => expect(await list()).toHaveLength(1))
+    const [entry] = await list()
+    expect(entry.rollbackArgs.previous).toEqual({
+      next_due_at: plain.next_due_at,
+      last_entry_at: null,
+      hours_until_due: -2,
+      entry_count: 3,
+    })
+    await clear()
+  })
+
   it('shows error when toggle active fails', async () => {
     server.use(http.patch(`${BASE}/routines/1/`, () => new HttpResponse(null, { status: 500 })))
     const { user } = renderDetail()

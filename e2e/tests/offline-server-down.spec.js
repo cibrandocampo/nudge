@@ -1,0 +1,128 @@
+import { test, expect } from '@playwright/test'
+import {
+  freshSession,
+  resetSeed,
+  waitForServiceWorkerReady,
+  expectOfflineBanner,
+  expectPendingBadge,
+  waitForSyncDrain,
+  routineCard,
+  expectRoutineState,
+  goToInventory,
+  goToDashboard,
+  stockCard,
+  apiToken,
+  SEED,
+  serverDown,
+  serverUp,
+} from './helpers.js'
+
+/**
+ * #244 — the network is up and the server is not (a NAS switched off, a VPN down): the case the
+ * user met on the phone. `setOffline` cannot reproduce it, because TanStack Query then knows it is
+ * offline; here the browser is online, every API request is refused and the service worker answers
+ * from its cache. What the user changed must survive that cache, other screens and a reload.
+ */
+// Names under Upcoming in the dashboard the persister saved (idb-keyval's `keyval-store`).
+function persistedUpcoming(page) {
+  return page.evaluate(
+    () =>
+      new Promise((resolve, reject) => {
+        const open = indexedDB.open('keyval-store')
+        open.onerror = () => reject(open.error)
+        open.onsuccess = () => {
+          const read = open.result.transaction('keyval').objectStore('keyval').get('nudge-query-cache')
+          read.onerror = () => reject(read.error)
+          read.onsuccess = () => {
+            const saved = read.result ? JSON.parse(read.result) : null
+            const dashboard = saved?.clientState.queries.find((q) => q.queryKey[0] === 'dashboard')
+            resolve((dashboard?.state.data?.upcoming ?? []).map((r) => r.name))
+          }
+        }
+      }),
+  )
+}
+
+test.describe('offline-server-down', () => {
+  test.beforeEach(async ({ page, context }) => {
+    await resetSeed(context)
+    await freshSession(page, context, { loginAs: 'user1' })
+    await waitForServiceWorkerReady(page)
+    await expect(routineCard(page, 'iplHairRemoval')).toBeVisible()
+  })
+
+  test('a routine done with the server down stays done across screens and a reload, then syncs', async ({
+    page,
+    context,
+  }) => {
+    await serverDown(page, context)
+    await expectRoutineState(page, 'iplHairRemoval', 'due')
+    await routineCard(page, 'iplHairRemoval').getByRole('button', { name: 'Done' }).click()
+    await expectRoutineState(page, 'iplHairRemoval', 'upcoming')
+    await expectPendingBadge(page, { count: 1 })
+
+    // Another screen and back: the dashboard is not refetched over the queued change.
+    await goToInventory(page)
+    await goToDashboard(page)
+    await expectRoutineState(page, 'iplHairRemoval', 'upcoming')
+
+    // Reopen the app: still signed in, the change still there. The persister writes up to 1 s late,
+    // so wait for the saved dashboard to hold the change before reloading.
+    await expect
+      .poll(() => persistedUpcoming(page), { timeout: 3_000 })
+      .toContain(SEED.routines.iplHairRemoval)
+    await page.reload()
+    await expect(page).toHaveURL('/')
+    await expectOfflineBanner(page, { visible: true })
+    await expectRoutineState(page, 'iplHairRemoval', 'upcoming')
+    await expectPendingBadge(page, { count: 1 })
+    expect(await page.evaluate(() => navigator.onLine)).toBe(true)
+
+    await serverUp(page, context)
+    await waitForSyncDrain(page)
+    await expectOfflineBanner(page, { visible: false })
+    await expectRoutineState(page, 'iplHairRemoval', 'upcoming')
+    // The server has the completion.
+    const token = await apiToken(page)
+    const res = await page.request.get('/api/routines/', { headers: { Authorization: `Bearer ${token}` } })
+    const body = await res.json()
+    const routine = (body.results ?? body).find((r) => r.name === SEED.routines.iplHairRemoval)
+    expect(routine.entry_count).toBe(1)
+  })
+
+  test('a product used with the server down keeps its new quantity across screens', async ({
+    page,
+    context,
+  }) => {
+    // Editing a product needs the server; a consumption is the stock change that queues.
+    await goToInventory(page)
+    const card = stockCard(page, 'britaFilter').first()
+    const total = async () => Number((await card.innerText()).match(/(\d+) u\./)[1])
+    const before = await total()
+    await serverDown(page, context)
+
+    // Focus + Enter: on touch the button sits behind the row (T130). One lot, so no picker.
+    await card.getByRole('button', { name: 'Consume 1 unit' }).focus()
+    await page.keyboard.press('Enter')
+    await expectPendingBadge(page, { count: 1 })
+    await expect.poll(total).toBe(before - 1)
+
+    // Another screen and back: the inventory is not refetched over the queued consumption.
+    await goToDashboard(page)
+    await goToInventory(page)
+    await expect.poll(total).toBe(before - 1)
+  })
+
+  test('a screen with nothing saved says it needs the server, and loads once it answers', async ({
+    page,
+    context,
+  }) => {
+    await serverDown(page, context)
+    // A product that was never loaded on this device (none has this id).
+    await page.goto('/inventory/999999')
+    await expect(page.getByTestId('offline-locked-placeholder')).toBeVisible({ timeout: 15_000 })
+
+    await serverUp(page, context)
+    await expect(page.getByRole('heading', { level: 1, name: 'Stock not found.' })).toBeVisible()
+  })
+})

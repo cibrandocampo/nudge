@@ -1,4 +1,5 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
+import { NudgeQueryClient } from '../../query/queryClient'
 import { render } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
@@ -37,7 +38,8 @@ export function renderWithProviders(ui, options = {}) {
 
   const authValue = { ...defaultAuth, ...auth }
   const qc =
-    queryClient ?? new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+    // The app's client: its network mode follows what a query holds (query/queryClient.js).
+    queryClient ?? new NudgeQueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
 
   function Wrapper({ children }) {
     return (

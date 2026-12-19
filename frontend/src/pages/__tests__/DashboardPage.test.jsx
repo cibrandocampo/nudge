@@ -1,6 +1,6 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
-import { vi } from 'vitest'
+import { afterEach, vi } from 'vitest'
 import { mockNetworkError } from '../../test/mocks/handlers'
 import { server } from '../../test/mocks/server'
 import { renderWithProviders } from '../../test/helpers'
@@ -463,6 +463,7 @@ describe('DashboardPage', () => {
       is_due: true,
       is_overdue: true,
       hours_until_due: -1,
+      entry_count: 3,
       stock_name: null,
       stock_quantity: null,
     }
@@ -476,6 +477,14 @@ describe('DashboardPage', () => {
     await user.click(screen.getByRole('button', { name: /done/i }))
 
     await waitFor(async () => expect(await list()).toHaveLength(1))
+    // A discard puts back what the routine had, its entry count too (the phase of the next log).
+    const [entry] = await list()
+    expect(entry.rollbackArgs.previous).toEqual({
+      next_due_at: dueRoutine.next_due_at,
+      last_entry_at: null,
+      hours_until_due: -1,
+      entry_count: 3,
+    })
     await clear()
   })
 
@@ -1114,5 +1123,23 @@ describe('DashboardPage — status by the clock', () => {
     vi.setSystemTime(new Date('2026-12-19T00:40:00Z'))
     act(() => vi.advanceTimersByTime(60_000))
     expect(card('Sensor change')).toHaveAttribute('data-status', 'overdue')
+  })
+})
+
+// T264: nothing saved on the device and no server: say so instead of an error or an empty list.
+describe('DashboardPage with the server unreachable and no data', () => {
+  afterEach(() => {
+    reachableRef.current = true
+  })
+
+  it('shows the offline placeholder', async () => {
+    reachableRef.current = false
+    server.use(mockNetworkError('get', '/dashboard/'))
+    renderWithProviders(<DashboardPage />)
+    await screen.findByTestId('offline-locked-placeholder')
+    // The other queries of the page settle too.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)))
+    expect(screen.getByTestId('offline-locked-placeholder')).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { level: 1, name: /Could not load data/ })).not.toBeInTheDocument()
   })
 })

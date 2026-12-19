@@ -787,3 +787,21 @@ describe('InventoryPage — bottle products', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   })
 })
+
+// T264: nothing saved on the device and no server: say so instead of an empty inventory.
+describe('InventoryPage with the server unreachable and no data', () => {
+  afterEach(() => {
+    reachableRef.current = true
+  })
+
+  it('shows the offline placeholder', async () => {
+    reachableRef.current = false
+    server.use(http.get(`${BASE}/stock/`, () => HttpResponse.error()))
+    renderPage()
+    await screen.findByTestId('offline-locked-placeholder')
+    // The groups query settles too.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)))
+    expect(screen.getByTestId('offline-locked-placeholder')).toBeInTheDocument()
+    expect(screen.queryByTestId('product-card')).not.toBeInTheDocument()
+  })
+})

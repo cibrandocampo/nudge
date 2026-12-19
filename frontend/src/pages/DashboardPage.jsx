@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next'
 import EmptyCard from '../components/EmptyCard'
 import Icon from '../components/Icon'
 import LotConsumeModal from '../components/LotConsumeModal'
+import OfflineLockedPlaceholder from '../components/OfflineLockedPlaceholder'
 import RoutineCard from '../components/RoutineCard'
 import Spinner from '../components/Spinner'
 import { useToast } from '../components/useToast'
@@ -86,6 +87,7 @@ export default function DashboardPage() {
       next_due_at: found.next_due_at,
       last_entry_at: found.last_entry_at ?? null,
       hours_until_due: found.hours_until_due,
+      entry_count: found.entry_count,
     }
     // The optimistic update moves the routine into Upcoming right away:
     // highlight it there so it does not look deleted.
@@ -174,6 +176,8 @@ export default function DashboardPage() {
   // staleness, and an empty error / loading state is worse UX than
   // last-known-good data the user can still act on.
   if (isLoading && !data) return <Spinner />
+  // Nothing to show and no server (no copy on the device either): say so, not an error.
+  if (!data && !reachable) return <OfflineLockedPlaceholder />
   if (isError && !data) return <h1 className={cx(layout.muted, layout.pageMessage)}>{t('common.error')}</h1>
 
   return (

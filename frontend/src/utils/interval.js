@@ -48,3 +48,21 @@ export function clampValue(value, unit) {
   if (!Number.isFinite(n) || n <= 0) return 1
   return Math.min(Math.max(n, 1), max)
 }
+
+/**
+ * Hours from a completion to the routine's next due date, as the server will compute them
+ * (`Routine.next_due_at`, backend/apps/routines/models.py): with `interval_phases`, the interval of
+ * the phase that the routine's entry count, this completion included, falls in; the last phase
+ * repeats forever. Used for the optimistic dates of a log made offline (#242). Without
+ * `entry_count` (a cache from before the field) it falls back to `interval_hours`, as it always did.
+ */
+export function intervalHoursAfterLog(routine) {
+  const phases = routine.interval_phases
+  if (!phases?.length || typeof routine.entry_count !== 'number') return routine.interval_hours ?? 0
+  let remaining = routine.entry_count + 1
+  for (const phase of phases.slice(0, -1)) {
+    if (remaining < phase.count) return phase.interval_hours
+    remaining -= phase.count
+  }
+  return phases.at(-1).interval_hours
+}

@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { __resetForTests, setReachable } from '../../offline/reachability'
@@ -60,6 +60,8 @@ beforeEach(() => {
 
 afterEach(() => {
   delete Element.prototype.scrollIntoView
+  // Unmount first: back online, TanStack Query would refetch a failed leaflet.
+  cleanup()
   // setReachable(false) starts the health poll; clear it and the state.
   __resetForTests()
 })

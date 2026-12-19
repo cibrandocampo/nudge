@@ -23,6 +23,8 @@ import { server } from '../../test/mocks/server'
 import { renderWithProviders } from '../../test/helpers'
 import { useInstallPrompt } from '../../hooks/useInstallPrompt'
 import Layout from '../Layout'
+import { useLogRoutine } from '../../hooks/mutations/useLogRoutine'
+import { clear as clearQueue } from '../../offline/queue'
 
 const BASE = 'http://localhost/api'
 
@@ -426,5 +428,43 @@ describe('Layout scroll on navigation', () => {
   it('does not scroll a page that is already at its top', () => {
     renderWithProviders(<Layout />, { initialEntries: ['/history'] })
     expect(scrollTo).not.toHaveBeenCalled()
+  })
+})
+
+// #241: the routine marked done offline was the only due one: the dot goes, without the server.
+describe('Layout: the pending-routines dot after an offline log', () => {
+  afterEach(async () => {
+    await clearQueue()
+  })
+
+  it('goes away when the last due routine is done offline', async () => {
+    server.use(
+      http.get(`${BASE}/routines/`, () =>
+        HttpResponse.json([{ id: 5, name: 'Pills', interval_hours: 24, is_due: true, next_due_at: null }]),
+      ),
+      http.post(`${BASE}/routines/5/log/`, () => HttpResponse.error()),
+    )
+    function Harness() {
+      const log = useLogRoutine()
+      return (
+        <>
+          <Layout />
+          {log.isSuccess && <p>Queued</p>}
+          <button type="button" onClick={() => log.mutate({ routineId: 5, routineName: 'Pills' })}>
+            Done offline
+          </button>
+        </>
+      )
+    }
+    renderWithProviders(<Harness />)
+    const dot = () => screen.getByRole('link', { name: 'Routines' }).querySelector('.badge')
+    await waitFor(() => expect(dot()).toBeInTheDocument())
+
+    fireEvent.click(screen.getByRole('button', { name: 'Done offline' }))
+
+    await waitFor(() => expect(dot()).toBeNull())
+    await screen.findByText('Queued')
+    // The pending-changes badge picks the queued entry up.
+    await screen.findByTestId('pending-badge')
   })
 })

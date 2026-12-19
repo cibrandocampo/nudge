@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto'
-import { QueryClient } from '@tanstack/react-query'
-import { afterEach, describe, expect, it } from 'vitest'
+import { QueryClient, QueryObserver, onlineManager } from '@tanstack/react-query'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { persistOptions, queryClient, refreshRestoredCache } from '../queryClient'
 
 describe('queryClient', () => {
@@ -22,6 +22,9 @@ describe('queryClient', () => {
     expect(defaults.queries.staleTime).toBe(30_000)
     expect(defaults.queries.refetchOnWindowFocus).toBe(false)
     expect(defaults.mutations.retry).toBe(false)
+    // Mutations are never paused by reachability: they queue or fail.
+    expect(defaults.mutations.networkMode).toBe('always')
+    expect(defaults.queries.refetchOnReconnect).toBe(true)
   })
 
   it('skips retry for 4xx', () => {
@@ -60,6 +63,54 @@ describe('queryClient', () => {
     expect(queryClient.getQueryState(key).isInvalidated).toBe(true)
     expect(queryClient.getQueryCache().find({ queryKey: key }).isStale()).toBe(true)
     queryClient.removeQueries({ queryKey: key })
+  })
+
+  it('until the server answers, restored queries are marked stale and refetched when it does', async () => {
+    const key = ['restored-offline-test']
+    const queryFn = vi.fn(() => 'live')
+    queryClient.setQueryData(key, 'restored')
+    // The provider mounts the client (it listens to the online state); a screen shows the data.
+    queryClient.mount()
+    const observer = new QueryObserver(queryClient, { queryKey: key, queryFn })
+    const unsubscribe = observer.subscribe(() => undefined)
+    onlineManager.setOnline(false)
+
+    await refreshRestoredCache()
+
+    expect(queryClient.getQueryState(key).isInvalidated).toBe(true)
+    expect(queryFn).not.toHaveBeenCalled()
+    expect(queryClient.getQueryData(key)).toBe('restored')
+
+    onlineManager.setOnline(true)
+    await vi.waitFor(() => expect(queryClient.getQueryData(key)).toBe('live'))
+    unsubscribe()
+    queryClient.unmount()
+    queryClient.removeQueries({ queryKey: key })
+  })
+
+  describe('network mode by what the query holds', () => {
+    it('a query with data waits for the server, one with none asks anyway', () => {
+      const empty = queryClient.defaultQueryOptions({ queryKey: ['mode-empty'] })
+      expect(empty.networkMode).toBe('always')
+      queryClient.setQueryData(['mode-held'], 1)
+      const held = queryClient.defaultQueryOptions({ queryKey: ['mode-held'] })
+      expect(held.networkMode).toBe('online')
+      queryClient.removeQueries({ queryKey: ['mode-held'] })
+    })
+
+    it('decides again on options it defaulted before', () => {
+      const before = queryClient.defaultQueryOptions({ queryKey: ['mode-again'] })
+      queryClient.setQueryData(['mode-again'], 1)
+      expect(queryClient.defaultQueryOptions(before).networkMode).toBe('online')
+      queryClient.removeQueries({ queryKey: ['mode-again'] })
+    })
+
+    it('keeps a network mode the query sets itself', () => {
+      queryClient.setQueryData(['mode-own'], 1)
+      const own = queryClient.defaultQueryOptions({ queryKey: ['mode-own'], networkMode: 'always' })
+      expect(own.networkMode).toBe('always')
+      queryClient.removeQueries({ queryKey: ['mode-own'] })
+    })
   })
 
   it('persists a client snapshot to IndexedDB and restores it', async () => {

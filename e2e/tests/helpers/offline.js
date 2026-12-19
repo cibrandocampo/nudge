@@ -189,3 +189,30 @@ export async function openConflictOnRoutineRename(
   await page.getByTestId('conflict-modal').waitFor({ state: 'visible' })
   return cleanup
 }
+
+// Absolute URLs only: `**/api/**` would also match the Vite dev modules under /src/api/.
+const API_URL = /^https?:\/\/[^/]+\/api\//
+const refuseApi = (route) => route.abort('connectionrefused')
+
+/**
+ * The server goes down while the network stays up (#244): every API request, the service
+ * worker's included, is refused, and the service worker answers from its cache. Unlike
+ * `goOffline`, `navigator.onLine` stays true, so only the app's own reachability can tell; the
+ * flag is set at once instead of waiting for the next failed request, and is not locked.
+ */
+export async function serverDown(page, context) {
+  // A request already on its way would land live after the cut and count as the server answering.
+  await page.waitForLoadState('networkidle')
+  await context.route(API_URL, refuseApi)
+  await page.evaluate(() => window.__NUDGE_REACHABILITY_SET__?.(false))
+  await expectOfflineBanner(page, { visible: true })
+}
+
+/**
+ * The server answers again. The `online` event makes the app ask it at once (the health check
+ * would otherwise come with the next poll), which flips reachability and drains the queue.
+ */
+export async function serverUp(page, context) {
+  await context.unroute(API_URL, refuseApi)
+  await page.evaluate(() => window.dispatchEvent(new Event('online')))
+}

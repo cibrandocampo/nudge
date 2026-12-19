@@ -469,6 +469,8 @@ Dev / E2E hooks exposed on `window` (stripped by Rollup in production via `impor
 
 The `OfflineBanner` component reads `getReachable()` + subscribes to changes; it is mounted once in `Layout.jsx` and renders across the whole app.
 
+The same flag is TanStack Query's online state (`onlineManager`): the browser's `online` / `offline` events no longer drive it, and the app starts offline until the server answers (`startReachability`, called from `main.jsx`; an `online` event asks the server at once). This matters when the network is up and the server is not: the service worker then answers `/api/` reads from its cache, and a refetch would put that copy over the queued changes. So while the server is unreachable a query that already has data does not refetch (`networkMode: 'online'`); one with nothing yet still fetches (`'always'`) and may take the copy. `NudgeQueryClient` (`query/queryClient.js`) picks the mode per render unless the query sets one; `['me']` is always `'always'` so the session starts. Mutations are `'always'`: `useOfflineMutation` queues them. When the server answers, TanStack refetches the stale queries (`refetchOnReconnect`). A screen with nothing saved shows `OfflineLockedPlaceholder` once its retries fail (`QueryHandler`, the dashboard, the inventory).
+
 ### Conflict resolution (412)
 
 The `OptimisticLockingMixin` in `apps/core/mixins.py` inspects `If-Unmodified-Since` on every `PATCH`/`PUT`/`DELETE`. If the header's timestamp is older than the target row's `updated_at` (at 1-second resolution), the response is `412 Precondition Failed` with:

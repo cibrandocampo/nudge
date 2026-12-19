@@ -1,5 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { registerRollback } from '../../offline/rollbacks'
+import { intervalHoursAfterLog } from '../../utils/interval'
 import { useOfflineMutation } from '../useOfflineMutation'
 import { restoreKeys, snapshotKeys } from './_optimisticHelpers'
 
@@ -35,6 +36,7 @@ registerRollback('logRoutine', (qc, { routineId, from, previous }) => {
       }
     })
     qc.setQueryData(['routine', id], (prev) => (prev ? { ...prev, ...previous } : prev))
+    qc.setQueryData(['routines'], (prev) => prev?.map((r) => (r.id === id ? { ...r, ...previous } : r)))
     return
   }
   // The dates it had before the log (the dashboard sends them); else back to never logged, as the
@@ -53,9 +55,9 @@ registerRollback('logRoutine', (qc, { routineId, from, previous }) => {
       due: [...due, restored],
     }
   })
-  qc.setQueryData(['routine', id], (prev) =>
-    prev ? { ...prev, is_due: true, is_overdue: true, last_entry_at: null, ...unlogged } : prev,
-  )
+  const unlog = (r) => ({ ...r, is_due: true, is_overdue: true, last_entry_at: null, ...unlogged })
+  qc.setQueryData(['routine', id], (prev) => (prev ? unlog(prev) : prev))
+  qc.setQueryData(['routines'], (prev) => prev?.map((r) => (r.id === id ? unlog(r) : r)))
 })
 
 /**
@@ -105,11 +107,25 @@ export function useLogRoutine() {
     }),
     optimistic: (client, { routineId, clientCreatedAt }) => {
       const id = Number(routineId)
-      const snap = snapshotKeys(client, [['dashboard'], ['routine', id]])
+      const snap = snapshotKeys(client, [['dashboard'], ['routine', id], ['routines']])
       // Base the optimistic next-due / last-entry on the chosen completion
       // time (back-dated) when provided, so the offline approximation matches
       // what the server will compute; otherwise fall back to the wall clock.
       const now = clientCreatedAt ? new Date(clientCreatedAt).getTime() : Date.now()
+      // The routine as the server will return it: the interval of its phase (#242), one more entry.
+      // Its status is read from the new due date (routineStatus).
+      const logged = (routine) => {
+        const intervalHours = intervalHoursAfterLog(routine)
+        return {
+          ...routine,
+          is_due: false,
+          is_overdue: false,
+          last_entry_at: new Date(now).toISOString(),
+          next_due_at: new Date(now + intervalHours * 3600 * 1000).toISOString(),
+          hours_until_due: intervalHours,
+          ...(typeof routine.entry_count === 'number' && { entry_count: routine.entry_count + 1 }),
+        }
+      }
       client.setQueryData(['dashboard'], (prev) => {
         if (!prev) return prev
         const due = prev.due ?? []
@@ -120,39 +136,20 @@ export function useLogRoutine() {
         // duplicates an upcoming one and leaves `due` untouched for it.
         const routine = due.find((r) => r.id === id) ?? upcoming.find((r) => r.id === id)
         if (!routine) return prev
-        const intervalHours = routine.interval_hours ?? 0
-        const nextDueAt = new Date(now + intervalHours * 3600 * 1000).toISOString()
-        const moved = {
-          ...routine,
-          is_due: false,
-          is_overdue: false,
-          last_entry_at: new Date(now).toISOString(),
-          next_due_at: nextDueAt,
-          hours_until_due: intervalHours,
-        }
         const newDue = due.filter((r) => r.id !== id)
-        const newUpcoming = [...upcoming.filter((r) => r.id !== id), moved].sort(byNextDue)
+        const newUpcoming = [...upcoming.filter((r) => r.id !== id), logged(routine)].sort(byNextDue)
         return { ...prev, due: newDue, upcoming: newUpcoming }
       })
-      client.setQueryData(['routine', id], (prev) => {
-        if (!prev) return prev
-        // The new due date too: the detail page reads its status from it (routineStatus).
-        const intervalHours = prev.interval_hours ?? 0
-        return {
-          ...prev,
-          is_due: false,
-          is_overdue: false,
-          last_entry_at: new Date(now).toISOString(),
-          next_due_at: new Date(now + intervalHours * 3600 * 1000).toISOString(),
-          hours_until_due: intervalHours,
-        }
-      })
+      client.setQueryData(['routine', id], (prev) => (prev ? logged(prev) : prev))
+      // The routine list feeds the Routines tab badge (#241).
+      client.setQueryData(['routines'], (prev) => prev?.map((r) => (r.id === id ? logged(r) : r)))
       return () => restoreKeys(client, snap)
     },
     onSuccess: (_data, { routineId }) => {
       // Always invalidate — harmless when the mutation was queued offline
-      // (TanStack Query won't refetch until the browser is back online).
+      // (TanStack Query won't refetch until the server answers again, offline/reachability.js).
       qc.invalidateQueries({ queryKey: ['dashboard'] })
+      qc.invalidateQueries({ queryKey: ['routines'] })
       qc.invalidateQueries({ queryKey: ['routine', Number(routineId)] })
       qc.invalidateQueries({ queryKey: ['routine-entries', Number(routineId)] })
       qc.invalidateQueries({ queryKey: ['entries'] })

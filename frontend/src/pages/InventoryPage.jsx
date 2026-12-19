@@ -5,6 +5,7 @@ import EmptyCard from '../components/EmptyCard'
 import Icon from '../components/Icon'
 import InventorySearchBar from '../components/InventorySearchBar'
 import LotPickerModal from '../components/LotPickerModal'
+import OfflineLockedPlaceholder from '../components/OfflineLockedPlaceholder'
 import Spinner from '../components/Spinner'
 import StockRow from '../components/StockRow'
 import { useToast } from '../components/useToast'
@@ -33,7 +34,8 @@ export default function InventoryPage() {
   const navigate = useNavigate()
   const { showToast } = useToast()
 
-  const { data: stocks = [], isLoading } = useStockList()
+  const { data: stockData, isLoading } = useStockList()
+  const stocks = stockData ?? []
   const { data: groups = [] } = useStockGroups()
   const reachable = useServerReachable()
 
@@ -123,6 +125,8 @@ export default function InventoryPage() {
   }, [])
 
   if (isLoading) return <Spinner />
+  // Nothing to show and no server (no copy on the device either): say so, not an empty inventory.
+  if (stockData === undefined && !reachable) return <OfflineLockedPlaceholder />
 
   // Filtering is client-side by design: `useStockList` holds the whole
   // collection with no pagination and the cache is persisted, so this is

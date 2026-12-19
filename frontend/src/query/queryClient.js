@@ -1,4 +1,4 @@
-import { QueryClient } from '@tanstack/react-query'
+import { QueryClient, onlineManager } from '@tanstack/react-query'
 import { createAsyncStoragePersister } from '@tanstack/query-async-storage-persister'
 import { del, get, set } from 'idb-keyval'
 
@@ -26,12 +26,35 @@ const IDB_KEY = 'nudge-query-cache'
 // 2 times on network / 5xx errors so intermittent connectivity doesn't flap
 // the UI. Mutations don't retry here — the offline queue (T024) owns retry
 // for writes.
-export const queryClient = new QueryClient({
+//
+// While the server is unreachable TanStack Query is offline
+// (offline/reachability.js), and a query's network mode depends on what it
+// holds (#244):
+// - with data it waits for the server (`online`): a refetch would be answered
+//   by the service worker's cached copy, older than what the user changed
+//   offline (the optimistic state of a queued action);
+// - with none it asks anyway (`always`): the service worker's copy, if there
+//   is one, is all there is to show.
+// A query that sets its own `networkMode` keeps it. `refetchOnReconnect` is
+// set so that the queries that asked anyway refresh when the server is back
+// (TanStack turns it off by default for `always`).
+export class NudgeQueryClient extends QueryClient {
+  defaultQueryOptions(options) {
+    const defaulted = super.defaultQueryOptions(options)
+    if (defaulted.networkMode && !defaulted.networkModeFromData) return defaulted
+    // By hash: getQueryData would call this method again.
+    const hasData = this.getQueryCache().get(defaulted.queryHash)?.state.data !== undefined
+    return { ...defaulted, networkMode: hasData ? 'online' : 'always', networkModeFromData: true }
+  }
+}
+
+export const queryClient = new NudgeQueryClient({
   defaultOptions: {
     queries: {
       gcTime: Infinity,
       staleTime: 30_000,
       refetchOnWindowFocus: false,
+      refetchOnReconnect: true,
       retry: (failureCount, error) => {
         const status = error?.status ?? error?.response?.status
         if (status >= 400 && status < 500) return false
@@ -40,6 +63,10 @@ export const queryClient = new QueryClient({
     },
     mutations: {
       retry: false,
+      // Not paused while the server is unreachable (offline/reachability.js):
+      // queueable actions go through useOfflineMutation, and the rest must
+      // fail and say so, as they always did, not wait silently.
+      networkMode: 'always',
     },
   },
 })
@@ -71,8 +98,14 @@ export const persister = createAsyncStoragePersister({
 // counts as fresh and nothing refetches it for 30 s. Marking every restored
 // query stale makes the mounted ones refetch now; offline, the fetch pauses
 // and the restored data keeps painting (T108 QA, 2026-11-07).
+//
+// Until the server has answered (offline/reachability.js starts offline) the
+// queries are only marked stale: a refetch now would run with the options of
+// the render before the restore, when they had no data (`always`), and take
+// the service worker's copy over the restored state. TanStack refetches the
+// stale queries when the server answers.
 export function refreshRestoredCache() {
-  return queryClient.invalidateQueries()
+  return queryClient.invalidateQueries({ refetchType: onlineManager.isOnline() ? 'active' : 'none' })
 }
 
 export const persistOptions = {
