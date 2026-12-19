@@ -49,6 +49,20 @@ async function queueOneChange(page, context) {
   await expect(page.getByTestId('pending-badge')).toBeVisible({ timeout: 10_000 })
 }
 
+/**
+ * «Back» once the history holds the open overlays' entries. An overlay adds its
+ * entry in a React effect, which can run a task after the overlay is painted;
+ * under full-suite load a «back» sent in that gap left the page, or went two
+ * steps back (#222). No hand is that fast, so the test waits for the entries.
+ * `overlays` is how many are open; 0 also waits for a closed one's entry to go.
+ */
+async function backFrom(page, overlays) {
+  await expect
+    .poll(() => page.evaluate(() => window.history.state?.usr?.overlays?.length ?? 0))
+    .toBe(overlays)
+  await page.goBack()
+}
+
 const openPendingPanel = (page) => page.evaluate(() => window.dispatchEvent(new Event('open-pending-badge')))
 
 test.describe('Android back with an overlay open', () => {
@@ -60,7 +74,7 @@ test.describe('Android back with an overlay open', () => {
   test('back closes a modal and stays on the page', async ({ page }) => {
     await openChangePassword(page)
 
-    await page.goBack()
+    await backFrom(page, 1)
 
     await expect(dialog(page)).toHaveCount(0)
     await expect(page).toHaveURL('/settings')
@@ -68,7 +82,7 @@ test.describe('Android back with an overlay open', () => {
 
   test('a second back leaves the page', async ({ page }) => {
     await openChangePassword(page)
-    await page.goBack()
+    await backFrom(page, 1)
     await expect(dialog(page)).toHaveCount(0)
 
     await page.goBack()
@@ -85,11 +99,11 @@ test.describe('Android back with an overlay open', () => {
     await openPendingPanel(page)
     await expect(dialog(page)).toBeVisible()
 
-    await page.goBack()
+    await backFrom(page, 2)
     await expect(dialog(page)).toHaveCount(0)
     await expect(moreMenu(page)).toBeVisible()
 
-    await page.goBack()
+    await backFrom(page, 1)
     await expect(moreMenu(page)).toHaveCount(0)
     expect(page.url()).toBe(url)
   })
@@ -99,7 +113,7 @@ test.describe('Android back with an overlay open', () => {
     await dialog(page).getByTestId('modal-close').click()
     await expect(dialog(page)).toHaveCount(0)
 
-    await page.goBack()
+    await backFrom(page, 0)
 
     await expect(page).toHaveURL('/')
   })
@@ -166,7 +180,7 @@ test.describe('Android back with an overlay open', () => {
     await page.getByTestId('more-menu').click()
     await expect(moreMenu(page)).toBeVisible()
 
-    await page.goBack()
+    await backFrom(page, 1)
 
     await expect(moreMenu(page)).toHaveCount(0)
     expect(page.url()).toBe(url)
@@ -177,7 +191,7 @@ test.describe('Android back with an overlay open', () => {
     await page.getByTestId('pending-badge').click()
     await expect(dialog(page)).toBeVisible()
 
-    await page.goBack()
+    await backFrom(page, 1)
 
     await expect(dialog(page)).toHaveCount(0)
     await expect(page).toHaveURL('/')
@@ -188,7 +202,7 @@ test.describe('Android back with an overlay open', () => {
     await page.locator('button[aria-haspopup="dialog"]').first().click()
     await expect(dialog(page)).toBeVisible()
 
-    await page.goBack()
+    await backFrom(page, 1)
 
     await expect(dialog(page)).toHaveCount(0)
     await expect(page).toHaveURL('/history')
@@ -202,7 +216,7 @@ test.describe('Android back with an overlay open', () => {
     await expect(dialog(page)).toBeVisible()
     await expect(page.getByLabel('Current password')).toHaveValue('half typed')
 
-    await page.goBack()
+    await backFrom(page, 1)
     await expect(dialog(page)).toHaveCount(0)
     await expect(page).toHaveURL('/settings')
   })
@@ -230,7 +244,7 @@ test.describe('Android back with an overlay open', () => {
     await openPendingPanel(page)
     await expect(dialog(page)).toBeVisible()
 
-    await page.goBack()
+    await backFrom(page, 1)
 
     await expect(dialog(page)).toHaveCount(0)
     await expect.poll(() => page.evaluate(() => Math.round(window.scrollY))).toBe(300)
@@ -250,7 +264,7 @@ test.describe('Android back with an overlay open', () => {
     await page.getByTestId('add-lot-scan').click()
     await expect(page.getByTestId('scan-video')).toBeVisible({ timeout: 15_000 })
 
-    await page.goBack()
+    await backFrom(page, 1)
 
     await expect(page.getByTestId('scan-video')).toHaveCount(0)
     expect(page.url()).toBe(url)
