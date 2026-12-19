@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClient, QueryClientProvider, onlineManager } from '@tanstack/react-query'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -7,6 +7,7 @@ import { ConflictError } from '../../api/errors'
 import { mockConflict, mockNetworkError } from '../../test/mocks/handlers'
 import { server } from '../../test/mocks/server'
 import { clear, list } from '../../offline/queue'
+import { __resetForTests as resetReachability, getReachable } from '../../offline/reachability'
 import { useOfflineMutation } from '../useOfflineMutation'
 
 const BASE = 'http://localhost/api'
@@ -24,6 +25,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await clear()
+  resetReachability()
   localStorage.clear()
 })
 
@@ -55,6 +57,29 @@ describe('useOfflineMutation', () => {
     expect(returned).toEqual({ id: 99, notes: 'hi' })
     expect(keyReceived).toMatch(/^[0-9a-f-]{36}$/i)
     expect(await list()).toHaveLength(0)
+  })
+
+  it('a write queued on a gateway error marks the server unreachable before onSuccess (#254)', async () => {
+    // One 502 is below the gateway-error threshold: without this, the app still counts as online
+    // and the caller's invalidations refetch, answered by the service worker's older copy.
+    server.use(http.post(`${BASE}/routines/1/log/`, () => new HttpResponse(null, { status: 502 })))
+    let onlineInOnSuccess = null
+
+    const { result } = renderUseMutation({
+      request: ({ routineId }) => ({ method: 'POST', path: `/routines/${routineId}/log/`, body: {} }),
+      onSuccess: () => {
+        onlineInOnSuccess = onlineManager.isOnline()
+      },
+    })
+
+    let returned
+    await act(async () => {
+      returned = await result.current.mutateAsync({ routineId: 1 })
+    })
+
+    expect(returned).toEqual({ __queued: true })
+    expect(onlineInOnSuccess).toBe(false)
+    expect(getReachable()).toBe(false)
   })
 
   it('enqueues on OfflineError and resolves with {__queued: true}', async () => {
