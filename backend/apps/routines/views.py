@@ -59,6 +59,20 @@ logger = logging.getLogger(__name__)
 REFRESH_MIN_INTERVAL = timedelta(seconds=60)
 
 
+def id_query_param(request, name):
+    """The query parameter `name` as an id, None when absent, or a 400 under `name`.
+
+    ASCII digits only: `int()` also takes Unicode digits («²») and the database then
+    refuses them, which ended in a 500 (#217).
+    """
+    raw = request.query_params.get(name)
+    if not raw:
+        return None
+    if not (raw.isascii() and raw.isdigit()):
+        raise ValidationError({name: ["A valid id is required."]})
+    return int(raw)
+
+
 class StockGroupViewSet(viewsets.ModelViewSet):
     serializer_class = StockGroupSerializer
 
@@ -761,8 +775,8 @@ class StockConsumptionViewSet(
             .distinct()
             .select_related("stock", "consumed_by", "routine_entry__routine")
         )
-        stock_id = self.request.query_params.get("stock")
-        if stock_id:
+        stock_id = id_query_param(self.request, "stock")
+        if stock_id is not None:
             qs = qs.filter(stock_id=stock_id)
         # `direct=true`: only the consumptions no routine entry made, for a list
         # that already shows the entries themselves (History «All»).
@@ -859,8 +873,8 @@ class RoutineEntryViewSet(
             .distinct()
             .select_related("routine", "routine__stock", "completed_by", "consumption")
         )
-        routine_id = self.request.query_params.get("routine")
-        if routine_id:
+        routine_id = id_query_param(self.request, "routine")
+        if routine_id is not None:
             qs = qs.filter(routine_id=routine_id)
         date_from = self.request.query_params.get("date_from")
         date_to = self.request.query_params.get("date_to")

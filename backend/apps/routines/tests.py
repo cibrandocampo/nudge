@@ -2602,6 +2602,14 @@ class RoutineEntryViewSetTest(APITestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual([e["id"] for e in response.json()["results"]], [kept.id])
 
+    def test_list_refuses_a_routine_filter_that_is_not_an_id(self):
+        # #217: `int()` takes a Unicode digit, the database does not; both used to end in a 500.
+        for value in ("abc", "\u00b2", "-1"):
+            with self.subTest(value=value):
+                response = self.client.get("/api/entries/", {"routine": value})
+                self.assertEqual(response.status_code, 400)
+                self.assertIn("routine", response.json())
+
     def test_list_returns_own_entries_only(self):
         my_routine = make_routine(self.user)
         other_routine = make_routine(self.other)
@@ -3296,6 +3304,13 @@ class StockConsumptionAPITest(APITestCase):
         results = response.json()["results"]
         self.assertEqual(len(results), 1)
         self.assertEqual(results[0]["stock"], self.stock.id)
+
+    def test_filter_refuses_a_stock_that_is_not_an_id(self):
+        for value in ("abc", "\u00b2", "-1"):
+            with self.subTest(value=value):
+                response = self.client.get("/api/stock-consumptions/", {"stock": value})
+                self.assertEqual(response.status_code, 400)
+                self.assertIn("stock", response.json())
 
     def test_consumptions_scoped_to_user(self):
         other_stock = make_stock(self.other, name="Secret")
