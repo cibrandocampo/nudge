@@ -74,7 +74,7 @@ export const queryClient = new NudgeQueryClient({
 // Async persister backed by IndexedDB via idb-keyval. Survives tab reloads
 // and full browser restarts. Works on iOS Safari PWAs subject to the
 // 7-day-inactivity eviction rule documented in docs/configuration.md.
-export const persister = createAsyncStoragePersister({
+const storagePersister = createAsyncStoragePersister({
   storage: {
     getItem: async (key) => {
       const value = await get(key)
@@ -88,10 +88,53 @@ export const persister = createAsyncStoragePersister({
     },
   },
   key: IDB_KEY,
+  // The wait between writes is ours (below), so it can be cut short.
+  throttleTime: 0,
+})
+
+// Every cache change asks for a write; they are gathered for up to a second, as TanStack's own
+// throttle did. A reload or a reopen inside that second used to restore the cache from before the
+// last change: the old theme, an answered name offer back, or — with the server down, where nothing
+// refetches — a routine just done back under Today (#212, #245). So a finished mutation and the
+// page being hidden or left write at once.
+const SAVE_DELAY_MS = 1000
+let pendingClient = null
+let saveTimer = null
+
+export function flushPersistedCache() {
+  clearTimeout(saveTimer)
+  saveTimer = null
+  const client = pendingClient
+  pendingClient = null
+  return client ? storagePersister.persistClient(client) : Promise.resolve()
+}
+
+export const persister = {
+  persistClient(client) {
+    pendingClient = client
+    saveTimer ??= setTimeout(flushPersistedCache, SAVE_DELAY_MS)
+  },
+  restoreClient: () => storagePersister.restoreClient(),
+  removeClient() {
+    clearTimeout(saveTimer)
+    saveTimer = null
+    pendingClient = null
+    return storagePersister.removeClient()
+  },
+}
+
+// A mutation's `onSuccess` / `onError` have already patched the cache when it settles.
+queryClient.getMutationCache().subscribe((event) => {
+  const status = event.type === 'updated' ? event.action.type : null
+  if (status === 'success' || status === 'error') flushPersistedCache()
+})
+window.addEventListener('pagehide', flushPersistedCache)
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') flushPersistedCache()
 })
 
 // Called once the persisted snapshot has been restored (the provider's
-// `onSuccess`). The persister writes at most once per second, so a reload
+// `onSuccess`). Outside a mutation the persister writes at most once per second, so a reload
 // right after a write can restore a snapshot from before it — e.g. the
 // optimistic dashboard of a completion, the routine in neither Today nor
 // Upcoming — with a recent `dataUpdatedAt`. Under `staleTime` that snapshot

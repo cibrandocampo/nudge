@@ -64,7 +64,7 @@ describe('AppearanceProvider', () => {
 
   it('follows the profile when the user signs in and when it changes', () => {
     const tree = (user) => (
-      <AuthContext.Provider value={{ user }}>
+      <AuthContext.Provider value={{ user, userIsLive: true }}>
         <AppearanceProvider />
       </AuthContext.Provider>
     )
@@ -79,13 +79,33 @@ describe('AppearanceProvider', () => {
     expect(html.style.fontSize).toBe('125%')
   })
 
+  it('ignores the profile restored from the saved cache until it is loaded again (#212)', async () => {
+    // «Dark» chosen and stored, then a reload before the cache saved the profile: the restored
+    // copy still says «System» and Spanish.
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ theme: 'dark', textSize: 'normal' }))
+    html.dataset.theme = 'dark'
+    const tree = (user, userIsLive) => (
+      <AuthContext.Provider value={{ user, userIsLive }}>
+        <AppearanceProvider />
+      </AuthContext.Provider>
+    )
+    const { rerender } = render(tree(profile({ theme: 'system', language: 'es' }), false))
+    expect(html.dataset.theme).toBe('dark')
+    expect(i18n.language).toBe('en')
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEY)).theme).toBe('dark')
+
+    rerender(tree(profile({ theme: 'dark', language: 'en' }), true))
+    expect(html.dataset.theme).toBe('dark')
+    expect(i18n.language).toBe('en')
+  })
+
   it('keeps a language chosen in Settings while the profile still has the old one', async () => {
     // Settings switches the language at once and saves it afterwards; the
     // profile only carries it when the PATCH answers. Since react-i18next 18
     // the `i18n` from `useTranslation` is a new object on every language
     // change, so an effect keyed on it put the old profile language back.
     const tree = (user) => (
-      <AuthContext.Provider value={{ user }}>
+      <AuthContext.Provider value={{ user, userIsLive: true }}>
         <AppearanceProvider />
       </AuthContext.Provider>
     )
