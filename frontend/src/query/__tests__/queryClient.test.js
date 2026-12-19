@@ -1,10 +1,11 @@
 import 'fake-indexeddb/auto'
 import { QueryClient, QueryObserver, onlineManager } from '@tanstack/react-query'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { persistOptions, queryClient, refreshRestoredCache } from '../queryClient'
+import { flushPersistedCache, persistOptions, queryClient, refreshRestoredCache } from '../queryClient'
 
 describe('queryClient', () => {
   afterEach(async () => {
+    vi.restoreAllMocks()
     await persistOptions.persister.removeClient()
   })
 
@@ -115,17 +116,80 @@ describe('queryClient', () => {
 
   it('persists a client snapshot to IndexedDB and restores it', async () => {
     const snapshot = { clientState: { queries: [], mutations: [] }, timestamp: Date.now() }
-    await persistOptions.persister.persistClient(snapshot)
+    persistOptions.persister.persistClient(snapshot)
+    await flushPersistedCache()
     const restored = await persistOptions.persister.restoreClient()
     expect(restored).toEqual(snapshot)
   })
 
   it('removes the snapshot when removeClient is called', async () => {
     const snapshot = { clientState: { queries: [], mutations: [] }, timestamp: Date.now() }
-    await persistOptions.persister.persistClient(snapshot)
+    persistOptions.persister.persistClient(snapshot)
+    await flushPersistedCache()
     await persistOptions.persister.removeClient()
     const restored = await persistOptions.persister.restoreClient()
     expect(restored).toBeUndefined()
+  })
+
+  // #212, #245: a reload or a reopen right after a change restored the cache from before it.
+  describe('when the cache is saved', () => {
+    const snapshot = (n) => ({ clientState: { queries: [], mutations: [] }, timestamp: n })
+    const saved = async () => (await persistOptions.persister.restoreClient())?.timestamp
+
+    it('gathers the changes and saves the last one within a second', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      try {
+        persistOptions.persister.persistClient(snapshot(1))
+        persistOptions.persister.persistClient(snapshot(2))
+        expect(await saved()).toBeUndefined()
+        vi.advanceTimersByTime(1000)
+      } finally {
+        vi.useRealTimers()
+      }
+      await vi.waitFor(async () => expect(await saved()).toBe(2))
+    })
+
+    it('saves at once when a mutation succeeds or fails', async () => {
+      for (const [n, mutationFn] of [
+        [3, async () => 'ok'],
+        [4, async () => Promise.reject(new Error('refused'))],
+      ]) {
+        persistOptions.persister.persistClient(snapshot(n))
+        await queryClient
+          .getMutationCache()
+          .build(queryClient, { mutationFn })
+          .execute()
+          .catch(() => {})
+        await vi.waitFor(async () => expect(await saved()).toBe(n), { timeout: 500 })
+      }
+    })
+
+    it('saves at once when the page is hidden or left', async () => {
+      persistOptions.persister.persistClient(snapshot(5))
+      vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+      document.dispatchEvent(new Event('visibilitychange'))
+      await vi.waitFor(async () => expect(await saved()).toBe(5), { timeout: 500 })
+
+      persistOptions.persister.persistClient(snapshot(6))
+      window.dispatchEvent(new Event('pagehide'))
+      await vi.waitFor(async () => expect(await saved()).toBe(6), { timeout: 500 })
+    })
+
+    it('a visible page waits', async () => {
+      persistOptions.persister.persistClient(snapshot(7))
+      vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+      document.dispatchEvent(new Event('visibilitychange'))
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      expect(await saved()).toBeUndefined()
+      await persistOptions.persister.removeClient()
+    })
+
+    it('a removed cache is not written back by a save still waiting', async () => {
+      persistOptions.persister.persistClient(snapshot(8))
+      await persistOptions.persister.removeClient()
+      await flushPersistedCache()
+      expect(await saved()).toBeUndefined()
+    })
   })
 
   it('configures a 30-day max age for the persisted snapshot', () => {

@@ -11,12 +11,17 @@ import { useAuth } from '../contexts/AuthContext'
  * language used to be applied only when Settings mounted, so a new device
  * showed the browser language until the user opened Settings.
  *
+ * The profile restored from the persisted cache does not count until it is
+ * loaded again (`userIsLive`): it was saved on this device, so it is never
+ * newer than the device's copy and can be a save behind it — a reload right
+ * after choosing «Dark» showed the old theme for a moment (#212).
+ *
  * Signed out (`user` is null) it does nothing: the login screen keeps the last
  * appearance and language used on this device.
  */
 export default function AppearanceProvider({ children }) {
-  const { user } = useAuth()
-  const signedIn = Boolean(user)
+  const { user, userIsLive } = useAuth()
+  const signedIn = Boolean(user) && userIsLive
   const theme = user?.theme
   const textSize = user?.text_size
   const language = user?.language
@@ -34,8 +39,8 @@ export default function AppearanceProvider({ children }) {
   // language change, so depending on it re-ran this on Settings' own switch and
   // put the old profile language back until the save answered (T219).
   useEffect(() => {
-    if (language && language !== i18n.language) i18n.changeLanguage(language)
-  }, [language])
+    if (signedIn && language && language !== i18n.language) i18n.changeLanguage(language)
+  }, [signedIn, language])
 
   return children
 }

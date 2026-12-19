@@ -145,8 +145,10 @@ them.
 - **`queryClient.clear()` / `removeQueries` strand mounted observers**: a later `setQueryData` on the
   same key creates a new query the observer never sees. Write the value the UI must see first, then
   clear (`AuthContext.logout`, T104).
-- **The persister writes up to 1 s late** (`createAsyncStoragePersister` throttle, latest args): a
-  test waiting for a persisted snapshot needs a timeout of 2× the interval (T104). The IndexedDB
+- **The persister writes up to 1 s late, except after a mutation** (`persister` in
+  `query/queryClient.js`, #212): changes are gathered for a second, but a settled mutation and the
+  page being hidden or left write at once (`flushPersistedCache`). A test waiting for a snapshot
+  written by anything else needs a timeout of 2× the interval (T104). The IndexedDB
   database is idb-keyval's `keyval-store`; `nudge-query-cache` is only the key inside it.
 - **Saving a scroll offset on unmount records 0**: navigating away fires a reset-to-0 `scroll` after
   `location.pathname` changes but before teardown. Track the offset into a ref from a `scroll`
@@ -228,7 +230,7 @@ them.
   stays true; `goOffline` (`setOffline`) is the other case and cannot reproduce #244. Wait for
   `networkidle` before the cut: a request already on its way lands live and flips reachability back.
   Before a reload, wait for the persisted snapshot (`persistedUpcoming` in
-  `offline-server-down.spec.js`): with the server down a stale restore is not healed (#245).
+  `offline-server-down.spec.js`): the write after the log starts at once but is asynchronous.
 - **Seeded medicines and their folds** (T247): `fastInsulin` has an active supply problem and the
   first-link name offer pending (a spec that opens it must answer it and reseed); `hidroferol` and
   `ibuprofen` have safety notices (their notices fold opens); `emadine` has no warning, only the
@@ -423,4 +425,5 @@ them.
   (vite-plugin-pwa 2) and T221 (TypeScript 7 on the site) pending.
 - **Server down keeps local changes** (`docs/plans/server-down-keeps-local-changes.md`, T262–T266,
   branch `feat/server-down-keeps-local-changes`): closes #244, #241, #242. Real-phone check pending
-  (`docs/tasks/PHONE_QA_PENDING.md`); follow-up #245.
+  (`docs/tasks/PHONE_QA_PENDING.md`). Follow-up #245 fixed with #212 (the cache saved after a
+  mutation).

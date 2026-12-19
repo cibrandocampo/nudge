@@ -167,6 +167,20 @@ describe('AuthContext', () => {
     await waitFor(() => expect(result.current.user).toEqual(expect.objectContaining({ username: 'cached-user' })))
   })
 
+  it('a user restored from the saved cache is not live until it is loaded again (#212)', async () => {
+    // Restored: saved before this page started.
+    qc.setQueryData(
+      ['me'],
+      { id: 1, username: 'cached-user', email: 'c@x.com' },
+      { updatedAt: performance.timeOrigin - 1 },
+    )
+    const { result } = renderHook(() => useAuth(), { wrapper })
+    expect(result.current.user).toEqual(expect.objectContaining({ username: 'cached-user' }))
+    expect(result.current.userIsLive).toBe(false)
+    await waitFor(() => expect(result.current.user).toEqual(expect.objectContaining({ username: 'testuser' })))
+    expect(result.current.userIsLive).toBe(true)
+  })
+
   it('drops the user when the server ends the session later', async () => {
     const { result } = renderHook(() => useAuth(), { wrapper })
     await waitFor(() => expect(result.current.user).not.toBeNull())
@@ -543,10 +557,10 @@ describe('AuthContext', () => {
 
   it('logout leaves no snapshot of the user in the persisted cache', async () => {
     // The app persists through PersistQueryClientProvider; subscribe the
-    // same persister to this client so its writes happen here. The
-    // persister throttles writes to one per second (a library default the
-    // app keeps), so each wait below spans two intervals: one write may
-    // have just run, and the next waits a full interval behind it.
+    // same persister to this client so its writes happen here. Outside a
+    // mutation the persister writes at most once per second
+    // (query/queryClient.js), so each wait below spans two intervals: one
+    // write may have just run, and the next waits a full interval behind it.
     const THROTTLE_MS = 1000
     const unsubscribe = persistQueryClientSubscribe({ queryClient: qc, persister })
     try {
