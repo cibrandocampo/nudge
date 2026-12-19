@@ -10,9 +10,21 @@ registerRollback('updateConsumption', (qc, _args) => {
   qc.invalidateQueries({ queryKey: ['stock-consumptions'] })
 })
 
+// Merges `fields` into consumption `id` across the pages of one cached list.
+function patchPages(prev, id, fields) {
+  if (!prev?.pages) return prev
+  return {
+    ...prev,
+    pages: prev.pages.map((page) => ({
+      ...page,
+      items: page.items.map((c) => (c.id === id ? { ...c, ...fields } : c)),
+    })),
+  }
+}
+
 /**
  * PATCH /api/stock-consumptions/{id}/ — edits the note on a standalone
- * stock consumption. Optimistic: patches every cached
+ * stock consumption. Optimistic: patches every page of every cached
  * `['stock-consumptions', …]` query so the note appears instantly on
  * every open HistoryPage view.
  */
@@ -34,18 +46,12 @@ export function useUpdateConsumption() {
     optimistic: (client, { consumptionId, patch }) => {
       const id = Number(consumptionId)
       const snap = snapshotMatching(client, { queryKey: ['stock-consumptions'] })
-      client.setQueriesData({ queryKey: ['stock-consumptions'] }, (prev) => {
-        if (!Array.isArray(prev)) return prev
-        return prev.map((c) => (c.id === id ? { ...c, ...patch } : c))
-      })
+      client.setQueriesData({ queryKey: ['stock-consumptions'] }, (prev) => patchPages(prev, id, patch))
       return () => restoreMatching(client, snap)
     },
     onSuccess: (data) => {
       if (data && !data.__queued && data.id) {
-        qc.setQueriesData({ queryKey: ['stock-consumptions'] }, (prev) => {
-          if (!Array.isArray(prev)) return prev
-          return prev.map((c) => (c.id === data.id ? { ...c, ...data } : c))
-        })
+        qc.setQueriesData({ queryKey: ['stock-consumptions'] }, (prev) => patchPages(prev, data.id, data))
       } else {
         qc.invalidateQueries({ queryKey: ['stock-consumptions'] })
       }
