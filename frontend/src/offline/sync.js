@@ -91,8 +91,9 @@ export async function registerBackgroundSync() {
 
 /**
  * Sync worker: drains the offline mutation queue in FIFO order whenever the
- * browser reconnects (window 'online' event) or the service worker posts a
- * PROCESS_QUEUE message (T025 Background Sync).
+ * browser reconnects (window 'online' event), the service worker posts a
+ * PROCESS_QUEUE message (T025 Background Sync), or the server is reachable
+ * again (offline/reachability.js, whoever noticed first, #255).
  *
  * Processing is strictly sequential per resource to preserve user intent:
  * if the user edited routine 5 twice while offline, the older PATCH has to
