@@ -56,6 +56,8 @@ them.
   retries hang the boot. A screen with nothing saved shows `OfflineLockedPlaceholder` (after the
   retries). Optimistic routine logs patch `['dashboard']`, `['routine', id]` and `['routines']`, and
   predict the next due date by the interval phase (`intervalHoursAfterLog`, `entry_count`).
+  A write queued for any `OfflineError` sets reachability false at once (#254): one 502 is below
+  `SERVER_ERROR_THRESHOLD`, so the caller's invalidations would refetch the copy from before it.
 - **Audience and accessibility** (UX audit, 2026-11-18): users are the account owner and family,
   older people included, and the general public; **WCAG 2.2 AA is mandatory**, 44–48 px targets a
   usability goal. Status colours are teal / amber / crimson: an equal-luminance red and amber
@@ -229,6 +231,8 @@ them.
   the absolute `/api/` URLs, so the service worker answers from its cache and `navigator.onLine`
   stays true; `goOffline` (`setOffline`) is the other case and cannot reproduce #244. Wait for
   `networkidle` before the cut: a request already on its way lands live and flips reachability back.
+  `serverGatewayDown` / `serverBack` answer 502 and leave reachability alone: the app finds out from
+  the next request, as behind nginx (#254).
   Before a reload, wait for the persisted snapshot (`persistedUpcoming` in
   `offline-server-down.spec.js`): the write after the log starts at once but is asynchronous.
 - **Seeded medicines and their folds** (T247): `fastInsulin` has an active supply problem and the

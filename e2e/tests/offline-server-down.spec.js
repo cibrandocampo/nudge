@@ -15,6 +15,8 @@ import {
   SEED,
   serverDown,
   serverUp,
+  serverGatewayDown,
+  serverBack,
 } from './helpers.js'
 
 /**
@@ -88,6 +90,28 @@ test.describe('offline-server-down', () => {
     const body = await res.json()
     const routine = (body.results ?? body).find((r) => r.name === SEED.routines.iplHairRemoval)
     expect(routine.entry_count).toBe(1)
+  })
+
+  test('the first action after the server goes down stays done, though the app did not know yet', async ({
+    page,
+    context,
+  }) => {
+    // The proxy answers 502 from now on; the app still counts as online.
+    await serverGatewayDown(page, context)
+    await expectOfflineBanner(page, { visible: false })
+    await routineCard(page, 'iplHairRemoval').getByRole('button', { name: 'Done' }).click()
+    await expectPendingBadge(page, { count: 1 })
+    await expectOfflineBanner(page, { visible: true })
+    // The dashboard's refresh after the action would be answered with the cached copy from before it.
+    await page.waitForLoadState('networkidle')
+    await expectRoutineState(page, 'iplHairRemoval', 'upcoming')
+    await expect
+      .poll(() => persistedUpcoming(page), { timeout: 3_000 })
+      .toContain(SEED.routines.iplHairRemoval)
+
+    await serverBack(page, context)
+    await waitForSyncDrain(page)
+    await expectRoutineState(page, 'iplHairRemoval', 'upcoming')
   })
 
   test('a product used with the server down keeps its new quantity across screens', async ({

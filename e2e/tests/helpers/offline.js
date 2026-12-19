@@ -208,6 +208,23 @@ export async function serverDown(page, context) {
   await expectOfflineBanner(page, { visible: true })
 }
 
+const gatewayError = (route) => route.fulfill({ status: 502, contentType: 'text/html', body: 'Bad Gateway' })
+
+/**
+ * The server stops answering behind a reverse proxy (nginx in front of a stopped Django, #254): every
+ * API request gets a 502, the service worker's included, and the app is NOT told beforehand, so it
+ * finds out from the next request, as on a real deployment. Undo with `serverBack`.
+ */
+export async function serverGatewayDown(page, context) {
+  await page.waitForLoadState('networkidle')
+  await context.route(API_URL, gatewayError)
+}
+
+export async function serverBack(page, context) {
+  await context.unroute(API_URL, gatewayError)
+  await page.evaluate(() => window.dispatchEvent(new Event('online')))
+}
+
 /**
  * The server answers again. The `online` event makes the app ask it at once (the health check
  * would otherwise come with the next poll), which flips reachability and drains the queue.
