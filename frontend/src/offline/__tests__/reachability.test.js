@@ -5,8 +5,10 @@ import { onlineManager } from '@tanstack/react-query'
 // the sync worker (window listeners, IDB access) — mock it so the suite
 // stays hermetic and we can assert on the drain trigger.
 const forceSyncMock = vi.fn()
+const processQueueMock = vi.fn()
 vi.mock('../sync', () => ({
   forceSync: (...args) => forceSyncMock(...args),
+  processQueue: (...args) => processQueueMock(...args),
 }))
 
 import {
@@ -27,6 +29,7 @@ describe('offline/reachability', () => {
   beforeEach(() => {
     vi.useFakeTimers()
     forceSyncMock.mockReset()
+    processQueueMock.mockReset()
     fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 200 }))
   })
 
@@ -81,12 +84,18 @@ describe('offline/reachability', () => {
     expect(fetchSpy).toHaveBeenCalledTimes(1)
   })
 
-  it('passive setReachable(true) does NOT trigger forceSync — only the poll does', () => {
+  it('a passive recovery drains the queue, once per flip (#255)', () => {
     setReachable(false)
-    expect(forceSyncMock).not.toHaveBeenCalled()
-    // A passive recovery (e.g. a user action succeeded) flips state but
-    // must not start a drain concurrently with the in-flight request.
+    expect(processQueueMock).not.toHaveBeenCalled()
+    // An ordinary api response flips it back before the poll does, and stops the poll: without a
+    // drain here, the queued entries waited for the next `online` event or reload.
     setReachable(true)
+    expect(processQueueMock).toHaveBeenCalledTimes(1)
+    // Already reachable: every later response is not a reconnection.
+    setReachable(true)
+    expect(processQueueMock).toHaveBeenCalledTimes(1)
+    // Only the poll and startup retry the entries in `error` (forceSync): a replay that just ended
+    // in `error` flips reachability too, and must stay `error`.
     expect(forceSyncMock).not.toHaveBeenCalled()
   })
 
@@ -298,6 +307,7 @@ describe('offline/reachability drives TanStack Query', () => {
   beforeEach(() => {
     vi.useFakeTimers()
     forceSyncMock.mockReset()
+    processQueueMock.mockReset()
     fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 200 }))
   })
 

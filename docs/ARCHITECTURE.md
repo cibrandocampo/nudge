@@ -439,7 +439,7 @@ A write that goes to the queue also flips reachability to unreachable at once (`
 
 - Native `online` browser event.
 - Service Worker `sync` event (Background Sync API in Chromium). The SW posts a `PROCESS_QUEUE` message to every open client — draining always runs in the main thread so it has the auth context.
-- Explicit `forceSync()` called by the reachability module the moment the health poll recovers.
+- Reachability coming back (`setReachable(true)` after `false`), whoever noticed first: the health poll, or an ordinary api response such as opening a screen or another action. It runs `processQueue()`, as the `online` event does (#255). The health poll's recovery also calls `forceSync()`, which retries the entries in `error` as app start does.
 
 Per entry the worker:
 
@@ -457,7 +457,7 @@ A per-entry discard aborts the in-flight fetch and removes the queue row. If dis
 `frontend/src/offline/reachability.js` owns the single source of truth for "can we talk to the backend right now?". `navigator.onLine` is not trusted: captive portals answer the L3 ping and a crashed backend still has the OS reporting online.
 
 - On any fetch failure the api client calls `setReachable(false)`. That starts a poll of `GET /api/health/` every `HEALTH_POLL_INTERVAL_MS` (default 20 000 ms).
-- On the first 2xx response the module flips back, fires `forceSync()`, and stops the poll.
+- On the first 2xx response the module flips back, stops the poll and drains the queue (`processQueue()`, on every flip back, the poll's or an api response's); the poll also fires `forceSync()`.
 - A native `offline` DOM event is folded in as a lower-bound — when the OS knows there's no network, we skip the poll and mark offline immediately.
 
 Dev / E2E hooks exposed on `window` (stripped by Rollup in production via `import.meta.env.DEV || VITE_E2E_MODE === 'true'`):
