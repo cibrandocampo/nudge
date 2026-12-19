@@ -93,7 +93,7 @@ export default function HistoryPage() {
   const updateConsumption = useUpdateConsumption()
 
   const entries = entriesQuery.data?.pages.flatMap((p) => p.items) ?? []
-  const consumptions = consumptionsQuery.data ?? []
+  const consumptions = consumptionsQuery.data?.pages.flatMap((p) => p.items) ?? []
 
   const loading =
     (entriesFilters.enabled && entriesQuery.isLoading) || (consumptionFilters.enabled && consumptionsQuery.isLoading)
@@ -101,7 +101,7 @@ export default function HistoryPage() {
   // entries to render — the global OfflineBanner handles staleness.
   const error = entriesFilters.enabled && entriesQuery.isError && !entriesQuery.data
 
-  const items = mergedItems(typeFilter, entries, consumptions)
+  const items = mergedItems(typeFilter, entries, consumptions, entriesQuery.hasNextPage, consumptionsQuery.hasNextPage)
   const grouped = groupEntriesByDate(items)
   const isEmpty = items.length === 0
   const hasFilters =
@@ -147,8 +147,14 @@ export default function HistoryPage() {
     if (value !== 'consumptions') setStockFilter('')
   }
 
+  // «Load more» pages every list the current type shows that still has a page left (#216).
+  const pagedQueries = [entriesFilters.enabled && entriesQuery, consumptionFilters.enabled && consumptionsQuery].filter(
+    (q) => q && q.hasNextPage,
+  )
+  const fetchingMore = pagedQueries.some((q) => q.isFetchingNextPage)
+  // The button is disabled while a page is on its way.
   const loadMore = () => {
-    if (entriesQuery.hasNextPage && !entriesQuery.isFetchingNextPage) entriesQuery.fetchNextPage()
+    for (const q of pagedQueries) q.fetchNextPage()
   }
 
   return (
@@ -255,9 +261,9 @@ export default function HistoryPage() {
               </div>
             </section>
           ))}
-          {typeFilter !== 'consumptions' && entriesQuery.hasNextPage && (
-            <button type="button" className={s.moreBtn} onClick={loadMore} disabled={entriesQuery.isFetchingNextPage}>
-              {entriesQuery.isFetchingNextPage ? t('common.loading') : t('history.loadMore')}
+          {pagedQueries.length > 0 && (
+            <button type="button" className={s.moreBtn} onClick={loadMore} disabled={fetchingMore}>
+              {fetchingMore ? t('common.loading') : t('history.loadMore')}
             </button>
           )}
         </>
@@ -266,10 +272,18 @@ export default function HistoryPage() {
   )
 }
 
-function mergedItems(typeFilter, entries, consumptions) {
+function mergedItems(typeFilter, entries, consumptions, moreEntries, moreConsumptions) {
   const routineItems = entries.map((e) => ({ ...e, _type: 'routine' }))
   const consumptionItems = consumptions.map((c) => ({ ...c, _type: 'consumption' }))
   if (typeFilter === 'routines') return routineItems
   if (typeFilter === 'consumptions') return consumptionItems
-  return [...routineItems, ...consumptionItems].sort((a, b) => new Date(effectiveDate(b)) - new Date(effectiveDate(a)))
+  const time = (item) => new Date(effectiveDate(item)).getTime()
+  // Each list pages on its own: below the oldest loaded row of a list with pages
+  // left, rows of that list are still missing. Show only down to there, so «Load
+  // more» never slots rows in above ones already on screen (#216).
+  const cutoff = Math.max(
+    moreEntries && routineItems.length ? Math.min(...routineItems.map(time)) : -Infinity,
+    moreConsumptions && consumptionItems.length ? Math.min(...consumptionItems.map(time)) : -Infinity,
+  )
+  return [...routineItems, ...consumptionItems].filter((item) => time(item) >= cutoff).sort((a, b) => time(b) - time(a))
 }
