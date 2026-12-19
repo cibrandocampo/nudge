@@ -455,6 +455,7 @@ A per-entry discard aborts the in-flight fetch and removes the queue row. If dis
 `frontend/src/offline/reachability.js` owns the single source of truth for "can we talk to the backend right now?". `navigator.onLine` is not trusted: captive portals answer the L3 ping and a crashed backend still has the OS reporting online.
 
 - On any fetch failure the api client calls `setReachable(false)`. That starts a poll of `GET /api/health/` every `HEALTH_POLL_INTERVAL_MS` (default 20 000 ms).
+- A 502/503/504 counts only after `SERVER_ERROR_THRESHOLD` (2) in a row, so a quick upstream restart does not flash the banner. A write that goes to the queue flips to unreachable at once instead (`useOfflineMutation`, #254): otherwise its `onSuccess` invalidations would refetch, and the service worker would answer with its copy from before the write.
 - On the first 2xx response the module flips back, fires `forceSync()`, and stops the poll.
 - A native `offline` DOM event is folded in as a lower-bound — when the OS knows there's no network, we skip the poll and mark offline immediately.
 
