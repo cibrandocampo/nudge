@@ -94,12 +94,38 @@ describe('useEntries (infinite query)', () => {
   })
 })
 
-describe('useStockConsumptions', () => {
-  it('returns the results array', async () => {
+describe('useStockConsumptions (infinite query)', () => {
+  it('returns the results of the first page', async () => {
     server.use(http.get(`${BASE}/stock-consumptions/`, () => HttpResponse.json({ results: [{ id: 5 }], next: null })))
     const { result } = renderWith(() => useStockConsumptions({}))
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
-    expect(result.current.data).toEqual([{ id: 5 }])
+    expect(result.current.data.pages[0].items).toEqual([{ id: 5 }])
+    expect(result.current.hasNextPage).toBe(false)
+  })
+
+  it('reads past the first page via fetchNextPage (#216)', async () => {
+    const asked = []
+    server.use(
+      http.get(`${BASE}/stock-consumptions/`, ({ request }) => {
+        const page = new URL(request.url).searchParams.get('page')
+        asked.push(page)
+        if (page === '1') {
+          return HttpResponse.json({ results: [{ id: 1 }], next: '/api/stock-consumptions/?page=2' })
+        }
+        return HttpResponse.json({ results: [{ id: 2 }], next: null })
+      }),
+    )
+    const { result } = renderWith(() => useStockConsumptions({ direct: true }))
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    expect(result.current.hasNextPage).toBe(true)
+
+    await act(async () => {
+      await result.current.fetchNextPage()
+    })
+    await waitFor(() => expect(result.current.data.pages).toHaveLength(2))
+    expect(result.current.data.pages.flatMap((p) => p.items)).toEqual([{ id: 1 }, { id: 2 }])
+    expect(result.current.hasNextPage).toBe(false)
+    expect(asked).toEqual(['1', '2'])
   })
 
   it('forwards stock + date filters', async () => {
@@ -114,7 +140,7 @@ describe('useStockConsumptions', () => {
       useStockConsumptions({ stock: '3', dateFrom: '2026-01-01', dateTo: '2026-01-31' }),
     )
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
-    expect(params).toEqual({ stock: '3', date_from: '2026-01-01', date_to: '2026-01-31' })
+    expect(params).toEqual({ stock: '3', date_from: '2026-01-01', date_to: '2026-01-31', page: '1' })
   })
 
   it('is disabled when filters.enabled is false', () => {
@@ -126,7 +152,7 @@ describe('useStockConsumptions', () => {
     server.use(http.get(`${BASE}/stock-consumptions/`, () => HttpResponse.json([{ id: 9 }])))
     const { result } = renderWith(() => useStockConsumptions({}))
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
-    expect(result.current.data).toEqual([{ id: 9 }])
+    expect(result.current.data.pages[0].items).toEqual([{ id: 9 }])
   })
 })
 
@@ -179,7 +205,7 @@ describe('entry/consumption/me/contact mutations', () => {
     expect(returned).toEqual({ __queued: true })
   })
 
-  it('useUpdateConsumption merges the response into the flat cache', async () => {
+  it('useUpdateConsumption merges the response into the paged cache', async () => {
     server.use(
       http.patch(`${BASE}/stock-consumptions/5/`, async ({ request }) => {
         const body = await request.json()
@@ -187,12 +213,15 @@ describe('entry/consumption/me/contact mutations', () => {
       }),
     )
     const { result, qc } = renderWith(() => useUpdateConsumption())
-    qc.setQueryData(['stock-consumptions', { stock: '3' }], [{ id: 5, notes: 'old' }])
+    qc.setQueryData(['stock-consumptions', { stock: '3' }], {
+      pages: [{ items: [{ id: 5, notes: 'old' }], next: null, page: 1 }],
+      pageParams: [1],
+    })
 
     await act(async () => {
       await result.current.mutateAsync({ consumptionId: 5, patch: { notes: 'new' } })
     })
-    expect(qc.getQueryData(['stock-consumptions', { stock: '3' }])).toEqual([{ id: 5, notes: 'new' }])
+    expect(qc.getQueryData(['stock-consumptions', { stock: '3' }]).pages[0].items).toEqual([{ id: 5, notes: 'new' }])
   })
 
   it('useUpdateConsumption invalidates when queued offline', async () => {
@@ -420,20 +449,20 @@ describe('entry/consumption/me/contact mutations', () => {
       }),
     )
     const { result, qc } = renderWith(() => useUpdateConsumption())
-    qc.setQueryData(
-      ['stock-consumptions', { stock: '3' }],
-      [
-        { id: 5, notes: 'old' },
-        { id: 99, notes: 'untouched' },
+    qc.setQueryData(['stock-consumptions', { stock: '3' }], {
+      pages: [
+        { items: [{ id: 99, notes: 'untouched' }], next: '/api/stock-consumptions/?page=2', page: 1 },
+        { items: [{ id: 5, notes: 'old' }], next: null, page: 2 },
       ],
-    )
+      pageParams: [1, 2],
+    })
 
     await act(async () => {
       await result.current.mutateAsync({ consumptionId: 5, patch: { notes: 'new' } })
     })
-    expect(qc.getQueryData(['stock-consumptions', { stock: '3' }])).toEqual([
-      { id: 5, notes: 'new' },
+    expect(qc.getQueryData(['stock-consumptions', { stock: '3' }]).pages.map((p) => p.items[0])).toEqual([
       { id: 99, notes: 'untouched' },
+      { id: 5, notes: 'new' },
     ])
   })
 })

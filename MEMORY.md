@@ -335,7 +335,8 @@ them.
 - **Two `node_modules` volumes**: `nudge-dev_frontend_node_modules` (dev) and
   `nudge-dev_frontend_preview_node_modules` (preview). A stale preview volume fails as a Rolldown
   resolve error on `frontend-preview` only: `rm -sf frontend-preview`, remove the volume,
-  `up -d --build`. Regenerate the lockfile from scratch when bumping majors
+  `up -d --build`. An `npm ci` inside the running `frontend` container leaves the dev Vite serving
+  blank pages (`does not provide an export named …`) until `restart frontend`. Regenerate the lockfile from scratch when bumping majors
   (`docker run --rm -v "$PWD/frontend":/app -w /app node:24-alpine sh -c 'rm -f package-lock.json && npm install'`).
 - **`git stash -u` half-fails here**: Docker leaves root-owned untracked dirs, the stash is created
   but the cleanup stops halfway. To carry uncommitted work onto a new branch, `git switch -c <branch>
