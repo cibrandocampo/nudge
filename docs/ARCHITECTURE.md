@@ -431,6 +431,8 @@ Every mutation the user triggers can fail because the network is missing, captiv
 
 `queueable: false` is the escape hatch for mutations that must NOT queue: settings save, password change, push subscribe/unsubscribe. On `OfflineError` they re-throw so the caller can render a *Requires connection* prompt instead of silently enqueueing.
 
+A write that goes to the queue also flips reachability to unreachable at once (`useOfflineMutation`, #254), although a 502/503/504 otherwise counts only after `SERVER_ERROR_THRESHOLD` (2) in a row: its `onSuccess` invalidations would refetch, and the service worker would answer with its copy from before the write.
+
 ### Sync worker
 
 `frontend/src/offline/sync.js` drains the queue in `createdAt` order. Triggers:

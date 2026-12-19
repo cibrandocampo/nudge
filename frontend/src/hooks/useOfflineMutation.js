@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api/client'
 import { OfflineError } from '../api/errors'
 import { enqueue } from '../offline/queue'
+import { setReachable } from '../offline/reachability'
 import { randomUuid } from '../utils/uuid'
 
 /**
@@ -156,6 +157,11 @@ export function useOfflineMutation({
       } catch (err) {
         if (err instanceof OfflineError) {
           if (queueable === false) throw err
+          // The server did not take a write: it is unreachable from now on, not after a second
+          // gateway error (SERVER_ERROR_THRESHOLD). Otherwise the caller's invalidations in
+          // onSuccess refetch at once, the service worker answers them with its copy from before
+          // this write, and that copy replaces the optimistic update (#254).
+          setReachable(false)
           const rk = typeof resourceKey === 'function' ? resourceKey(vars) : resourceKey
           const lbl = typeof label === 'function' ? label(vars) : null
           const rb = typeof rollback === 'function' ? rollback(vars) : null
