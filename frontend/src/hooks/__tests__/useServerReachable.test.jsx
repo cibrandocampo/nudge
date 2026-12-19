@@ -1,7 +1,7 @@
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-vi.mock('../../offline/sync', () => ({ forceSync: vi.fn() }))
+vi.mock('../../offline/sync', () => ({ forceSync: vi.fn(), processQueue: vi.fn() }))
 
 import { __resetForTests, setReachable } from '../../offline/reachability'
 import { useServerReachable } from '../useServerReachable'

@@ -5,7 +5,7 @@ import { vi } from 'vitest'
 // That module pulls in the sync worker (which boots window listeners and
 // IDB access), so mock sync before importing client to keep the suite
 // hermetic.
-vi.mock('../../offline/sync', () => ({ forceSync: vi.fn() }))
+vi.mock('../../offline/sync', () => ({ forceSync: vi.fn(), processQueue: vi.fn() }))
 // Spy on the imperative bridge so we can assert the X-App-Version
 // interceptor publishes (or skips) without rendering the React tree.
 vi.mock('../../contexts/appVersionBridge', () => ({

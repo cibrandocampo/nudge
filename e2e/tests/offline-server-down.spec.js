@@ -125,4 +125,27 @@ test.describe('offline-server-down', () => {
     await serverUp(page, context)
     await expect(page.getByRole('heading', { level: 1, name: 'Stock not found.' })).toBeVisible()
   })
+
+  test('the queue drains when an ordinary request finds the server back first', async ({ page, context }) => {
+    // Only the passive path can drain here: the health poll would come in ten minutes.
+    await page.evaluate(() => {
+      window.__NUDGE_REACHABILITY_POLL_MS__ = 600_000
+    })
+    await serverDown(page, context)
+    await routineCard(page, 'iplHairRemoval').getByRole('button', { name: 'Done' }).click()
+    await expectPendingBadge(page, { count: 1 })
+
+    // The server is back and nothing tells the app (no `online` event, no poll). The next action
+    // reaches it live, which flips reachability back; the queued completion must follow.
+    await context.unroute(/^https?:\/\/[^/]+\/api\//)
+    await routineCard(page, 'waterCactus').getByRole('button', { name: 'Done' }).click()
+    await expectOfflineBanner(page, { visible: false })
+    await waitForSyncDrain(page, { timeout: 5_000 })
+
+    const token = await apiToken(page)
+    const res = await page.request.get('/api/routines/', { headers: { Authorization: `Bearer ${token}` } })
+    const body = await res.json()
+    const routine = (body.results ?? body).find((r) => r.name === SEED.routines.iplHairRemoval)
+    expect(routine.entry_count).toBe(1)
+  })
 })

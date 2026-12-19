@@ -13,8 +13,10 @@
  *   prevents banner flicker during fast upstream restarts.
  * - While the state is `false`, a poll to `/api/health/` runs every
  *   `HEALTH_POLL_INTERVAL_MS`. As soon as it returns 2xx, we flip back to
- *   `true` and fire `forceSync()` so the queue drains without waiting for
- *   the next user interaction.
+ *   `true` and fire `forceSync()`, which also retries the entries in `error`.
+ * - Every flip back to `true`, the poll's or an ordinary api response's,
+ *   drains the queue (`processQueue()`, as the `online` event does), so it
+ *   does not wait for the next user interaction (#255).
  *
  * The poll uses a raw `fetch` (NOT the project's `api` client) so its
  * success/failure does not recursively update the same state.
@@ -29,7 +31,7 @@
  */
 
 import { onlineManager } from '@tanstack/react-query'
-import { forceSync } from './sync'
+import { forceSync, processQueue } from './sync'
 import { FROM_CACHE_HEADER } from '../swCacheFallback'
 
 export const HEALTH_POLL_INTERVAL_MS = 20_000
@@ -107,10 +109,9 @@ async function probeHealth() {
     // The service worker answers /api/health/ from its cache when the server
     // is down (marked X-From-Cache, see swCacheFallback.js): not a live server.
     if (res.ok && !res.headers.get(FROM_CACHE_HEADER)) {
-      // The poll is our authoritative reconnection signal: drain the
-      // queue in addition to flipping the state. Passive observations
-      // from `api/client` only flip state — they can't trigger a drain
-      // because the in-flight user action is already doing the work.
+      // The poll is our authoritative reconnection signal: besides the
+      // drain of the flip (setReachable), it retries the entries in
+      // `error` and the ones left `syncing`, as at startup.
       setReachable(true)
       void forceSync()
     }
@@ -196,6 +197,9 @@ export function setReachable(value) {
   reachable = next
   if (reachable) {
     stopPoll()
+    // Back, whoever noticed first: send what is queued, as the `online` event does. The poll stops
+    // here, so when an ordinary response flips it back, nothing else would (#255).
+    void processQueue()
   } else {
     startPoll()
   }
