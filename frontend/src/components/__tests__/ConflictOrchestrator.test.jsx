@@ -96,6 +96,10 @@ describe('ConflictOrchestrator', () => {
     await waitFor(() => screen.getByRole('dialog'))
     await user.click(screen.getByRole('button', { name: /Discard my changes/i }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    // The modal is gone from the DOM, but its overlay cleanup (it pops its history entry, which
+    // updates MemoryRouter) is a passive effect React runs in a later task; under load that task
+    // landed on the `list()` below, outside act (#234). This act lets it run first.
+    await flushQueueReads()
     expect(await list()).toHaveLength(0)
     expect(spy).toHaveBeenCalled()
   })
