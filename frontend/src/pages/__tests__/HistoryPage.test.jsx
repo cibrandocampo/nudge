@@ -1,4 +1,5 @@
 import { screen, waitFor, fireEvent, within } from '@testing-library/react'
+import { QueryClient } from '@tanstack/react-query'
 import { http, HttpResponse } from 'msw'
 import { list } from '../../offline/queue'
 import { server } from '../../test/mocks/server'
@@ -192,6 +193,76 @@ describe('HistoryPage', () => {
     await user.click(screen.getByText('Load more'))
     await waitFor(() => expect(screen.getByText('Loading…')).toBeInTheDocument())
     resolveSecond(HttpResponse.json({ results: [], next: null }))
+  })
+
+  /** Two pages of consumptions: «Insulin pens» on the first, «Test strips» on the second. */
+  function pagedConsumptions() {
+    return http.get(`${BASE}/stock-consumptions/`, ({ request }) => {
+      const p = new URL(request.url).searchParams.get('page')
+      if (p === '1') {
+        return HttpResponse.json({ results: mockConsumptions, next: '/api/stock-consumptions/?page=2' })
+      }
+      return HttpResponse.json({
+        results: [{ ...mockConsumptions[0], id: 2, stock_name: 'Test strips', created_at: '2026-02-01T10:00:00Z' }],
+        next: null,
+      })
+    })
+  }
+
+  it('«Consumptions» loads the next page of consumptions past the first (#216)', async () => {
+    setupHandlers()
+    server.use(pagedConsumptions())
+    const { user, container } = renderWithProviders(<HistoryPage />)
+    await user.selectOptions(await screen.findByDisplayValue('All'), 'consumptions')
+    await waitFor(() => expect(getEntryNames(container)).toEqual(['Insulin pens']))
+
+    await user.click(screen.getByText('Load more'))
+    await waitFor(() => expect(getEntryNames(container)).toEqual(['Insulin pens', 'Test strips']))
+    expect(screen.queryByText('Load more')).not.toBeInTheDocument()
+  })
+
+  it('«All» pages both lists with one tap and never slots rows in above shown ones (#216)', async () => {
+    const entry = (id, routine_name, created_at) => ({ ...mockEntries[0], id, routine_name, created_at })
+    setupHandlers()
+    server.use(
+      // Consumptions: «Insulin pens» (03-01), then «Test strips» (02-01) on page 2.
+      pagedConsumptions(),
+      // Entries: page 1 reaches back to 01-20, past the consumptions loaded so far.
+      http.get(`${BASE}/entries/`, ({ request }) => {
+        if (new URL(request.url).searchParams.get('page') === '1') {
+          return HttpResponse.json({
+            results: [entry(1, 'Vitamins', '2026-03-02T09:00:00Z'), entry(2, 'Old routine', '2026-01-20T09:00:00Z')],
+            next: '/api/entries/?page=2',
+          })
+        }
+        return HttpResponse.json({ results: [entry(3, 'Filter', '2026-01-10T09:00:00Z')], next: null })
+      }),
+    )
+    const { user, container } = renderWithProviders(<HistoryPage />)
+    // «Old routine» waits: consumptions older than 03-01 are not loaded yet.
+    await waitFor(() => expect(getEntryNames(container)).toEqual(['Vitamins', 'Insulin pens']))
+
+    await user.click(screen.getByText('Load more'))
+    await waitFor(() =>
+      expect(getEntryNames(container)).toEqual(['Vitamins', 'Insulin pens', 'Test strips', 'Old routine', 'Filter']),
+    )
+    expect(screen.queryByText('Load more')).not.toBeInTheDocument()
+  })
+
+  it('a consumptions list cached as a plain array before #216 does not break the page', async () => {
+    setupHandlers()
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    // The key and shape the page used before #216, as the persister restores it.
+    const from = new Date()
+    from.setDate(from.getDate() - 15)
+    const dateFrom = from.toISOString().slice(0, 10)
+    const dateTo = new Date().toISOString().slice(0, 10)
+    queryClient.setQueryData(
+      ['stock-consumptions', { stock: undefined, dateFrom, dateTo, direct: true, enabled: true }],
+      mockConsumptions,
+    )
+    const { container } = renderWithProviders(<HistoryPage />, { queryClient })
+    await waitFor(() => expect(getEntryNames(container)).toContain('Insulin pens'))
   })
 
   it('renders History title', async () => {
