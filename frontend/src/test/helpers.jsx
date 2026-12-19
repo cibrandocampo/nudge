@@ -25,6 +25,7 @@ const defaultAuth = {
   logout: vi.fn(),
   // Same as the real one: the size of the offline queue at call time.
   pendingChangesCount: async () => (await list()).length,
+  userIsLive: true,
   loading: false,
   isNewUser: false,
   allowSelfSignup: null,

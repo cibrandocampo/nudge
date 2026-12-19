@@ -144,6 +144,10 @@ export function AuthProvider({ children }) {
   // onboarding step on this; backend never persists a separate
   // `is_new` flag (the verify endpoint returns it as a convenience).
   const isNewUser = Boolean(user) && !user.first_name && !user.last_name
+  // The user was loaded during this page's life (server, login, a saved profile), not restored
+  // from the persisted cache: that copy comes from this device and can be up to a save behind
+  // what it applied last (#212).
+  const userIsLive = Boolean(user) && query.dataUpdatedAt >= performance.timeOrigin
 
   // Step 1 of the email-OTP flow. Returns `{ method: 'otp' | 'password' }`.
   // Throws `Error('user_not_found')` on 404 (self-signup disabled), or
@@ -244,8 +248,8 @@ export function AuthProvider({ children }) {
     await clearQueue()
     // Memory first, then the persisted snapshot: the persister writes on
     // every cache change, so removing the snapshot before clearing would
-    // let that write bring it back with the old data. A throttled write
-    // can still land afterwards, but it carries the cleared cache.
+    // let that write bring it back with the old data. `removeClient` also
+    // cancels a save still waiting (query/queryClient.js).
     queryClient.clear()
     await persister.removeClient()
   }
@@ -254,6 +258,7 @@ export function AuthProvider({ children }) {
     <AuthContext.Provider
       value={{
         user,
+        userIsLive,
         loading,
         isNewUser,
         allowSelfSignup,
