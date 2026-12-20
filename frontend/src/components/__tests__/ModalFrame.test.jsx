@@ -75,37 +75,6 @@ describe('ModalFrame', () => {
     expect(screen.getByRole('dialog').className).toMatch(/modalBoxLg/)
   })
 
-  it('uses modalBoxFramed when variant="framed"', () => {
-    renderWithProviders(
-      <ModalFrame onClose={vi.fn()} variant="framed">
-        <p>body</p>
-      </ModalFrame>,
-    )
-    expect(screen.getByRole('dialog').className).toMatch(/modalBoxFramed/)
-  })
-
-  it('applies both framed and md size classes when variant="framed" and size="md"', () => {
-    renderWithProviders(
-      <ModalFrame onClose={vi.fn()} variant="framed" size="md">
-        <p>body</p>
-      </ModalFrame>,
-    )
-    const dialog = screen.getByRole('dialog')
-    expect(dialog.className).toMatch(/modalBoxFramed/)
-    expect(dialog.className).toMatch(/modalBoxMd/)
-  })
-
-  it('applies both framed and lg size classes when variant="framed" and size="lg"', () => {
-    renderWithProviders(
-      <ModalFrame onClose={vi.fn()} variant="framed" size="lg">
-        <p>body</p>
-      </ModalFrame>,
-    )
-    const dialog = screen.getByRole('dialog')
-    expect(dialog.className).toMatch(/modalBoxFramed/)
-    expect(dialog.className).toMatch(/modalBoxLg/)
-  })
-
   it('uses the closeAriaLabel override when there is no title', () => {
     renderWithProviders(
       <ModalFrame onClose={vi.fn()} closeAriaLabel="Dismiss settings">
@@ -137,11 +106,11 @@ describe('ModalFrame', () => {
 
     it('names the dialog after a heading drawn by its children', () => {
       renderWithProviders(
-        <ModalFrame onClose={vi.fn()} variant="framed" labelledBy="own-title">
-          <h2 id="own-title">Conflict</h2>
+        <ModalFrame onClose={vi.fn()} labelledBy="own-title">
+          <h2 id="own-title">Delete it?</h2>
         </ModalFrame>,
       )
-      expect(screen.getByRole('dialog', { name: 'Conflict' })).toBeInTheDocument()
+      expect(screen.getByRole('dialog', { name: 'Delete it?' })).toBeInTheDocument()
     })
 
     it('renders the subtitle under the title', () => {

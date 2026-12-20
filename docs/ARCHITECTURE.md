@@ -319,13 +319,13 @@ The legacy endpoint `POST /api/auth/token/` (username + password) is kept operat
 | GET | `/api/routines/{id}/entries/` | Completion history |
 | GET | `/api/entries/` | Global history |
 | GET/POST/PATCH/DELETE | `/api/stock/` | Inventory CRUD |
-| POST/PATCH/DELETE | `/api/stock/{id}/lots/` | Lot management |
+| POST/DELETE | `/api/stock/{id}/lots/` | Add or delete a lot (a lot is not edited) |
 | GET | `/api/stock/lookup/` | `?category=&gtin=&cn=`: what the stock form can prefill (CIMA, Open Food Facts); throttled per user |
 | GET | `/api/stock/{id}/regulatory/` | Official medicine data: supply problems, safety notices, agency link |
 | POST | `/api/stock/{id}/regulatory/refresh/` | Owner: fetch again and re-ask the official-name question (`202`) |
 | POST | `/api/stock/{id}/regulatory/name-offer/` | Owner: `{accept}` — adopt or decline the official name |
 | POST | `/api/stock/{id}/containers/` | Open a bottle of a container stock: one sealed unit through `consume_lots`, a Full `OpenContainer`, `consumption_id` for Undo (owner and guests) |
-| PATCH | `/api/stock/{id}/containers/{cid}/` | Level and/or label; precondition on the bottle's `updated_at` (`412` with the current stock), `409 container_finished` |
+| PATCH | `/api/stock/{id}/containers/{cid}/` | Level and/or label. A level carries `client_created_at` (when it was read); one older than the bottle's `level_set_at` answers `409 level_outdated`; a finished bottle `409 container_finished` |
 | POST | `/api/stock/{id}/containers/{cid}/empty/` | Finish a bottle (idempotent). Every container write records a `LevelReading` |
 | POST | `/api/stock/{id}/container-offer/` | Owner: `{accept, kind?, use_within_days?, no_limit?}` — the answer to the CIMA suggestion |
 | GET | `/api/stock/{id}/leaflet/` | Sanitised leaflet sections, `source_url`, `language`; `404` `leaflet_pending` / `no_national_code` |
@@ -378,12 +378,13 @@ Theme (`system` / `light` / `dark`) and text size (`normal` / `large` / `xlarge`
 
 ## Offline pipeline
 
-Every mutation the user triggers can fail because the network is missing, captive, or in a weird proxy state. Nudge never drops one: the request either succeeds against the backend, or it is captured in an IndexedDB queue, replayed when reachability recovers, and — if the server rejects the replay with a 412 — surfaced to the user as a resolvable conflict.
+Any request can fail because the network is missing, captive, or in a weird proxy state. What happens then depends on the action: completing a routine and consuming stock are captured in an IndexedDB queue and replayed when reachability recovers; creating, editing and deleting need the server and say so (see below). A queued action the server refuses on replay stays in the pending list with the reason, until the user discards it: nothing is dropped in silence.
 
 ```
    UI tap ── useOfflineMutation ──▶ api.fetch
                 │                     │
      on OfflineError │                │ on 2xx
+     (queueable)     │                │
                 ▼                     ▼
        enqueue(entry, status='pending')   onSuccess (cache reconciliation)
                 │
@@ -391,22 +392,15 @@ Every mutation the user triggers can fail because the network is missing, captiv
                 ▼
         sync.js drains queue (backoff 2s → 10s → 30s)
                 │
-    ┌───────────┼───────────────────────┐
-    │           │                       │
-    ▼           ▼                       ▼
- 2xx ok   412 conflict      408 / 429 / 500 / 409+Retry-After
-    │         │                         │
- remove     mark 'conflict'        mark 'error' / retry later
-            │
-            ▼
-    ConflictOrchestrator → ConflictModal
-            │
-    ┌───────┴───────┐
-    ▼               ▼
- Overwrite       Discard
- (re-enqueue     (remove +
-  with new        invalidate
-  updated_at)     queries)
+    ┌───────────┼──────────────────────────┐
+    │           │                          │
+    ▼           ▼                          ▼
+ 2xx ok   408 / 429 / 5xx /          other 4xx (e.g. 422
+    │     409+Retry-After            insufficient_stock,
+ remove         │                    409 level_outdated)
+            retry later                    │
+                                    mark 'error' + reason
+                                    (PendingBadge: discard)
 ```
 
 ### Mutation queue (IndexedDB)
@@ -419,17 +413,18 @@ Every mutation the user triggers can fail because the network is missing, captiv
 | `method` | `POST`/`PATCH`/`PUT`/`DELETE` | HTTP verb |
 | `endpoint` | string | API path relative to `/api/` |
 | `body` | any or `null` | JSON payload sent on the request |
-| `resourceKey` | string or `null` | Scope tag (`routine:5`, `stock:3:lot:7`) used by the `SyncStatusBadge` to colour the right row |
-| `ifUnmodifiedSince` | ISO timestamp or `null` | Forwarded as `If-Unmodified-Since` for optimistic locking |
-| `createdAt` | ISO timestamp | Tap time, used as tie-breaker when draining |
-| `status` | `pending` / `syncing` / `error` / `conflict` | Drives the UI badges and the orchestrator |
+| `resourceKey` | string or `null` | Scope tag (`routine:5`, `stock:3`, `entry:9`) used by the `SyncStatusBadge` to colour the right row |
+| `labelKey` / `labelArgs` | i18n key and its arguments | What the pending list shows, in the user's current language |
+| `rollbackType` / `rollbackArgs` | registry key and its arguments | How a discard undoes the optimistic update (`offline/rollbacks.js`); an undo has none, and its discard refreshes the resource's queries |
+| `createdAt` | ISO timestamp | Tap time: entries drain in this order |
+| `status` | `pending` / `syncing` / `error` | Drives the UI badges |
 | `retryCount` | number | Incremented on each failed replay |
 | `nextAttemptAt` | ISO timestamp or `null` | Backoff deadline — the worker skips entries whose attempt is still in the future |
-| `conflictCurrent` | any (only when `status='conflict'`) | Server's `current` resource serialisation, used to render the diff |
+| `errorMessage` / `errorArgs` | string, object | Why the server refused it: a backend `code` and its body, or `HTTP <status>` |
 
-`useOfflineMutation` is the only producer. Consumers (`useQueueEntries`, `PendingBadge`, `SyncStatusBadge`, `ConflictOrchestrator`) subscribe to a native `EventTarget` that emits `change` on every write, so the UI reacts without polling. Cross-tab synchronisation is out of scope — we assume one active tab per user.
+`useOfflineMutation` is the only producer. Consumers (`useQueueEntries`, `PendingBadge`, `SyncStatusBadge`) subscribe to a native `EventTarget` that emits `change` on every write, so the UI reacts without polling. Cross-tab synchronisation is out of scope — we assume one active tab per user.
 
-**Only two kinds of action queue** (#258): completing a routine (and undoing it) and consuming stock (a consumption, its undo, opening, emptying or gauging a bottle). Creating, editing and deleting are online-only (`queueable: false`): routines, products, lots, history entries and consumptions, as well as settings, password, contacts, categories and push. On `OfflineError` they re-throw, the optimistic update is undone and the caller shows *Action not available offline* (only the product update after a lot's reconciliation stays silent: the lot is in, the product just does not learn). Of the queued ones, only a bottle's level sends `If-Unmodified-Since` (a shared bottle set by someone else meanwhile is a conflict), so `ConflictModal` shows for it and for edits an older version queued, which stay in IndexedDB after an upgrade (their rollbacks and labels stay registered so they can still be discarded).
+**Only two kinds of action queue** (#258): completing a routine (and undoing it) and consuming stock (a consumption, its undo, opening, emptying or gauging a bottle). Creating, editing and deleting are online-only (`queueable: false`): routines, products, lots (added or deleted, never edited), a bottle's name, history entries and consumptions, as well as settings, password, contacts, categories and push. On `OfflineError` they re-throw, the optimistic update is undone and the caller shows *Action not available offline* (only the product update after a lot's reconciliation stays silent: the lot is in, the product just does not learn). No queued action sends a precondition: completions and consumptions add up whatever order they land in, and a bottle's level is decided by when each reading was taken (see *Bottle level: the latest reading wins* below), so a replay never meets a 412.
 
 A write that goes to the queue also flips reachability to unreachable at once (`useOfflineMutation`, #254), although a 502/503/504 otherwise counts only after `SERVER_ERROR_THRESHOLD` (2) in a row: its `onSuccess` invalidations would refetch, and the service worker would answer with its copy from before the write.
 
@@ -443,12 +438,11 @@ A write that goes to the queue also flips reachability to unreachable at once (`
 
 Per entry the worker:
 
-1. Marks `status='syncing'`, registers an `AbortController` against the entry id so the UI can cancel it mid-flight (used by `ConflictModal`'s *Discard* path).
+1. Marks `status='syncing'`, registers an `AbortController` against the entry id so the UI can cancel it mid-flight (a discard from the pending list).
 2. Re-issues the exact request body with the original `Idempotency-Key` header.
 3. On 2xx — `remove(id)` and **focal invalidation**: only the cache keys that `resourceKey` identifies get invalidated, not the whole React Query store.
-4. On 412 — `status='conflict'`, `conflictCurrent=response.body.current`. The orchestrator takes over.
-5. On 408 / 429 / 500, or a 409 with `Retry-After` (the same key still running on the server, T064) — `retryCount++`, `nextAttemptAt = now + backoff[retryCount]` where `backoff = [2s, 10s, 30s]`. After the last step retries are attempted at the longest delay. Override in dev via `window.__NUDGE_SYNC_RETRY_DELAYS_MS__`.
-6. On 4xx (non-conflict) — `status='error'`. The entry lives in the `PendingBadge` panel; the user decides to retry or discard. When the response body carries a `code` (e.g. `insufficient_stock`), the entry stores it as `errorMessage` and the body as `errorArgs`. The panel then shows the translated message with the server's numbers (`queueErrorMessage` in `utils/errors.js`) instead of `HTTP <status>`.
+4. On 408 / 429 / 500 / 502 / 503 / 504, or a 409 with `Retry-After` (the same key still running on the server, T064) — `retryCount++`, `nextAttemptAt = now + backoff[retryCount]` where `backoff = [2s, 10s, 30s]`. When the retries run out the entry goes to `error`. Override in dev via `window.__NUDGE_SYNC_RETRY_DELAYS_MS__`.
+5. On any other 4xx — `status='error'`. The entry lives in the `PendingBadge` panel; the user decides to retry or discard. When the response body carries a `code` (e.g. `insufficient_stock`), the entry stores it as `errorMessage` and the body as `errorArgs`. The panel then shows the translated message with the server's numbers (`queueErrorMessage` in `utils/errors.js`) instead of `HTTP <status>`.
 
 A per-entry discard aborts the in-flight fetch and removes the queue row. If discard arrives while the request is mid-flight we deliberately leak the server write — correctness from the user's perspective is that they asked to throw it away.
 
@@ -473,9 +467,9 @@ The `OfflineBanner` component reads `getReachable()` + subscribes to changes; it
 
 The same flag is TanStack Query's online state (`onlineManager`): the browser's `online` / `offline` events no longer drive it, and the app starts offline until the server answers (`startReachability`, called from `main.jsx`; an `online` event asks the server at once). This matters when the network is up and the server is not: the service worker then answers `/api/` reads from its cache, and a refetch would put that copy over the queued changes. So while the server is unreachable a query that already has data does not refetch (`networkMode: 'online'`); one with nothing yet still fetches (`'always'`) and may take the copy. `NudgeQueryClient` (`query/queryClient.js`) picks the mode per render unless the query sets one; `['me']` is always `'always'` so the session starts. Mutations are `'always'`: `useOfflineMutation` queues them. When the server answers, TanStack refetches the stale queries (`refetchOnReconnect`). A screen with nothing saved shows `OfflineLockedPlaceholder` once its retries fail (`QueryHandler`, the dashboard, the inventory).
 
-### Conflict resolution (412)
+### Online edits: preconditions (412)
 
-The `OptimisticLockingMixin` in `apps/core/mixins.py` inspects `If-Unmodified-Since` on every `PATCH`/`PUT`/`DELETE`. If the header's timestamp is older than the target row's `updated_at` (at 1-second resolution), the response is `412 Precondition Failed` with:
+Edits and deletes happen online only, and carry the `updated_at` the screen read as `If-Unmodified-Since`. The `OptimisticLockingMixin` in `apps/core/mixins.py` inspects it on every `PATCH`/`PUT`/`DELETE`. If the header's timestamp is older than the target row's `updated_at` (at 1-second resolution), the response is `412 Precondition Failed` with:
 
 ```json
 {
@@ -486,12 +480,13 @@ The `OptimisticLockingMixin` in `apps/core/mixins.py` inspects `If-Unmodified-Si
 
 Migrations `routines/0009` and `routines/0010` add `updated_at` to `RoutineEntry` and `StockConsumption`; `users/0003` adds `settings_updated_at` to `User`. Resources that already had `updated_at` (Routine, Stock, StockLot) are locked via that field directly.
 
-Important: the `ConflictOrchestrator` only opens the modal when a 412 arrives during a **queue-driven replay**. An online 412 (user edits while reachable) throws `ConflictError` from `useOfflineMutation` and bubbles to the caller, which handles the error locally (toast, form error). This keeps the modal focused on the genuinely asynchronous case where the user's tap has already moved on.
+The api client turns the 412 into a `ConflictError`. `useOfflineMutation` undoes the optimistic update and invalidates every query, so the screen reloads the current version; the caller shows *Someone else changed this meanwhile. The current version is loaded; try again.* (`errorToastMessage` in `utils/errors.js`, as a toast or the form's error). The user's next save carries the fresh `updated_at` and goes through. There is no merge dialog: nothing queued can meet a 412.
 
-`ConflictModal` renders a per-field diff produced by `frontend/src/utils/diffPayloads.js`: only fields that actually differ between the local body and `conflictCurrent` are shown, so the user sees exactly what changed. Two resolutions:
+### Bottle level: the latest reading wins
 
-- **Overwrite with my version** — re-enqueue the same body as a new entry (a new `Idempotency-Key`) with the server's fresh `updated_at` as `If-Unmodified-Since`. The 412 of the first attempt was not stored (only 2xx are), so the new entry is a request of its own, not a replay.
-- **Discard my changes** — `remove(id)` + invalidate every query key — the server's state is the truth from here on.
+A bottle's level (`OpenContainer.level`) is the reading taken last, by the clock of the device that took it, not the one that reaches the server last. Each level write carries `client_created_at`; the bottle keeps `level_set_at`, the time of the reading it shows. A reading older than that answers `409 {"code": "level_outdated"}` and changes nothing: online the gauge goes back and a toast says *Not saved: a newer level was set for this bottle.*; a queued one ends in the pending list with the same reason. A reading of the same time or later is taken. A label change does not touch `level_set_at`.
+
+Every client time (`validate_client_created_at`) is capped at the server's now, so a device whose clock runs ahead cannot store a future reading that would refuse every later one; a time further off than `OFFLINE_MAX_CLIENT_TIMESTAMP_SKEW_SECONDS` is refused as before.
 
 ### Idempotency middleware
 
@@ -507,8 +502,8 @@ Important: the `ConflictOrchestrator` only opens the modal when a 412 arrives du
 
 ### See also
 
-- Source files: `frontend/src/hooks/useOfflineMutation.js`, `frontend/src/offline/queue.js`, `frontend/src/offline/sync.js`, `frontend/src/offline/reachability.js`, `frontend/src/components/ConflictModal.jsx`, `frontend/src/components/ConflictOrchestrator.jsx`, `frontend/src/utils/diffPayloads.js`, `backend/apps/core/mixins.py`, `backend/apps/idempotency/middleware.py`.
-- E2E coverage: `e2e/tests/offline-read.spec.js`, `e2e/tests/offline-mutations.spec.js`, `e2e/tests/offline-sync.spec.js`.
+- Source files: `frontend/src/hooks/useOfflineMutation.js`, `frontend/src/offline/queue.js`, `frontend/src/offline/sync.js`, `frontend/src/offline/reachability.js`, `frontend/src/offline/rollbacks.js`, `frontend/src/components/PendingBadge.jsx`, `frontend/src/utils/errors.js`, `backend/apps/core/mixins.py`, `backend/apps/routines/serializers.py` (`validate_client_created_at`), `backend/apps/idempotency/middleware.py`.
+- E2E coverage: `e2e/tests/offline-read.spec.js`, `e2e/tests/offline-mutations.spec.js`, `e2e/tests/offline-sync.spec.js`, `e2e/tests/offline-server-down.spec.js`, `e2e/tests/containers.spec.js` (the latest reading, both orders), `e2e/tests/routines.spec.js` (an edit overtaken in another tab).
 
 ---
 

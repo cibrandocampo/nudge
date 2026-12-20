@@ -47,15 +47,13 @@ class OptimisticLockingMixin:
 
     On mismatch the mixin returns 412 Precondition Failed with
     ``{"error": "conflict", "current": <serialized resource>}`` so the client
-    has the latest state to surface in a conflict modal.
+    has the latest state (the app reloads it and says someone else changed it).
 
     **Interaction with drf-flex-fields**: when the serializer is a
     ``FlexFieldsSerializerMixin`` subclass, this mixin **neutralises** any
-    ``?fields=`` / ``?omit=`` query string for the conflict payload. A 412
-    must hand the client the full resource so it can render every field of
-    the diff in the conflict modal — partial responses would force the
-    client to issue a follow-up GET to reconstruct what changed. Sparse
-    filtering still applies to 2xx responses.
+    ``?fields=`` / ``?omit=`` query string for the conflict payload: a 412
+    always hands the client the whole current resource, whatever the request
+    filtered. Sparse filtering still applies to 2xx responses.
     """
 
     optimistic_lock_field = "updated_at"

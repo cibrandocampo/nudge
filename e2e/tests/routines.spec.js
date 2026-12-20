@@ -53,6 +53,47 @@ test.describe('Routines', () => {
     await expect(page.getByText(newName)).toBeVisible()
   })
 
+  test('an edit someone else overtook says so, loads their version, and the next save goes through', async ({
+    page,
+  }) => {
+    await page.goto('/routines/new')
+    const name = `Two tabs ${Date.now()}`
+    await page.getByPlaceholder(/change water filter/i).fill(name)
+    await page.getByRole('button', { name: 'Save' }).click()
+    await page.waitForURL(/\/routines\/\d+$/)
+    const editUrl = `${new URL(page.url()).pathname}/edit`
+
+    // Both tabs open the form on the same version.
+    await page.goto(editUrl)
+    const first = page.getByPlaceholder(/change water filter/i)
+    await expect(first).toHaveValue(name)
+    const other = await page.context().newPage()
+    await other.goto(editUrl)
+    const second = other.getByPlaceholder(/change water filter/i)
+    await expect(second).toHaveValue(name)
+
+    // The other tab saves first.
+    await second.fill(`${name} (theirs)`)
+    await other.getByRole('button', { name: 'Save' }).click()
+    await other.waitForURL(/\/routines\/\d+$/)
+    await other.close()
+
+    // This tab's save was based on the older version: refused, explained, and the form reloaded.
+    await first.fill(`${name} (mine)`)
+    await page.getByRole('button', { name: 'Save' }).click()
+    await expect(page.getByRole('alert')).toHaveText(
+      'Someone else changed this meanwhile. The current version is loaded; try again.',
+    )
+    await expect(first).toHaveValue(`${name} (theirs)`)
+    await expect(page).toHaveURL(/\/edit$/)
+
+    // Trying again on the current version goes through.
+    await first.fill(`${name} (mine)`)
+    await page.getByRole('button', { name: 'Save' }).click()
+    await page.waitForURL(/\/routines\/\d+$/)
+    await expect(page.getByText(`${name} (mine)`)).toBeVisible()
+  })
+
   test('delete a routine', async ({ page }) => {
     // Create first
     await page.goto('/routines/new')

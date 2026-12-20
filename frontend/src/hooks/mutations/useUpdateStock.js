@@ -1,17 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { registerRollback } from '../../offline/rollbacks'
 import { useOfflineMutation } from '../useOfflineMutation'
 import { restoreKeys, snapshotKeys } from './_optimisticHelpers'
-
-// T114 — Patches an arbitrary subset of the stock; invalidate the
-// touched queries so the next refetch reconciles.
-// Kept for edits queued before this action became online-only (#258): they can still be
-// discarded from the pending panel.
-registerRollback('updateStock', (qc, { stockId }) => {
-  const id = Number(stockId)
-  qc.invalidateQueries({ queryKey: ['stock'] })
-  qc.invalidateQueries({ queryKey: ['stock', id] })
-})
 
 /**
  * PATCH /api/stock/{id}/ — partial update (name, group, shared_with, …).

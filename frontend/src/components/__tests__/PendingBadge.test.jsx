@@ -219,61 +219,44 @@ describe('PendingBadge', () => {
     expect(screen.getByText('POST /routines/5/log/')).toBeInTheDocument()
   })
 
-  // T109 — Cover the full set of label arg patterns the hooks emit. The
-  // happy-path test above covers the `name` + `qty` pattern (consumeStock);
-  // the three below cover `stockName` + `qty`, `username`, and no-args.
-  it('renders a label with stockName + qty args (createStockLot pattern)', async () => {
+  // The other label patterns the queueable hooks emit: the happy-path test
+  // above covers `name` + `qty` (consumeStock).
+  it('renders a label with a name and a level (setContainerLevel)', async () => {
     await enqueue(
       entry({
-        id: 'lot',
-        labelKey: 'offline.label.createStockLot',
-        labelArgs: { stockName: 'Filters', qty: 5 },
+        id: 'level',
+        labelKey: 'offline.label.setContainerLevel',
+        labelArgs: { name: 'Eye drops', level: '½' },
       }),
     )
     const user = userEvent.setup()
     renderBadge()
     await waitFor(() => screen.getByTestId('pending-badge'))
     await user.click(screen.getByTestId('pending-badge'))
-    expect(screen.getByText('Add lot (5 u.) to Filters')).toBeInTheDocument()
+    expect(screen.getByText('Eye drops: ½ left')).toBeInTheDocument()
   })
 
-  it('renders a label with a username arg (createContact pattern)', async () => {
+  it('renders the label of an undo (undoLogRoutine)', async () => {
     await enqueue(
       entry({
-        id: 'contact',
-        labelKey: 'offline.label.createContact',
-        labelArgs: { username: 'alice' },
+        id: 'undo',
+        labelKey: 'offline.label.undoLogRoutine',
+        labelArgs: { name: 'Stretch' },
       }),
     )
     const user = userEvent.setup()
     renderBadge()
     await waitFor(() => screen.getByTestId('pending-badge'))
     await user.click(screen.getByTestId('pending-badge'))
-    expect(screen.getByText('Add contact alice')).toBeInTheDocument()
-  })
-
-  it('renders a label with no args (changePassword pattern)', async () => {
-    await enqueue(
-      entry({
-        id: 'pw',
-        labelKey: 'offline.label.changePassword',
-        labelArgs: {},
-      }),
-    )
-    const user = userEvent.setup()
-    renderBadge()
-    await waitFor(() => screen.getByTestId('pending-badge'))
-    await user.click(screen.getByTestId('pending-badge'))
-    expect(screen.getByText('Change password')).toBeInTheDocument()
+    expect(screen.getByText('Undo log of Stretch')).toBeInTheDocument()
   })
 
   it('renders a label when labelKey is set but labelArgs is null', async () => {
-    // Covers the `entry.labelArgs ?? {}` null-coalescing branch: when an entry
-    // carries a labelKey but no labelArgs, the fallback empty object is used.
+    // Covers the `entry.labelArgs ?? {}` null-coalescing branch.
     await enqueue(
       entry({
         id: 'nullargs',
-        labelKey: 'offline.label.changePassword',
+        labelKey: 'offline.label.logRoutine',
         labelArgs: null,
       }),
     )
@@ -281,7 +264,7 @@ describe('PendingBadge', () => {
     renderBadge()
     await waitFor(() => screen.getByTestId('pending-badge'))
     await user.click(screen.getByTestId('pending-badge'))
-    expect(screen.getByText('Change password')).toBeInTheDocument()
+    expect(screen.getByText(/^Mark .* as done$/)).toBeInTheDocument()
   })
 
   it('clicking the warning icon on an error entry shows the error message', async () => {

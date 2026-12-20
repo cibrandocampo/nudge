@@ -105,8 +105,7 @@
 
 /* The box takes focus only to hold it for keyboard users; it is not a control. */
 .modalSheet:focus,
-.modalBox:focus,
-.modalBoxFramed:focus {
+.modalBox:focus {
   outline: none;
 }
 
@@ -205,10 +204,8 @@
 
 /* Convention:
  *   .modalBox       → default ~360px (short confirms, small pickers)
- *   .modalBoxMd     → ~420px (ShareModal, GroupPickerModal, ConflictModal)
+ *   .modalBoxMd     → ~420px (ShareModal, GroupPickerModal)
  *   .modalBoxLg     → ~500px (LotConsumeModal, ChangePasswordModal)
- *   .modalBoxFramed → bare frame (header/body/footer layout with
- *                    internal scroll) — used by ConflictModal.
  */
 
 .modalBoxMd {
@@ -217,21 +214,6 @@
 
 .modalBoxLg {
   max-width: 500px;
-}
-
-.modalBoxFramed {
-  position: relative;
-  background: var(--c-surface);
-  border: 1px solid var(--c-border);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-md);
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  max-height: calc(100vh - 2rem);
-  max-height: calc(100dvh - 2rem);
-  width: 100%;
-  padding: 0;
 }
 
 /* Read by screen readers, not shown: a live region that announces what just

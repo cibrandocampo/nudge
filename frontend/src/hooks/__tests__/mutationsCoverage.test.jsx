@@ -19,7 +19,6 @@ import { useUpdateRoutine } from '../mutations/useUpdateRoutine'
 import { useLogRoutine } from '../mutations/useLogRoutine'
 import { useConsumeStock } from '../mutations/useConsumeStock'
 import { useUndoConsumeStock } from '../mutations/useUndoConsumeStock'
-import { useUpdateStockLot } from '../mutations/useUpdateStockLot'
 import { useCreateStockLot } from '../mutations/useCreateStockLot'
 import { useDeleteStockLot } from '../mutations/useDeleteStockLot'
 import { useDeleteRoutine } from '../mutations/useDeleteRoutine'
@@ -30,15 +29,13 @@ import { useUpdateConsumption } from '../mutations/useUpdateConsumption'
 
 const BASE = 'http://localhost/api'
 
-// Creating, editing and deleting need the server (#258): these hooks never queue. Entries an older
-// version queued for them can still sit in the queue, so their rollbacks stay registered.
+// Creating, editing and deleting need the server (#258): these hooks never queue.
 const ONLINE_ONLY = new Set([
   'useUpdateRoutine',
   'useDeleteRoutine',
   'useUpdateStock',
   'useDeleteStock',
   'useCreateStockLot',
-  'useUpdateStockLot',
   'useDeleteStockLot',
   'useUpdateEntry',
   'useUpdateConsumption',
@@ -172,19 +169,6 @@ describe('useChangePassword', () => {
 })
 
 describe('useCreateContact — branches', () => {
-  it('invalidates the contacts cache when the response lacks an id', async () => {
-    server.use(http.post(`${BASE}/auth/contacts/`, () => HttpResponse.json({ detail: 'ok' }, { status: 201 })))
-    const { result, qc } = renderWith(() => useCreateContact())
-    qc.setQueryData(['contacts'], [{ id: 1, username: 'alice' }])
-
-    await act(async () => {
-      await result.current.mutateAsync({ username: 'bob' })
-    })
-    // No id in response → goes down invalidate branch, leaves cache intact.
-    expect(qc.getQueryState(['contacts']).isInvalidated).toBe(true)
-    expect(qc.getQueryData(['contacts'])).toEqual([{ id: 1, username: 'alice' }])
-  })
-
   it('skips the append when the id is already in the cache', async () => {
     server.use(
       http.post(`${BASE}/auth/contacts/`, () => HttpResponse.json({ id: 5, username: 'bob' }, { status: 201 })),
@@ -196,22 +180,6 @@ describe('useCreateContact — branches', () => {
       await result.current.mutateAsync({ username: 'bob' })
     })
     expect(qc.getQueryData(['contacts'])).toEqual([{ id: 5, username: 'bob' }])
-  })
-})
-
-describe('useCreateStock — branches', () => {
-  it('invalidates stock when the mutation is queued offline (__queued branch)', async () => {
-    // queueable:false hook → goes through the else branch on OfflineError
-    // only because it rethrows. The `__queued` branch here is hit when the
-    // response is something falsy-ish; simulate by returning __queued-like.
-    server.use(http.post(`${BASE}/stock/`, () => HttpResponse.json({ __queued: true })))
-    const { result, qc } = renderWith(() => useCreateStock())
-    qc.setQueryData(['stock'], [{ id: 1, name: 'Alpha' }])
-
-    await act(async () => {
-      await result.current.mutateAsync({ name: 'Beta' })
-    })
-    expect(qc.getQueryState(['stock']).isInvalidated).toBe(true)
   })
 })
 
@@ -667,66 +635,6 @@ describe('useConsumeStock — applyConsumption branches', () => {
   })
 })
 
-describe('useUpdateStockLot — branches', () => {
-  it('ignores array stock list when the matching stock has no lots array', async () => {
-    server.use(http.patch(`${BASE}/stock/1/lots/10/`, () => HttpResponse.json({ id: 10, quantity: 5 })))
-    const { result, qc } = renderWith(() => useUpdateStockLot())
-    // Stock without `lots` → patchLot returns stock unchanged
-    qc.setQueryData(['stock'], [{ id: 1, name: 'NoLots' }])
-    qc.setQueryData(['stock', 1], { id: 1, name: 'NoLots' })
-
-    await act(async () => {
-      await result.current.mutateAsync({ stockId: 1, lotId: 10, patch: { quantity: 5 } })
-    })
-    expect(qc.getQueryData(['stock', 1])).toEqual({ id: 1, name: 'NoLots' })
-  })
-
-  it('no-ops when the stock list cache is not an array', async () => {
-    server.use(http.patch(`${BASE}/stock/1/lots/10/`, () => HttpResponse.json({ id: 10 })))
-    const { result, qc } = renderWith(() => useUpdateStockLot())
-    // Non-array value in ['stock'] → setQueryData callback returns prev as-is
-    qc.setQueryData(['stock'], { not: 'an array' })
-
-    await act(async () => {
-      await result.current.mutateAsync({ stockId: 1, lotId: 10, patch: { quantity: 1 } })
-    })
-    expect(qc.getQueryData(['stock'])).toEqual({ not: 'an array' })
-  })
-
-  it('updates the target lot in place and leaves sibling lots untouched', async () => {
-    server.use(http.patch(`${BASE}/stock/1/lots/10/`, () => HttpResponse.json({ id: 10, quantity: 7 })))
-    const { result, qc } = renderWith(() => useUpdateStockLot())
-    // Two lots + a sibling lot (exercises the "lot.id !== lid" branch).
-    // Lot without a quantity exercises the `?? 0` sum fallback.
-    qc.setQueryData(['stock', 1], {
-      id: 1,
-      lots: [
-        { id: 10, quantity: 3 },
-        { id: 11 }, // no quantity
-      ],
-    })
-    qc.setQueryData(
-      ['stock'],
-      [
-        {
-          id: 1,
-          lots: [{ id: 10, quantity: 3 }, { id: 11 }],
-        },
-        { id: 2, lots: [{ id: 20, quantity: 5 }] }, // unrelated stock (id !== 1)
-      ],
-    )
-
-    await act(async () => {
-      await result.current.mutateAsync({ stockId: 1, lotId: 10, patch: { quantity: 7 } })
-    })
-    // Invalidate runs on success → read from the optimistic snapshot before
-    // the next refetch would happen. We just need to confirm no throw.
-    const list = qc.getQueryData(['stock'])
-    expect(Array.isArray(list)).toBe(true)
-    expect(list.find((s) => s.id === 2)).toBeDefined()
-  })
-})
-
 describe('online-only edits still update optimistically while the server answers (#258)', () => {
   // The response is held so the optimistic state can be read before onSuccess replaces it.
   function held(method, path, response) {
@@ -949,14 +857,8 @@ describe('T108 — labelKey/labelArgs persistence on offline enqueue', () => {
 })
 
 describe('T109 — label persistence across the rest of the queueable hooks', () => {
-  // Each row covers one queueable:true hook whose label factory was added
-  // in T109. The 10 queueable:false hooks (useCreateRoutine, useCreateStock,
-  // useCreate/Update/DeleteStockGroup, useCreate/DeleteContact,
-  // useSubscribePush, useUnsubscribePush, useChangePassword) declare a
-  // factory too but their offline branch re-throws OfflineError before
-  // the enqueue path runs — there's nothing observable to assert via the
-  // queue, so they're omitted here. The factory itself is exercised when
-  // they're invoked online and is a pure function that cannot fail.
+  // The undos persist their label when queued offline; the online-only hooks
+  // (ONLINE_ONLY) must not queue at all: the OfflineError reaches the caller.
   //
   // ESLint sees `() => useFoo()` arrows inside an object literal and
   // can't tell they're meant for `renderHook` (which IS a valid hook
@@ -988,8 +890,6 @@ describe('T109 — label persistence across the rest of the queueable hooks', ()
       method: 'patch',
       path: '/routines/12/',
       vars: { routineId: 12, routineName: 'Vitamins', patch: { name: 'Vitamins' }, updatedAt: '2026-04-17T10:00:00Z' },
-      expectedKey: 'offline.label.updateRoutine',
-      expectedArgs: { name: 'Vitamins' },
     },
     {
       name: 'useDeleteRoutine',
@@ -997,8 +897,6 @@ describe('T109 — label persistence across the rest of the queueable hooks', ()
       method: 'delete',
       path: '/routines/8/',
       vars: { routineId: 8, routineName: 'Old', updatedAt: '2026-04-17T10:00:00Z' },
-      expectedKey: 'offline.label.deleteRoutine',
-      expectedArgs: { name: 'Old' },
     },
     {
       name: 'useUpdateStock',
@@ -1006,8 +904,6 @@ describe('T109 — label persistence across the rest of the queueable hooks', ()
       method: 'patch',
       path: '/stock/4/',
       vars: { stockId: 4, stockName: 'Filters', patch: { name: 'Filters' }, updatedAt: '2026-04-17T10:00:00Z' },
-      expectedKey: 'offline.label.updateStock',
-      expectedArgs: { name: 'Filters' },
     },
     {
       name: 'useDeleteStock',
@@ -1015,8 +911,6 @@ describe('T109 — label persistence across the rest of the queueable hooks', ()
       method: 'delete',
       path: '/stock/4/',
       vars: { stockId: 4, stockName: 'Filters', updatedAt: '2026-04-17T10:00:00Z' },
-      expectedKey: 'offline.label.deleteStock',
-      expectedArgs: { name: 'Filters' },
     },
     {
       name: 'useCreateStockLot',
@@ -1024,17 +918,6 @@ describe('T109 — label persistence across the rest of the queueable hooks', ()
       method: 'post',
       path: '/stock/4/lots/',
       vars: { stockId: 4, stockName: 'Filters', quantity: 10, expiryDate: null, lotNumber: '' },
-      expectedKey: 'offline.label.createStockLot',
-      expectedArgs: { stockName: 'Filters', qty: 10 },
-    },
-    {
-      name: 'useUpdateStockLot',
-      hook: () => useUpdateStockLot(),
-      method: 'patch',
-      path: '/stock/4/lots/100/',
-      vars: { stockId: 4, stockName: 'Filters', lotId: 100, patch: { quantity: 9 }, updatedAt: '2026-04-17T10:00:00Z' },
-      expectedKey: 'offline.label.updateStockLot',
-      expectedArgs: { stockName: 'Filters' },
     },
     {
       name: 'useDeleteStockLot',
@@ -1042,8 +925,6 @@ describe('T109 — label persistence across the rest of the queueable hooks', ()
       method: 'delete',
       path: '/stock/4/lots/100/',
       vars: { stockId: 4, stockName: 'Filters', lotId: 100, updatedAt: '2026-04-17T10:00:00Z' },
-      expectedKey: 'offline.label.deleteStockLot',
-      expectedArgs: { stockName: 'Filters' },
     },
     {
       name: 'useUpdateEntry',
@@ -1051,8 +932,6 @@ describe('T109 — label persistence across the rest of the queueable hooks', ()
       method: 'patch',
       path: '/entries/77/',
       vars: { entryId: 77, routineName: 'Vitamins', patch: { notes: 'edit' }, updatedAt: '2026-04-17T10:00:00Z' },
-      expectedKey: 'offline.label.updateEntry',
-      expectedArgs: { routineName: 'Vitamins' },
     },
     {
       name: 'useUpdateConsumption',
@@ -1060,8 +939,6 @@ describe('T109 — label persistence across the rest of the queueable hooks', ()
       method: 'patch',
       path: '/stock-consumptions/33/',
       vars: { consumptionId: 33, stockName: 'Filters', patch: { notes: 'edit' }, updatedAt: '2026-04-17T10:00:00Z' },
-      expectedKey: 'offline.label.updateConsumption',
-      expectedArgs: { stockName: 'Filters' },
     },
   ]
   /* eslint-enable react-hooks/rules-of-hooks */
@@ -1330,140 +1207,7 @@ describe('T113 — rollback persistence + discard restores cache', () => {
   })
 })
 
-describe('T114 — rollback rollout: persistence + discard for the remaining 10 hooks', () => {
-  // An entry as an older version queued it, before the action became online-only (#258).
-  const enqueueLegacy = ({ method, path, type, args }) =>
-    enqueue({
-      id: `legacy-${type}`,
-      method: method.toUpperCase(),
-      endpoint: path,
-      body: null,
-      resourceKey: null,
-      labelKey: null,
-      labelArgs: null,
-      rollbackType: type,
-      rollbackArgs: args,
-      ifUnmodifiedSince: null,
-      createdAt: '2026-04-17T10:00:00Z',
-      status: 'pending',
-    })
-
-  // Each row puts an entry an older version queued (#258) and runs `discard`: it checks invalidation
-  // (for invalidate-based hooks) or no-op-by-design (delta-based hooks have dedicated tests below
-  // where the cache shape can be set up properly).
-  /* eslint-disable react-hooks/rules-of-hooks */
-  const invalidateCases = [
-    {
-      name: 'useUpdateRoutine',
-      hook: () => useUpdateRoutine(),
-      method: 'patch',
-      path: '/routines/12/',
-      vars: { routineId: 12, routineName: 'X', patch: { name: 'Y' }, updatedAt: '2026-04-17T10:00:00Z' },
-      expectedType: 'updateRoutine',
-      expectedArgs: { routineId: 12 },
-      invalidateKeys: [['routine', 12], ['routines'], ['dashboard']],
-    },
-    {
-      name: 'useUpdateStock',
-      hook: () => useUpdateStock(),
-      method: 'patch',
-      path: '/stock/4/',
-      vars: { stockId: 4, stockName: 'Filters', patch: { name: 'F2' }, updatedAt: '2026-04-17T10:00:00Z' },
-      expectedType: 'updateStock',
-      expectedArgs: { stockId: 4 },
-      invalidateKeys: [['stock'], ['stock', 4]],
-    },
-    {
-      name: 'useDeleteStock',
-      hook: () => useDeleteStock(),
-      method: 'delete',
-      path: '/stock/4/',
-      vars: { stockId: 4, stockName: 'Filters', updatedAt: '2026-04-17T10:00:00Z' },
-      expectedType: 'deleteStock',
-      expectedArgs: { stockId: 4 },
-      // The optimistic wipes ['stock', 4] (setQueryData → undefined),
-      // so by the time discard runs the detail key has no observable
-      // state to invalidate. Only the list cache survives.
-      invalidateKeys: [['stock']],
-    },
-    {
-      name: 'useCreateStockLot',
-      hook: () => useCreateStockLot(),
-      method: 'post',
-      path: '/stock/4/lots/',
-      vars: { stockId: 4, stockName: 'Filters', quantity: 5, expiryDate: null, lotNumber: '' },
-      expectedType: 'createStockLot',
-      expectedArgs: { stockId: 4 },
-      invalidateKeys: [['stock'], ['stock', 4], ['stock-lots', 4]],
-    },
-    {
-      name: 'useUpdateStockLot',
-      hook: () => useUpdateStockLot(),
-      method: 'patch',
-      path: '/stock/4/lots/100/',
-      vars: { stockId: 4, stockName: 'Filters', lotId: 100, patch: { quantity: 9 }, updatedAt: '2026-04-17T10:00:00Z' },
-      expectedType: 'updateStockLot',
-      expectedArgs: { stockId: 4, lotId: 100 },
-      invalidateKeys: [['stock'], ['stock', 4], ['stock-lots', 4]],
-    },
-    {
-      name: 'useDeleteStockLot',
-      hook: () => useDeleteStockLot(),
-      method: 'delete',
-      path: '/stock/4/lots/100/',
-      vars: { stockId: 4, stockName: 'Filters', lotId: 100, updatedAt: '2026-04-17T10:00:00Z' },
-      expectedType: 'deleteStockLot',
-      expectedArgs: { stockId: 4, lotId: 100 },
-      invalidateKeys: [['stock'], ['stock', 4], ['stock-lots', 4]],
-    },
-    {
-      name: 'useUpdateEntry',
-      hook: () => useUpdateEntry(),
-      method: 'patch',
-      path: '/entries/77/',
-      vars: { entryId: 77, routineName: 'X', patch: { notes: 'edit' }, updatedAt: '2026-04-17T10:00:00Z' },
-      expectedType: 'updateEntry',
-      expectedArgs: { entryId: 77 },
-      invalidateKeys: [['entries'], ['routine-entries']],
-    },
-    {
-      name: 'useUpdateConsumption',
-      hook: () => useUpdateConsumption(),
-      method: 'patch',
-      path: '/stock-consumptions/33/',
-      vars: { consumptionId: 33, stockName: 'Filters', patch: { notes: 'edit' }, updatedAt: '2026-04-17T10:00:00Z' },
-      expectedType: 'updateConsumption',
-      expectedArgs: { consumptionId: 33 },
-      invalidateKeys: [['stock-consumptions']],
-    },
-  ]
-  /* eslint-enable react-hooks/rules-of-hooks */
-
-  it.each(invalidateCases)(
-    '$name — an entry an older version queued is still discarded with its rollback (#258)',
-    async ({ hook, method, path, expectedType, expectedArgs, invalidateKeys }) => {
-      // The hook is online-only now; its entry comes from before (see ONLINE_ONLY).
-      const { qc } = renderWith(hook)
-      // Pre-populate every query key the rollback will invalidate so
-      // `getQueryState` returns a defined state object and the
-      // `isInvalidated` flag is observable.
-      for (const key of invalidateKeys) {
-        qc.setQueryData(key, key.length === 1 ? [] : {})
-      }
-      await enqueueLegacy({ method, path, type: expectedType, args: expectedArgs })
-
-      const entries = await list()
-
-      await act(async () => {
-        await discard(entries[0].id, qc)
-      })
-      expect(await list()).toHaveLength(0)
-      for (const key of invalidateKeys) {
-        expect(qc.getQueryState(key)?.isInvalidated).toBe(true)
-      }
-    },
-  )
-
+describe('useLogRoutine — discarding a queued completion', () => {
   it('useLogRoutine — discard rolls back the move from due → upcoming (delta inverse)', async () => {
     server.use(mockNetworkError('post', '/routines/9/log/'))
     const { result, qc } = renderWith(() => useLogRoutine())
@@ -1498,43 +1242,5 @@ describe('T114 — rollback rollout: persistence + discard for the remaining 10 
     // Without `previous`, back to never logged: not the optimistic future date, which would place
     // it in Upcoming by the clock (routineStatus).
     expect(dash.due[0].next_due_at).toBeNull()
-  })
-
-  it('useDeleteRoutine — discard re-inserts the routine from the detail cache (delta inverse)', async () => {
-    const { qc } = renderWith(() => useDeleteRoutine())
-    // The caches as an older version's optimistic delete left them: gone from the lists, the detail
-    // still there (onSuccess, which removes it, had not run for the queued delete).
-    qc.setQueryData(['routine', 9], {
-      id: 9,
-      name: 'Stretch',
-      is_due: false,
-    })
-    qc.setQueryData(['routines'], [])
-    qc.setQueryData(['dashboard'], { due: [], upcoming: [] })
-    await enqueueLegacy({ method: 'delete', path: '/routines/9/', type: 'deleteRoutine', args: { routineId: 9 } })
-
-    const entries = await list()
-    await act(async () => {
-      await discard(entries[0].id, qc)
-    })
-    // Inverse re-inserted the routine into both list caches.
-    expect(qc.getQueryData(['routines'])).toEqual([{ id: 9, name: 'Stretch', is_due: false }])
-    expect(qc.getQueryData(['dashboard']).upcoming).toEqual([{ id: 9, name: 'Stretch', is_due: false }])
-  })
-
-  it('useDeleteRoutine — falls back to invalidate when the detail cache is gone', async () => {
-    const { qc } = renderWith(() => useDeleteRoutine())
-    qc.setQueryData(['routines'], [])
-    qc.setQueryData(['dashboard'], { due: [], upcoming: [] })
-    // No `['routine', 9]` cache: the detail was never warm.
-    await enqueueLegacy({ method: 'delete', path: '/routines/9/', type: 'deleteRoutine', args: { routineId: 9 } })
-
-    const entries = await list()
-    await act(async () => {
-      await discard(entries[0].id, qc)
-    })
-    // Inverse hit the fallback path — list caches are invalidated.
-    expect(qc.getQueryState(['routines'])?.isInvalidated).toBe(true)
-    expect(qc.getQueryState(['dashboard'])?.isInvalidated).toBe(true)
   })
 })

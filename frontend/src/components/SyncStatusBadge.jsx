@@ -4,16 +4,14 @@ import Icon from './Icon'
 import s from './SyncStatusBadge.module.css'
 
 // Which status wins when multiple entries exist for the same resource.
-// Conflict is the most attention-demanding → first. Error next (user may
-// need to discard). Syncing > pending because if an entry is mid-flight,
-// that's the most current state.
-const PRIORITY = ['conflict', 'error', 'syncing', 'pending']
+// An error first (the user may need to discard it), then syncing over
+// pending: an entry in flight is the most current state.
+const PRIORITY = ['error', 'syncing', 'pending']
 
 const ICON_FOR = {
   pending: 'clock',
   syncing: 'upload-cloud',
   error: 'alert-triangle',
-  conflict: 'git-merge',
 }
 
 /**

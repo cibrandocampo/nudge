@@ -39,19 +39,21 @@ def validate_client_created_at(value):
     """
     Validator for client-provided action timestamps.
 
-    Returns the value unchanged when no skew limit is configured or when the
-    value is within skew. Raises ValidationError otherwise. Shared between the
-    RoutineEntry and StockConsumption entry points so the rule is consistent.
+    A time later than the server's now is taken as now: a device clock running
+    ahead must not date a record in the future (nor, for a bottle's level, block
+    every later reading until that time comes). Past times are kept, so an
+    action queued offline keeps when it happened. When
+    `OFFLINE_MAX_CLIENT_TIMESTAMP_SKEW_SECONDS` is set, a time further from now
+    than that is refused first. Shared by every input that takes a
+    `client_created_at`, so the rule is the same everywhere.
     """
     if value is None:
         return None
+    now = timezone.now()
     skew = getattr(settings, "OFFLINE_MAX_CLIENT_TIMESTAMP_SKEW_SECONDS", None)
-    if skew is None:
-        return value
-    delta = abs((timezone.now() - value).total_seconds())
-    if delta > skew:
+    if skew is not None and abs((now - value).total_seconds()) > skew:
         raise serializers.ValidationError(f"Client timestamp exceeds allowed skew ({skew}s).")
-    return value
+    return min(value, now)
 
 
 class LotSelectionSerializer(serializers.Serializer):
@@ -176,8 +178,6 @@ class StockLotSerializer(FlexFieldsModelSerializer):
         if stock_pk is None:
             return value
         qs = StockLot.objects.filter(stock_id=stock_pk, serial_number=value)
-        if self.instance is not None:
-            qs = qs.exclude(pk=self.instance.pk)
         if qs.exists():
             raise serializers.ValidationError("This pack is already registered in this stock.")
         return value

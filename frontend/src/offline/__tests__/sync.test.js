@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto'
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api, setAccessToken } from '../../api/client'
-import { mockConflict, mockNetworkError } from '../../test/mocks/handlers'
+import { mockNetworkError } from '../../test/mocks/handlers'
 import { server } from '../../test/mocks/server'
 import { clear, enqueue, list, remove } from '../queue'
 import {
@@ -40,7 +40,6 @@ function pendingEntry(overrides = {}) {
     endpoint: '/routines/1/log/',
     body: { notes: 'hi' },
     resourceKey: 'routine:1',
-    ifUnmodifiedSince: null,
     createdAt: '2026-04-17T08:00:00.000Z',
     status: 'pending',
     ...overrides,
@@ -101,38 +100,23 @@ describe('offline sync worker', () => {
     expect(await list()).toHaveLength(0)
   })
 
-  it('marks conflict and halts when the server returns 412', async () => {
+  it('replays an entry with its idempotency key and no precondition', async () => {
     const qc = fakeQueryClient()
     initSyncWorker(qc)
-
-    server.use(mockConflict('patch', '/routines/1/', { id: 1, name: 'server' }))
-
-    await enqueue(
-      pendingEntry({
-        method: 'PATCH',
-        endpoint: '/routines/1/',
-        body: { name: 'client' },
-      }),
-    )
-    await enqueue(
-      pendingEntry({
-        id: 'k-2',
-        method: 'PATCH',
-        endpoint: '/routines/1/',
-        body: { name: 'later' },
-        createdAt: '2026-04-17T08:00:05.000Z',
+    let headers
+    server.use(
+      http.post(`${BASE}/routines/1/log/`, ({ request }) => {
+        headers = request.headers
+        return HttpResponse.json({ id: 1 }, { status: 201 })
       }),
     )
 
+    await enqueue(pendingEntry())
     await processQueue()
 
-    const all = await list()
-    const first = all.find((e) => e.id === 'k-1')
-    const second = all.find((e) => e.id === 'k-2')
-    expect(first.status).toBe('conflict')
-    expect(first.conflictCurrent).toEqual({ id: 1, name: 'server' })
-    // Second entry not processed — conflict halts the drain
-    expect(second.status).toBe('pending')
+    expect(headers.get('Idempotency-Key')).toBe('k-1')
+    expect(headers.get('If-Unmodified-Since')).toBeNull()
+    expect(await list()).toHaveLength(0)
   })
 
   it('leaves entry pending and halts when network is offline', async () => {
@@ -175,6 +159,33 @@ describe('offline sync worker', () => {
     expect(bad.errorMessage).toBe('HTTP 400')
     // The successful second entry got removed
     expect(all.find((e) => e.id === 'ok')).toBeUndefined()
+  })
+
+  it('a level reading refused as outdated ends in error with its code, not retried', async () => {
+    const qc = fakeQueryClient()
+    initSyncWorker(qc)
+    let calls = 0
+    server.use(
+      http.patch(`${BASE}/stock/7/containers/11/`, () => {
+        calls += 1
+        return HttpResponse.json({ code: 'level_outdated' }, { status: 409 })
+      }),
+    )
+
+    await enqueue(
+      pendingEntry({
+        method: 'PATCH',
+        endpoint: '/stock/7/containers/11/',
+        resourceKey: 'stock:7',
+        body: { level: 1 },
+      }),
+    )
+    await processQueue()
+
+    const [entry] = await list()
+    expect(entry.status).toBe('error')
+    expect(entry.errorMessage).toBe('level_outdated')
+    expect(calls).toBe(1)
   })
 
   it('keeps the code and body of a 422 insufficient_stock and does not retry it', async () => {

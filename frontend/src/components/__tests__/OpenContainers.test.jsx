@@ -7,6 +7,7 @@ import { server } from '../../test/mocks/server'
 import { mockNetworkError } from '../../test/mocks/handlers'
 import { renderWithProviders } from '../../test/helpers'
 import { clear } from '../../offline/queue'
+import { __resetForTests as resetReachability, setReachable } from '../../offline/reachability'
 import OpenContainers from '../OpenContainers'
 import { useStock } from '../../hooks/useStock'
 
@@ -66,6 +67,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await clear()
   localStorage.clear()
+  resetReachability()
 })
 
 describe('OpenContainers', () => {
@@ -102,7 +104,7 @@ describe('OpenContainers', () => {
     expect(screen.queryByTestId('open-container-button')).not.toBeInTheDocument()
   })
 
-  it('sets a level from the gauge, with the bottle as precondition', async () => {
+  it('sets a level from the gauge, with the time it was taken and no precondition', async () => {
     let request
     server.use(
       http.patch(`${BASE}/stock/7/containers/11/`, async ({ request: req }) => {
@@ -114,15 +116,22 @@ describe('OpenContainers', () => {
     screen.getByRole('slider').focus()
     await user.keyboard('{ArrowLeft}')
     await waitFor(() => expect(request?.body.level).toBe(2))
-    expect(request.since).toBe(new Date('2026-12-01T10:00:00Z').toUTCString())
+    expect(request.since).toBeNull()
+    expect(Date.parse(request.body.client_created_at)).toBeLessThanOrEqual(Date.now())
   })
 
-  it('shows an error when a level change is refused', async () => {
-    server.use(http.patch(`${BASE}/stock/7/containers/11/`, () => HttpResponse.json({}, { status: 409 })))
+  it('says so when a later reading of the bottle was taken', async () => {
+    server.use(
+      http.patch(`${BASE}/stock/7/containers/11/`, () =>
+        HttpResponse.json({ code: 'level_outdated' }, { status: 409 }),
+      ),
+    )
     const { user } = renderList()
     screen.getByRole('slider').focus()
     await user.keyboard('{ArrowLeft}')
-    expect(await screen.findByTestId('toast-error')).toBeInTheDocument()
+    expect(await screen.findByTestId('toast-error')).toHaveTextContent(
+      'Not saved: a newer level was set for this bottle.',
+    )
   })
 
   it('opens a bottle with a label and offers Undo', async () => {
@@ -321,5 +330,99 @@ describe('OpenContainers', () => {
     renderList(baseStock({ open_containers: [bottle('pending-1', { pending: true, level: 4 })] }))
     expect(screen.getByRole('slider', { name: /How much is left/ })).toHaveAttribute('aria-disabled', 'true')
     expect(screen.getByRole('button', { name: /is empty/ })).toBeDisabled()
+  })
+})
+
+describe('OpenContainers — renaming a bottle', () => {
+  it('renames a bottle from the pencil beside its name', async () => {
+    let body
+    server.use(
+      http.patch(`${BASE}/stock/7/containers/11/`, async ({ request }) => {
+        body = await request.json()
+        return HttpResponse.json(baseStock({ open_containers: [bottle(11, { label: 'Bag' })] }))
+      }),
+    )
+    const { user } = renderList()
+    await user.click(screen.getByRole('button', { name: 'Rename Home' }))
+    const dialog = screen.getByRole('dialog', { name: 'Rename the bottle' })
+    const input = within(dialog).getByRole('textbox', { name: /Name/ })
+    expect(input).toHaveValue('Home')
+    await user.clear(input)
+    await user.type(input, '  Bag  ')
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }))
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(await screen.findByText('Bag')).toBeInTheDocument()
+    expect(body).toEqual({ label: 'Bag' })
+  })
+
+  it('an empty name falls back to the opening day', async () => {
+    server.use(
+      http.patch(`${BASE}/stock/7/containers/11/`, () =>
+        HttpResponse.json(baseStock({ open_containers: [bottle(11, { label: '' })] })),
+      ),
+    )
+    const { user } = renderList()
+    await user.click(screen.getByRole('button', { name: 'Rename Home' }))
+    await user.clear(screen.getByRole('textbox', { name: /Name/ }))
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    expect(await screen.findByRole('button', { name: /^Rename Opened / })).toBeInTheDocument()
+  })
+
+  it('the name is limited to 40 characters', async () => {
+    const { user } = renderList()
+    await user.click(screen.getByRole('button', { name: 'Rename Home' }))
+    expect(screen.getByRole('textbox', { name: /Name/ })).toHaveAttribute('maxLength', '40')
+  })
+
+  it('a bottle still being opened cannot be renamed yet', () => {
+    renderList(baseStock({ open_containers: [bottle('pending-1', { pending: true, label: 'Bag' })] }))
+    expect(screen.getByRole('button', { name: 'Rename Bag' })).toBeDisabled()
+  })
+
+  it('cancel keeps the name', async () => {
+    const { user } = renderList()
+    await user.click(screen.getByRole('button', { name: 'Rename Home' }))
+    await user.type(screen.getByRole('textbox', { name: /Name/ }), 'x')
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.getByText('Home')).toBeInTheDocument()
+  })
+
+  it('the close button leaves the name unchanged', async () => {
+    let patched = false
+    server.use(
+      http.patch(`${BASE}/stock/7/containers/11/`, () => {
+        patched = true
+        return HttpResponse.json(baseStock())
+      }),
+    )
+    const { user } = renderList()
+    await user.click(screen.getByRole('button', { name: 'Rename Home' }))
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.getByText('Home')).toBeInTheDocument()
+    expect(patched).toBe(false)
+  })
+
+  it('with the server unreachable it says renaming needs it and opens nothing', async () => {
+    setReachable(false)
+    const { user } = renderList()
+    const pencil = screen.getByRole('button', { name: 'Rename Home' })
+    expect(pencil).toHaveAttribute('aria-disabled', 'true')
+    await user.click(pencil)
+    expect(await screen.findByTestId('toast-error')).toHaveTextContent('Action not available offline')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('a rename the server cannot take says so and keeps the old name', async () => {
+    server.use(mockNetworkError('patch', '/stock/7/containers/11/'))
+    const { user } = renderList()
+    await user.click(screen.getByRole('button', { name: 'Rename Home' }))
+    const input = screen.getByRole('textbox', { name: /Name/ })
+    await user.clear(input)
+    await user.type(input, 'Bag')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    expect(await screen.findByTestId('toast-error')).toHaveTextContent('Action not available offline')
+    expect(screen.getByText('Home')).toBeInTheDocument()
   })
 })

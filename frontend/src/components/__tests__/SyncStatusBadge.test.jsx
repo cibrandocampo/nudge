@@ -35,13 +35,12 @@ describe('SyncStatusBadge', () => {
     expect(screen.getByRole('status')).toHaveAccessibleName(/waiting/i)
   })
 
-  it('prefers conflict over error/syncing/pending for the same resource', async () => {
+  it('prefers error over syncing and pending for the same resource', async () => {
     await enqueue(baseEntry({ id: 'p', status: 'pending' }))
     await enqueue(baseEntry({ id: 's', status: 'syncing' }))
     await enqueue(baseEntry({ id: 'e', status: 'error' }))
-    await enqueue(baseEntry({ id: 'c', status: 'conflict' }))
     render(<SyncStatusBadge resourceKey="routine:5" />)
-    await waitFor(() => expect(screen.getByTestId('sync-status-badge')).toHaveAttribute('data-state', 'conflict'))
+    await waitFor(() => expect(screen.getByTestId('sync-status-badge')).toHaveAttribute('data-state', 'error'))
   })
 
   it('ignores entries from other resources', async () => {

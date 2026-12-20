@@ -4,7 +4,6 @@ import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client
 import { AppVersionProvider } from './contexts/AppVersionContext'
 import { AuthProvider } from './contexts/AuthContext'
 import AppearanceProvider from './components/AppearanceProvider'
-import ConflictOrchestrator from './components/ConflictOrchestrator'
 import OverlayHistory from './components/OverlayHistory'
 import IconsSprite from './components/IconsSprite'
 import Layout from './components/Layout'
@@ -50,7 +49,6 @@ export default function App() {
             <AppearanceProvider>
               <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
                 <OverlayHistory />
-                <ConflictOrchestrator />
                 <Routes>
                   <Route path="/login" element={<LoginPage />} />
                   <Route element={<ProtectedRoute />}>
