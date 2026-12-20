@@ -486,13 +486,15 @@ export default function StockFormPage() {
             }),
           ),
         )
-        const failed = results.filter((r) => r.status === 'rejected').length
-        if (failed > 0) {
-          // Offline rejections never land here — useCreateStockLot queues
-          // them transparently — so the detail copy is always the generic one.
+        const failed = results.filter((r) => r.status === 'rejected')
+        if (failed.length > 0) {
+          // Creating a lot is online-only (#258): with the server gone meanwhile it says so.
           showToast({
             type: 'error',
-            message: t('stockForm.batchesPartial', { failed, detail: t('common.actionError') }),
+            message: t('stockForm.batchesPartial', {
+              failed: failed.length,
+              detail: errorToastMessage(failed[0].reason, t),
+            }),
           })
         }
       }
@@ -505,8 +507,9 @@ export default function StockFormPage() {
             patch: { shared_with: sharedWith },
             updatedAt: created.updated_at,
           })
-        } catch {
-          // Non-fatal: stock exists, share can be tweaked from edit.
+        } catch (err) {
+          // The product exists; sharing can be done again from edit, but the user must know.
+          showToast({ type: 'error', message: t('stockForm.sharePartial', { detail: errorToastMessage(err, t) }) })
         }
       }
 

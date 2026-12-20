@@ -67,21 +67,17 @@ export function useCreateStockLot() {
       client.setQueryData(['stock', id], (prev) => addLot(prev))
       return () => restoreKeys(client, snap)
     },
-    onSuccess: async (data, { stockId }) => {
-      if (data && !data.__queued) {
-        // Refresh the parent stock so its `lots` array and computed totals
-        // reflect the new lot without a list-wide refetch.
-        try {
-          const res = await api.get(`/stock/${stockId}/`)
-          if (res.ok) {
-            const updated = await res.json()
-            qc.setQueryData(['stock'], (prev = []) => prev.map((s) => (s.id === updated.id ? updated : s)))
-            qc.setQueryData(['stock', Number(stockId)], updated)
-          }
-        } catch {
-          qc.invalidateQueries({ queryKey: ['stock'] })
+    onSuccess: async (_data, { stockId }) => {
+      // Refresh the parent stock so its `lots` array and computed totals
+      // reflect the new lot without a list-wide refetch.
+      try {
+        const res = await api.get(`/stock/${stockId}/`)
+        if (res.ok) {
+          const updated = await res.json()
+          qc.setQueryData(['stock'], (prev = []) => prev.map((s) => (s.id === updated.id ? updated : s)))
+          qc.setQueryData(['stock', Number(stockId)], updated)
         }
-      } else {
+      } catch {
         qc.invalidateQueries({ queryKey: ['stock'] })
       }
       qc.invalidateQueries({ queryKey: ['stock-lots', Number(stockId)] })

@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, renderHook } from '@testing-library/react'
+import { act, renderHook, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { server } from '../../test/mocks/server'
@@ -724,6 +724,65 @@ describe('useUpdateStockLot — branches', () => {
     const list = qc.getQueryData(['stock'])
     expect(Array.isArray(list)).toBe(true)
     expect(list.find((s) => s.id === 2)).toBeDefined()
+  })
+})
+
+describe('online-only edits still update optimistically while the server answers (#258)', () => {
+  // The response is held so the optimistic state can be read before onSuccess replaces it.
+  function held(method, path, response) {
+    let release
+    const gate = new Promise((resolve) => {
+      release = resolve
+    })
+    server.use(
+      http[method](`${BASE}${path}`, async () => {
+        await gate
+        return response()
+      }),
+    )
+    return () => release()
+  }
+
+  it('useDeleteRoutine drops the routine from both dashboard sections at once', async () => {
+    const release = held('delete', '/routines/9/', () => new HttpResponse(null, { status: 204 }))
+    const { result, qc } = renderWith(() => useDeleteRoutine())
+    qc.setQueryData(['dashboard'], { due: [{ id: 9 }, { id: 1 }], upcoming: [{ id: 2 }] })
+
+    let done
+    act(() => {
+      done = result.current.mutateAsync({ routineId: 9, routineName: 'Stretch' })
+    })
+    await waitFor(() => expect(qc.getQueryData(['dashboard']).due).toEqual([{ id: 1 }]))
+    expect(qc.getQueryData(['dashboard']).upcoming).toEqual([{ id: 2 }])
+
+    release()
+    await act(() => done)
+  })
+
+  it('useUpdateEntry patches the routine page entries at once', async () => {
+    const release = held('patch', '/entries/7/', () => HttpResponse.json({ id: 7, notes: 'new' }))
+    const { result, qc } = renderWith(() => useUpdateEntry())
+    qc.setQueryData(
+      ['routine-entries', 3],
+      [
+        { id: 7, notes: 'old' },
+        { id: 8, notes: 'other' },
+      ],
+    )
+
+    let done
+    act(() => {
+      done = result.current.mutateAsync({ entryId: 7, patch: { notes: 'new' } })
+    })
+    await waitFor(() =>
+      expect(qc.getQueryData(['routine-entries', 3])).toEqual([
+        { id: 7, notes: 'new' },
+        { id: 8, notes: 'other' },
+      ]),
+    )
+
+    release()
+    await act(() => done)
   })
 })
 

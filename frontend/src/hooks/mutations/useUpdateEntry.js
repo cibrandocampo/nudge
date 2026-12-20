@@ -57,20 +57,16 @@ export function useUpdateEntry() {
       }
     },
     onSuccess: (data) => {
-      if (data && !data.__queued && data.id) {
-        qc.setQueriesData({ queryKey: ['entries'] }, (prev) => {
-          if (!prev || !prev.pages) return prev
-          return {
-            ...prev,
-            pages: prev.pages.map((p) => ({
-              ...p,
-              items: p.items.map((e) => (e.id === data.id ? { ...e, ...data } : e)),
-            })),
-          }
-        })
-      } else {
-        qc.invalidateQueries({ queryKey: ['entries'] })
-      }
+      qc.setQueriesData({ queryKey: ['entries'] }, (prev) => {
+        if (!prev || !prev.pages) return prev
+        return {
+          ...prev,
+          pages: prev.pages.map((p) => ({
+            ...p,
+            items: p.items.map((e) => (e.id === data.id ? { ...e, ...data } : e)),
+          })),
+        }
+      })
       qc.invalidateQueries({ queryKey: ['routine-entries'] })
     },
   })

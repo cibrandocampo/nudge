@@ -46,12 +46,8 @@ export function useUpdateStock() {
       return () => restoreKeys(client, snap)
     },
     onSuccess: (data, { stockId }) => {
-      if (data && !data.__queued && data.id) {
-        qc.setQueryData(['stock'], (prev = []) => prev.map((s) => (s.id === data.id ? data : s)))
-        qc.setQueryData(['stock', Number(stockId)], data)
-      } else {
-        qc.invalidateQueries({ queryKey: ['stock'] })
-      }
+      qc.setQueryData(['stock'], (prev = []) => prev.map((s) => (s.id === data.id ? data : s)))
+      qc.setQueryData(['stock', Number(stockId)], data)
       qc.invalidateQueries({ queryKey: ['dashboard'] })
       // Audit caches — `stock_name` appears on routine entries (via
       // `routine.stock.name`) and on every StockConsumption.

@@ -376,6 +376,7 @@
   "stockForm.batchLotAria": "Nº de lote {{index}}",
   "stockForm.batchSerialAria": "Nº de serie del lote {{index}}",
   "stockForm.batchesPartial": "Producto creado, pero {{failed}} lote(s) no se pudieron añadir: {{detail}}",
+  "stockForm.sharePartial": "Producto creado, pero no se pudo compartir: {{detail}}",
   "stockForm.lotQuantity": "Cantidad",
   "stockForm.lotExpiry": "Caducidad",
   "stockForm.submitCreate": "Crear",

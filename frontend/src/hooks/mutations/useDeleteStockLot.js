@@ -49,19 +49,15 @@ export function useDeleteStockLot() {
       client.setQueryData(['stock', id], (prev) => dropLot(prev))
       return () => restoreKeys(client, snap)
     },
-    onSuccess: async (data, { stockId }) => {
-      if (!(data && data.__queued)) {
-        try {
-          const res = await api.get(`/stock/${stockId}/`)
-          if (res.ok) {
-            const updated = await res.json()
-            qc.setQueryData(['stock'], (prev = []) => prev.map((s) => (s.id === updated.id ? updated : s)))
-            qc.setQueryData(['stock', Number(stockId)], updated)
-          }
-        } catch {
-          qc.invalidateQueries({ queryKey: ['stock'] })
+    onSuccess: async (_data, { stockId }) => {
+      try {
+        const res = await api.get(`/stock/${stockId}/`)
+        if (res.ok) {
+          const updated = await res.json()
+          qc.setQueryData(['stock'], (prev = []) => prev.map((s) => (s.id === updated.id ? updated : s)))
+          qc.setQueryData(['stock', Number(stockId)], updated)
         }
-      } else {
+      } catch {
         qc.invalidateQueries({ queryKey: ['stock'] })
       }
       qc.invalidateQueries({ queryKey: ['stock-lots', Number(stockId)] })

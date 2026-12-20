@@ -49,11 +49,7 @@ export function useUpdateConsumption() {
       return () => restoreMatching(client, snap)
     },
     onSuccess: (data) => {
-      if (data && !data.__queued && data.id) {
-        qc.setQueriesData({ queryKey: ['stock-consumptions'] }, (prev) => patchPages(prev, data.id, data))
-      } else {
-        qc.invalidateQueries({ queryKey: ['stock-consumptions'] })
-      }
+      qc.setQueriesData({ queryKey: ['stock-consumptions'] }, (prev) => patchPages(prev, data.id, data))
     },
   })
 }

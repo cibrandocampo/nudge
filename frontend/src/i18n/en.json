@@ -376,6 +376,7 @@
   "stockForm.batchLotAria": "Batch {{index}} lot number",
   "stockForm.batchSerialAria": "Batch {{index}} serial",
   "stockForm.batchesPartial": "Product created, but {{failed}} batch(es) could not be added: {{detail}}",
+  "stockForm.sharePartial": "Product created, but it could not be shared: {{detail}}",
   "stockForm.lotQuantity": "Quantity",
   "stockForm.lotExpiry": "Expiry",
   "stockForm.submitCreate": "Create",

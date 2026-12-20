@@ -96,8 +96,8 @@ export async function registerBackgroundSync() {
  * again (offline/reachability.js, whoever noticed first, #255).
  *
  * Processing is strictly sequential per resource to preserve user intent:
- * if the user edited routine 5 twice while offline, the older PATCH has to
- * land first, otherwise the newer one would be overwritten by the stale one.
+ * a bottle set twice offline must land in order, as must an edit an older version queued (since
+ * #258 only completions and consumptions queue, and they do not depend on order).
  * Serializing across the whole queue (simpler) is enough in practice.
  *
  * On 2xx   → entry removed and focal cache invalidation (T065) fired for
