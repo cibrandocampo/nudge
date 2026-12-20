@@ -11,6 +11,7 @@ import { localIsoDate } from '../../../utils/time'
 import { useOpenContainer } from '../useOpenContainer'
 import { useSetContainerLevel } from '../useSetContainerLevel'
 import { useEmptyContainer } from '../useEmptyContainer'
+import { useReopenContainer } from '../useReopenContainer'
 import { useAnswerContainerOffer } from '../useAnswerContainerOffer'
 import { useRenameContainer } from '../useRenameContainer'
 import { remainingQuarters } from '../_containerCache'
@@ -284,11 +285,81 @@ describe('useEmptyContainer refused', () => {
   })
 })
 
+describe('useReopenContainer', () => {
+  const emptied = stock({ open_containers: [bottle(12, 2, { opened_on: '2026-12-05' })] })
+
+  it('puts the bottle back at once, in the server order, and stores the answer', async () => {
+    let posted = false
+    server.use(
+      http.post(`${BASE}/stock/7/containers/11/reopen/`, () => {
+        posted = true
+        return HttpResponse.json(stock({ open_containers: [bottle(11, 3), bottle(12, 2)], remaining_quarters: 13 }))
+      }),
+    )
+    const { result, qc } = setup(() => useReopenContainer())
+    qc.setQueryData(['stock', 7], emptied)
+    let pending
+    act(() => {
+      pending = result.current.mutateAsync({ stockId: 7, containerId: 11, bottle: bottle(11, 3) })
+    })
+    await waitFor(() => expect(qc.getQueryData(['stock', 7]).open_containers.map((c) => c.id)).toEqual([11, 12]))
+    await act(() => pending)
+    expect(posted).toBe(true)
+    expect(qc.getQueryData(['stock', 7]).remaining_quarters).toBe(13)
+  })
+
+  it('queued offline, the bottle is back and the entry says what it will do', async () => {
+    server.use(mockNetworkError('post', '/stock/7/containers/11/reopen/'))
+    const { result, qc } = setup(() => useReopenContainer())
+    qc.setQueryData(['stock'], [emptied])
+    await act(async () => {
+      await result.current.mutateAsync({ stockId: 7, stockName: 'Eye drops', containerId: 11, bottle: bottle(11, 3) })
+    })
+    expect(qc.getQueryData(['stock'])[0].open_containers.map((c) => c.id)).toEqual([11, 12])
+    const [entry] = await list()
+    expect(entry.labelKey).toBe('offline.label.reopenContainer')
+    expect(entry.labelArgs).toEqual({ name: 'Eye drops' })
+    expect(entry.method).toBe('POST')
+  })
+
+  it('among bottles opened the same day, the first opened comes first', async () => {
+    server.use(mockNetworkError('post', '/stock/7/containers/11/reopen/'))
+    const { result, qc } = setup(() => useReopenContainer())
+    const sameDay = { opened_on: '2026-12-01' }
+    qc.setQueryData(['stock', 7], stock({ open_containers: [bottle(10, 1, sameDay), bottle(12, 2, sameDay)] }))
+    await act(async () => {
+      await result.current.mutateAsync({ stockId: 7, containerId: 11, bottle: bottle(11, 3, sameDay) })
+    })
+    expect(qc.getQueryData(['stock', 7]).open_containers.map((c) => c.id)).toEqual([10, 11, 12])
+  })
+
+  it('a cached stock that lists no bottles gets this one', async () => {
+    server.use(mockNetworkError('post', '/stock/7/containers/11/reopen/'))
+    const { result, qc } = setup(() => useReopenContainer())
+    qc.setQueryData(['stock', 7], { id: 7 })
+    await act(async () => {
+      await result.current.mutateAsync({ stockId: 7, containerId: 11, bottle: bottle(11, 3) })
+    })
+    expect(qc.getQueryData(['stock', 7]).open_containers).toEqual([bottle(11, 3)])
+  })
+
+  it('a refused reopen takes the bottle out again and refetches', async () => {
+    server.use(http.post(`${BASE}/stock/7/containers/11/reopen/`, () => HttpResponse.json({}, { status: 404 })))
+    const { result, qc } = setup(() => useReopenContainer())
+    qc.setQueryData(['stock', 7], emptied)
+    await act(async () => {
+      await result.current.mutateAsync({ stockId: 7, containerId: 11, bottle: bottle(11, 3) }).catch(() => {})
+    })
+    expect(qc.getQueryData(['stock', 7]).open_containers.map((c) => c.id)).toEqual([12])
+    expect(qc.getQueryState(['stock', 7]).isInvalidated).toBe(true)
+  })
+})
+
 describe('container rollbacks', () => {
   it('refetch the stock when a queued entry is discarded', () => {
     const qc = new QueryClient()
     qc.setQueryData(['stock', 7], stock())
-    for (const type of ['openContainer', 'setContainerLevel', 'emptyContainer']) {
+    for (const type of ['openContainer', 'setContainerLevel', 'emptyContainer', 'reopenContainer']) {
       expect(applyRollback(qc, type, { stockId: 7 })).toBe(true)
     }
     expect(qc.getQueryState(['stock', 7]).isInvalidated).toBe(true)
