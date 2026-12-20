@@ -17,14 +17,13 @@ const STATUS_ICON = {
   pending: 'clock',
   syncing: 'upload-cloud',
   error: 'alert-triangle',
-  conflict: 'git-merge',
 }
 
 /**
  * In-header chip that surfaces how many offline mutations are waiting to
  * sync. Click opens a dropdown listing each entry with its status, origin
  * endpoint and a discard button so the user can get rid of stuck writes
- * manually. Conflicts are left to ConflictOrchestrator + ConflictModal.
+ * manually.
  */
 export default function PendingBadge() {
   const entries = useQueueEntries()

@@ -18,9 +18,6 @@
 .error {
   color: var(--c-danger);
 }
-.conflict {
-  color: var(--c-warning-text);
-}
 
 @keyframes syncPulse {
   0%,

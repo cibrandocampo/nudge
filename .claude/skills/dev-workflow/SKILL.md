@@ -149,7 +149,7 @@ there, never hardcode.
 ## E2E offline helpers (T068)
 
 `e2e/tests/helpers.js` (via `helpers/offline.js`) exposes helpers for
-offline / reachability / conflict flows:
+offline and reachability flows:
 
 - `goOffline(page, context)` / `goOnline(page, context)` — toggle the
   network and force the reachability flag so the `OfflineBanner`
@@ -162,15 +162,11 @@ offline / reachability / conflict flows:
   to disappear (queue drained).
 - `mockApiRoute(page, { method, urlPattern, status, body, times })` —
   `page.route()` wrapper with a "respond N times then fall through"
-  mode, used for 412 / 429 / 5xx simulations. Returns an async
+  mode, used for 429 / 5xx simulations. Returns an async
   cleanup function.
-- `openConflictOnRoutineRename(page, routineId)` — leaves the test
-  with the `ConflictModal` open via a mocked 412 on PATCH. Returns
-  the mock cleanup so the caller can replay the mutation against the
-  real backend.
 
-The components `OfflineBanner`, `PendingBadge`, `SyncStatusBadge` and
-`ConflictModal` expose stable `data-testid` / `data-count` /
+The components `OfflineBanner`, `PendingBadge` and `SyncStatusBadge`
+expose stable `data-testid` / `data-count` /
 `data-state` attributes. Prefer these selectors over i18n text or CSS
 class matches.
 

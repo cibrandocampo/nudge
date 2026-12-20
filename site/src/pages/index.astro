@@ -10,7 +10,7 @@ import Footer from '../components/Footer.astro'
 const offlineSteps = [
   {
     title: 'Tap it offline',
-    body: "Mark-done, edits, new routines — every mutation is captured in IndexedDB the moment the network drops, with an optimistic update so the UI reacts immediately.",
+    body: "Marking a routine done or logging what you used is captured in IndexedDB the moment the network drops, with an optimistic update so the UI reacts immediately.",
     src: 'screenshots/offline-banner.png',
     alt: "Nudge dashboard with the offline banner and a pending mutation counter",
   },
@@ -21,10 +21,10 @@ const offlineSteps = [
     alt: "Nudge dashboard back online with the queue drained and routines up to date",
   },
   {
-    title: 'Resolve conflicts with a diff',
-    body: "If someone else edited the same thing while you were gone, Nudge opens a modal with a per-field diff. Overwrite with your version or discard — not a guess.",
-    src: 'screenshots/conflict-modal.png',
-    alt: "Nudge conflict resolution modal with a per-field diff",
+    title: 'Nothing lost in silence',
+    body: "Creating and editing need the connection, and say so instead of guessing. If the server refuses something on the way back (the stock ran out meanwhile), the pending list tells you why and lets you discard it.",
+    src: 'screenshots/offline-queue.png',
+    alt: "Nudge pending list open over the dashboard: a routine marked done offline, waiting to sync",
   },
 ]
 
@@ -66,7 +66,7 @@ const lifecycleSteps = [
 ] as const
 
 const features = [
-  { icon: 'wifi-off', title: 'Offline-first PWA', body: 'Queue in IndexedDB, sync on reconnect, optimistic updates, conflict resolution with visual diff, idempotent retries.' },
+  { icon: 'wifi-off', title: 'Offline-first PWA', body: 'Completions and consumptions queue in IndexedDB and sync on reconnect, with optimistic updates and idempotent retries; anything refused says why.' },
   { icon: 'bell', title: 'Push notifications', body: 'Daily heads-up at your chosen time, a due alert the moment the interval expires, then follow-up reminders at the pace you set (every 1, 2, 4 or 8 hours) until it is done, never in your quiet hours.' },
   { icon: 'users', title: 'Household sharing', body: 'Share routines and stock items with contacts. Shared items show up on the recipient dashboard with an owner label.' },
   { icon: 'package', title: 'Inventory with FEFO', body: 'Attach a consumable; Nudge decrements stock automatically, lot by lot, First Expired First Out. Expiry warnings 30 days out.' },
@@ -105,7 +105,7 @@ const screenshots = [
 const faqItems = [
   {
     q: 'Does it really work offline?',
-    a: "Yes. Reads come from the Service Worker cache, and mutations (mark done, edits, new routines, sharing, consumption) go into a local queue. When the browser reconnects, the queue drains automatically. Conflicts go through a visual diff modal. No data loss in normal use.",
+    a: "Yes, for what you do day to day. Reads come from the Service Worker cache, and marking a routine done or logging what you used goes into a local queue that drains automatically when the server is back. Creating, editing and deleting need the connection, and the app says so instead of queueing them. If the server refuses something queued (the stock ran out meanwhile), the pending list tells you why.",
   },
   {
     q: 'Can I use it without running my own server?',

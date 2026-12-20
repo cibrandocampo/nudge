@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, renderHook } from '@testing-library/react'
+import { act, renderHook, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { server } from '../../../test/mocks/server'
@@ -12,6 +12,7 @@ import { useOpenContainer } from '../useOpenContainer'
 import { useSetContainerLevel } from '../useSetContainerLevel'
 import { useEmptyContainer } from '../useEmptyContainer'
 import { useAnswerContainerOffer } from '../useAnswerContainerOffer'
+import { useRenameContainer } from '../useRenameContainer'
 import { remainingQuarters } from '../_containerCache'
 
 const BASE = 'http://localhost/api'
@@ -154,7 +155,7 @@ describe('useOpenContainer', () => {
 })
 
 describe('useSetContainerLevel', () => {
-  it('patches the level with the bottle as precondition', async () => {
+  it('patches the level with the time it was taken, and no precondition', async () => {
     let request
     server.use(
       http.patch(`${BASE}/stock/7/containers/11/`, async ({ request: req }) => {
@@ -163,17 +164,14 @@ describe('useSetContainerLevel', () => {
       }),
     )
     const { result, qc } = setup(() => useSetContainerLevel())
+    const before = Date.now()
     await act(async () => {
-      await result.current.mutateAsync({
-        stockId: 7,
-        containerId: 11,
-        level: 1,
-        updatedAt: '2026-12-01T10:00:00Z',
-      })
+      await result.current.mutateAsync({ stockId: 7, containerId: 11, level: 1 })
     })
-    expect(request.body).toMatchObject({ level: 1 })
-    expect(request.body).not.toHaveProperty('label')
-    expect(request.since).toBe(new Date('2026-12-01T10:00:00Z').toUTCString())
+    expect(Object.keys(request.body).sort()).toEqual(['client_created_at', 'level'])
+    expect(request.body.level).toBe(1)
+    expect(Date.parse(request.body.client_created_at)).toBeGreaterThanOrEqual(before)
+    expect(request.since).toBeNull()
     expect(qc.getQueryData(['stock', 7]).open_containers[0].level).toBe(1)
   })
 
@@ -187,33 +185,30 @@ describe('useSetContainerLevel', () => {
         levelName: '¼',
         containerId: 11,
         level: 1,
-        label: 'Home',
       })
     })
     const cached = qc.getQueryData(['stock', 7])
-    expect(cached.open_containers[0]).toMatchObject({ level: 1, label: 'Home' })
+    expect(cached.open_containers[0]).toMatchObject({ level: 1 })
     expect(cached.remaining_quarters).toBe(9)
     expect(qc.getQueryData(['stock'])[1]).toEqual({ id: 8, name: 'Other' })
     const [entry] = await list()
     expect(entry.labelArgs).toEqual({ name: 'Eye drops', level: '¼' })
   })
 
-  it('puts the level back when the bottle changed meanwhile (412)', async () => {
+  it('puts the level back and reloads when a later reading was taken (level_outdated)', async () => {
     server.use(
       http.patch(`${BASE}/stock/7/containers/11/`, () =>
-        HttpResponse.json({ error: 'conflict', current: stock() }, { status: 412 }),
+        HttpResponse.json({ code: 'level_outdated' }, { status: 409 }),
       ),
     )
     const { result, qc } = setup(() => useSetContainerLevel())
     let error
     await act(async () => {
-      await result.current
-        .mutateAsync({ stockId: 7, containerId: 11, level: 1, updatedAt: '2020-01-01T00:00:00Z' })
-        .catch((err) => {
-          error = err
-        })
+      await result.current.mutateAsync({ stockId: 7, containerId: 11, level: 1 }).catch((err) => {
+        error = err
+      })
     })
-    expect(error).toBeDefined()
+    expect(error.body).toEqual({ code: 'level_outdated' })
     expect(qc.getQueryData(['stock', 7]).open_containers[0].level).toBe(3)
     expect(qc.getQueryState(['stock', 7]).isInvalidated).toBe(true)
   })
@@ -372,5 +367,76 @@ describe('useAnswerContainerOffer', () => {
       })
     })
     expect(error.body).toBeNull()
+  })
+})
+
+describe('useRenameContainer', () => {
+  it('patches only the label and stores the answer', async () => {
+    let request
+    server.use(
+      http.patch(`${BASE}/stock/7/containers/11/`, async ({ request: req }) => {
+        request = await req.json()
+        return HttpResponse.json(stock({ open_containers: [bottle(11, 3, { label: 'Bag' })] }))
+      }),
+    )
+    const { result, qc } = setup(() => useRenameContainer())
+    await act(async () => {
+      await result.current.mutateAsync({ stockId: 7, containerId: 11, label: 'Bag' })
+    })
+    expect(request).toEqual({ label: 'Bag' })
+    expect(qc.getQueryData(['stock', 7]).open_containers[0].label).toBe('Bag')
+  })
+
+  it('is online-only: offline it rejects, queues nothing and puts the name back', async () => {
+    server.use(mockNetworkError('patch', '/stock/7/containers/11/'))
+    const { result, qc } = setup(() => useRenameContainer())
+    let error
+    await act(async () => {
+      await result.current.mutateAsync({ stockId: 7, containerId: 11, label: 'Bag' }).catch((err) => {
+        error = err
+      })
+    })
+    expect(error.name).toBe('OfflineError')
+    expect(await list()).toHaveLength(0)
+    expect(qc.getQueryData(['stock', 7]).open_containers[0].label).toBe('')
+  })
+
+  it('shows the new name at once, before the server answers, and leaves other bottles alone', async () => {
+    let answer
+    server.use(
+      http.patch(`${BASE}/stock/7/containers/11/`, async () => {
+        await new Promise((resolve) => {
+          answer = resolve
+        })
+        return HttpResponse.json(stock({ open_containers: [bottle(11, 3, { label: 'Bag' }), bottle(12, 2)] }))
+      }),
+    )
+    const { result, qc } = setup(() => useRenameContainer())
+    qc.setQueryData(['stock', 7], stock({ open_containers: [bottle(11, 3), bottle(12, 2, { label: 'Home' })] }))
+    let done
+    act(() => {
+      done = result.current.mutateAsync({ stockId: 7, containerId: 11, label: 'Bag' })
+    })
+    await waitFor(() => expect(answer).toBeDefined())
+    expect(qc.getQueryData(['stock', 7]).open_containers.map((c) => c.label)).toEqual(['Bag', 'Home'])
+    await act(async () => {
+      answer()
+      await done
+    })
+  })
+
+  it('a stock with no open bottles in the cache stays without them', async () => {
+    server.use(mockNetworkError('patch', '/stock/7/containers/11/'))
+    const { result, qc } = setup(() => useRenameContainer())
+    qc.setQueryData(['stock', 7], stock({ open_containers: undefined }))
+    let seen
+    const unsubscribe = qc.getQueryCache().subscribe(() => {
+      seen ??= qc.getQueryData(['stock', 7]).open_containers
+    })
+    await act(async () => {
+      await result.current.mutateAsync({ stockId: 7, containerId: 11, label: 'Bag' }).catch(() => {})
+    })
+    unsubscribe()
+    expect(seen).toEqual([])
   })
 })

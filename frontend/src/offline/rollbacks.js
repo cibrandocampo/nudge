@@ -3,7 +3,7 @@
  *
  * Each hook with an optimistic update calls `registerRollback(type, fn)`
  * at module load time. When the user discards a queued entry from
- * PendingBadge (or the conflict modal), `discard(id, qc)` looks up the
+ * PendingBadge, `discard(id, qc)` looks up the
  * entry's `rollbackType` and invokes the matching `fn(qc, args)` to
  * revert the optimistic side effects.
  *

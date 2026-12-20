@@ -2,30 +2,19 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { __clearRollbacksForTests, applyRollback, hasRollback, registerRollback } from '../rollbacks'
 
 describe('registerRollbackHooks side-effect importer', () => {
-  it('populates the registry with all 14 hook rollback types', async () => {
+  it('populates the registry with the rollback of every queueable hook, and only those', async () => {
     __clearRollbacksForTests()
     // Importing the module triggers each hook's `registerRollback(...)`
     // call at module load time. Without this entry point, a discard
     // would fall back to invalidate-only when the user lands on the
     // pending panel without having visited the relevant page first.
     await import('../registerRollbackHooks')
-    for (const type of [
-      'consumeStock',
-      'logRoutine',
-      'deleteRoutine',
-      'updateRoutine',
-      'deleteStock',
-      'updateStock',
-      'createStockLot',
-      'updateStockLot',
-      'deleteStockLot',
-      'updateEntry',
-      'updateConsumption',
-      'openContainer',
-      'setContainerLevel',
-      'emptyContainer',
-    ]) {
+    for (const type of ['logRoutine', 'consumeStock', 'openContainer', 'setContainerLevel', 'emptyContainer']) {
       expect(hasRollback(type)).toBe(true)
+    }
+    // Online-only actions never leave an entry to discard (#258).
+    for (const type of ['updateRoutine', 'deleteStock', 'createStockLot', 'updateStockLot', 'updateEntry']) {
+      expect(hasRollback(type)).toBe(false)
     }
   })
 })

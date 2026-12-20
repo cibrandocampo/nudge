@@ -656,17 +656,20 @@ describe('StockFormPage — edit', () => {
     })
   })
 
-  it('surfaces a generic error when the PATCH returns 412', async () => {
-    mockStock({ id: 1, name: 'Vitamin D', group: null, shared_with: [], updated_at: '2026-04-22T10:00:00Z' })
+  it('says someone else changed the product when the PATCH returns 412, and loads their version', async () => {
+    const mine = { id: 1, name: 'Vitamin D', group: null, shared_with: [], updated_at: '2026-04-22T10:00:00Z' }
+    const theirs = { ...mine, name: 'X', updated_at: '2026-04-22T11:00:00Z' }
+    let gets = 0
+    server.use(
+      http.get(`${BASE}/stock/1/`, () => {
+        gets += 1
+        return HttpResponse.json(gets === 1 ? mine : theirs)
+      }),
+    )
     mockGroups()
     mockContacts()
     server.use(
-      http.patch(`${BASE}/stock/1/`, () =>
-        HttpResponse.json(
-          { error: 'conflict', current: { id: 1, name: 'X', updated_at: '2026-04-22T11:00:00Z' } },
-          { status: 412 },
-        ),
-      ),
+      http.patch(`${BASE}/stock/1/`, () => HttpResponse.json({ error: 'conflict', current: theirs }, { status: 412 })),
     )
 
     const { user } = renderEdit()
@@ -675,7 +678,10 @@ describe('StockFormPage — edit', () => {
     await user.type(nameInput, 'Vitamin D3')
     await user.click(screen.getByRole('button', { name: 'Save' }))
 
-    expect(await screen.findByText(/something went wrong/i)).toBeInTheDocument()
+    expect(
+      await screen.findByText('Someone else changed this meanwhile. The current version is loaded; try again.'),
+    ).toBeInTheDocument()
+    expect(await screen.findByDisplayValue('X')).toBeInTheDocument()
   })
 })
 

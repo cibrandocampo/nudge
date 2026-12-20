@@ -13,26 +13,23 @@ import { applyRollback, hasRollback } from './rollbacks'
  *     method: 'POST' | 'PATCH' | 'DELETE' | 'PUT',
  *     endpoint: string (API path, relative to BASE_URL),
  *     body: any | null,
- *     resourceKey: string | null ('routine:5', 'stock:3:lot:7', …),
+ *     resourceKey: string | null ('routine:5', 'stock:3', 'entry:9'),
  *     labelKey: string | null (T108 — i18n key, e.g.
  *         'offline.label.consumeStock'. PendingBadge runs `t(labelKey,
  *         labelArgs)` at render time so the description follows the
  *         user's current language even if the entry was enqueued in a
- *         different one. `null` for legacy entries enqueued before T108
- *         and for hooks that don't declare a label factory yet.),
+ *         different one. `null` when the hook declares no label.),
  *     labelArgs: object | null (T108 — interpolation args, e.g.
  *         { name: 'Vit D', qty: 1 }; `null` when there is no label),
  *     rollbackType: string | null (T113 — registry key into
  *         `frontend/src/offline/rollbacks.js`. `discard(id, qc)`
  *         dispatches against this when the user discards the entry,
- *         so the optimistic cache update gets reversed. `null` for
- *         legacy entries enqueued before T113 and for hooks that
- *         don't declare a rollback factory.),
+ *         so the optimistic cache update gets reversed. `null` when
+ *         the hook declares no rollback factory.),
  *     rollbackArgs: object | null (T113 — args passed to the inverse
  *         function; shape is registry-key specific),
- *     ifUnmodifiedSince: string | null (ISO timestamp),
  *     createdAt: string (ISO timestamp),
- *     status: 'pending' | 'syncing' | 'error' | 'conflict',
+ *     status: 'pending' | 'syncing' | 'error',
  *     retryCount: number (default 0, incremented by `markRetryPending`),
  *     nextAttemptAt: string | null (ISO timestamp; sync worker skips entries
  *         whose scheduled attempt is still in the future — T064 backoff),
@@ -40,14 +37,13 @@ import { applyRollback, hasRollback } from './rollbacks'
  *         when the refusal carried one, else `HTTP <status>` or the thrown message),
  *     errorArgs?: object (the refusal's JSON body when `errorMessage` is a code, so
  *         the UI can interpolate fields like `available`),
- *     conflictCurrent?: any,
  *   }
  */
 
 const STORE = createStore('nudge-offline', 'mutations')
 
-// Simple pub/sub so the UI (PendingBadge, SyncStatusBadge, ConflictOrchestrator
-// in T026) can react to every write. A native EventTarget is enough for a
+// Simple pub/sub so the UI (PendingBadge, SyncStatusBadge) can react to every
+// write. A native EventTarget is enough for a
 // single-tab queue; switching to a BroadcastChannel would be the upgrade path
 // for cross-tab scenarios, out of scope here.
 const events = new EventTarget()
@@ -144,10 +140,6 @@ export function markError(id, errorMessage, errorArgs = undefined) {
   return patchStatus(id, { status: 'error', errorMessage, errorArgs })
 }
 
-export function markConflict(id, conflictCurrent) {
-  return patchStatus(id, { status: 'conflict', conflictCurrent })
-}
-
 export async function remove(id) {
   const controller = abortControllers.get(id)
   if (controller) {
@@ -164,42 +156,24 @@ export async function clear() {
 }
 
 /**
- * Resource-key prefix → query-key mapping for the legacy fallback used
- * by `discard()` when the entry has no `rollbackType`. Returns null
- * when the prefix is unknown — `discard()` treats that as "no
- * fallback" and just removes the entry.
+ * The queries to refresh when a discarded entry has no rollback of its own:
+ * the undos (`useUndoConsumeStock`, `useUndoLogRoutine`) declare none, so
+ * discarding one refetches what it touched. Null for any other resource.
  *
- * Coverage:
- *   'stock:N'         → ['stock']
- *   'stock:N:lot:M'   → ['stock'] (lot mutations affect the parent)
- *   'routine:N'       → ['routine', N]
- *   'entry:N'         → ['entries']
- *   'consumption:N'   → ['stock-consumptions']
+ *   'stock:N'  → ['stock']
+ *   'entry:N'  → ['entries']
  */
 function resourceKeyToQueryKey(resourceKey) {
-  if (!resourceKey || typeof resourceKey !== 'string') return null
-  if (resourceKey.startsWith('stock:')) {
-    return ['stock']
-  }
-  if (resourceKey.startsWith('routine:')) {
-    return ['routine', Number(resourceKey.split(':')[1])]
-  }
-  if (resourceKey.startsWith('entry:')) {
-    return ['entries']
-  }
-  if (resourceKey.startsWith('consumption:')) {
-    return ['stock-consumptions']
-  }
+  if (resourceKey.startsWith('stock:')) return ['stock']
+  if (resourceKey.startsWith('entry:')) return ['entries']
   return null
 }
 
 /**
  * Discard a queued mutation. Applies the rollback registered for the
- * entry's `rollbackType`, then removes the entry from IndexedDB. For
- * entries without a `rollbackType` (legacy entries enqueued before
- * T113, or hooks that haven't declared a rollback factory),
- * invalidates the related queries as a best-effort fallback so the
- * cache reconciles when the user comes back online.
+ * entry's `rollbackType`, then removes the entry from IndexedDB. An entry
+ * without one refreshes the queries of its resource instead, so the cache
+ * reconciles when the user comes back online.
  *
  * @param {string} id — queue entry id (== Idempotency-Key)
  * @param {import('@tanstack/react-query').QueryClient} qc — TanStack

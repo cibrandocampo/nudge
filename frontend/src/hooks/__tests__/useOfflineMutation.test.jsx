@@ -282,7 +282,6 @@ describe('useOfflineMutation', () => {
     const [entry] = await list()
     expect(entry.resourceKey).toBe('routine:static')
     expect(entry.body).toBeNull()
-    expect(entry.ifUnmodifiedSince).toBeNull()
   })
 
   it('enqueue tolerates a missing resourceKey option', async () => {
@@ -406,6 +405,62 @@ describe('useOfflineMutation', () => {
     })
 
     expect(qc.getQueryData(['routine', 1])).toEqual({ id: 1, name: 'original' })
+  })
+
+  it('a 412 rolls the optimistic change back and reloads every query', async () => {
+    server.use(mockConflict('patch', '/routines/1/', { id: 1, name: 'theirs' }))
+
+    const qc = new QueryClient({ defaultOptions: { mutations: { retry: false } } })
+    qc.setQueryData(['routine', 1], { id: 1, name: 'original' })
+    qc.setQueryData(['dashboard'], { due: [], upcoming: [] })
+    const wrapper = ({ children }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>
+
+    const { result } = renderHook(
+      () =>
+        useOfflineMutation({
+          queueable: false,
+          request: ({ name }) => ({ method: 'PATCH', path: '/routines/1/', body: { name } }),
+          optimistic: (client, { name }) => {
+            const prev = client.getQueryData(['routine', 1])
+            client.setQueryData(['routine', 1], { ...prev, name })
+            return () => client.setQueryData(['routine', 1], prev)
+          },
+        }),
+      { wrapper },
+    )
+
+    let error
+    await act(async () => {
+      await result.current.mutateAsync({ name: 'mine' }).catch((err) => {
+        error = err
+      })
+    })
+
+    expect(error).toBeInstanceOf(ConflictError)
+    expect(qc.getQueryData(['routine', 1])).toEqual({ id: 1, name: 'original' })
+    expect(qc.getQueryState(['routine', 1]).isInvalidated).toBe(true)
+    expect(qc.getQueryState(['dashboard']).isInvalidated).toBe(true)
+  })
+
+  it('any other refusal reloads nothing', async () => {
+    server.use(http.patch(`${BASE}/routines/1/`, () => new HttpResponse(null, { status: 400 })))
+    const qc = new QueryClient({ defaultOptions: { mutations: { retry: false } } })
+    qc.setQueryData(['routine', 1], { id: 1, name: 'original' })
+    const wrapper = ({ children }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>
+    const { result } = renderHook(
+      () =>
+        useOfflineMutation({
+          queueable: false,
+          request: ({ name }) => ({ method: 'PATCH', path: '/routines/1/', body: { name } }),
+        }),
+      { wrapper },
+    )
+
+    await act(async () => {
+      await result.current.mutateAsync({ name: 'mine' }).catch(() => {})
+    })
+
+    expect(qc.getQueryState(['routine', 1]).isInvalidated).toBe(false)
   })
 
   it('optimistic rollback does NOT run when mutation is queued (offline + queueable)', async () => {

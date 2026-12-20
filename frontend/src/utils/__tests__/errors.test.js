@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { OfflineError } from '../../api/errors'
+import { ConflictError, OfflineError } from '../../api/errors'
 import { errorToastMessage, lotDecisionError, queueErrorMessage } from '../errors'
 
 describe('errorToastMessage', () => {
@@ -80,6 +80,31 @@ describe('queueErrorMessage', () => {
     const t = vi.fn((key) => key)
     expect(queueErrorMessage({ errorMessage: 'insufficient_stock' }, t)).toBe('errors.insufficientStock')
     expect(t).toHaveBeenCalledWith('errors.insufficientStock', {})
+  })
+
+  it('says someone else changed it when the server refused a stale edit (412)', () => {
+    const t = vi.fn((key) => key)
+    expect(errorToastMessage(new ConflictError({ id: 1 }), t)).toBe('errors.editedElsewhere')
+  })
+
+  it('translates a queued bottle reading refused as outdated', () => {
+    const t = vi.fn((key) => key)
+    expect(queueErrorMessage({ errorMessage: 'level_outdated' }, t)).toBe('errors.levelOutdated')
+  })
+
+  it('translates a bottle reading refused as outdated in a toast', () => {
+    const t = vi.fn((key) => key)
+    expect(errorToastMessage({ body: { code: 'level_outdated' } }, t)).toBe('errors.levelOutdated')
+  })
+
+  it('translates a queued action on a bottle already finished', () => {
+    const t = vi.fn((key) => key)
+    expect(queueErrorMessage({ errorMessage: 'container_finished' }, t)).toBe('errors.containerFinished')
+  })
+
+  it('translates an action on a bottle already finished in a toast', () => {
+    const t = vi.fn((key) => key)
+    expect(errorToastMessage({ body: { code: 'container_finished' } }, t)).toBe('errors.containerFinished')
   })
 
   it('shows an unmapped message as stored, untranslated', () => {

@@ -26,9 +26,9 @@ belongs in a shared layer (mixin / base class / util) or is a true
 one-off.
 
 1. **Mixins & base classes** — notably
-   `apps.core.mixins.OptimisticLockingMixin` (ETag / If-Match + 412 on
-   stale writes) and `apps.core.mixins.ClientCreatedAtMixin` (accept
-   client-sent `client_created_at` in offline queue replays). If a new
+   `apps.core.mixins.OptimisticLockingMixin` (`If-Unmodified-Since` + 412 on
+   stale writes) and `apps.routines.serializers.validate_client_created_at`
+   (the shared check of a client-sent `client_created_at`, capped at now). If a new
    viewset mutates a model that already has `updated_at`, it almost
    certainly should mix `OptimisticLockingMixin`.
 2. **Serializer base patterns** — `ModelSerializer` is always the base;
@@ -74,17 +74,17 @@ pattern has proven itself.
   share a `validate_name` but validate against different rules) → extract
   **shape** (the validation protocol), not **context** (the rule).
 - A mixin that grows conditionals for every consumer → wrong shape. Split
-  into smaller mixins (e.g. `OptimisticLockingMixin` separate from
-  `ClientCreatedAtMixin` — they solve different problems).
+  into smaller mixins (e.g. `OptimisticLockingMixin` stays apart from the
+  client-time validator: they solve different problems).
 
 ### Concrete examples already applied in this repo
 
 - **`OptimisticLockingMixin`** (`apps.core.mixins`) — wraps every mutable
-  viewset to honour If-Match / return 412 on stale updated_at. No viewset
+  viewset to honour `If-Unmodified-Since` / return 412 on a stale `updated_at`. No viewset
   reimplements the concurrency check.
-- **`ClientCreatedAtMixin`** — accepts `client_created_at` with bounded
-  skew, lets the offline mutation queue replay with the original
-  timestamp. Single source of truth for the skew envelope.
+- **`validate_client_created_at`** (`apps.routines.serializers`) — every input that takes a
+  `client_created_at` goes through it: the optional skew limit, then capped at the server's now (a clock
+  running ahead never dates a record in the future); the offline queue replays with the original time.
 - **`IdempotencyKey` middleware + model** (`apps.idempotency`) — any
   POST that could be retried by the offline queue is idempotent via the
   same mechanism. New mutable endpoints ride on it, they don't invent

@@ -20,7 +20,6 @@ import { expect } from '@playwright/test'
 import { SEED } from '../helpers/constants.js'
 import { routineCard } from '../helpers/locators.js'
 import { chooseStockCategory } from '../helpers/stocks.js'
-import { queueLegacyRoutineRename } from '../helpers/offline.js'
 
 /* -- helpers -------------------------------------------------------------- */
 
@@ -471,6 +470,19 @@ export const SCENES = [
     },
   },
   {
+    // Renaming an open bottle, from the pencil beside its name.
+    id: 'product__rename-bottle',
+    user: 'user1',
+    run: async ({ page, ids }) => {
+      await go(page, `/inventory/${ids.stock(S.emadine)}`)
+      await page.getByTestId('rename-container').first().click()
+      await expect(page.getByRole('dialog', { name: 'Rename the bottle' })).toBeVisible()
+      return async () => {
+        await page.keyboard.press('Escape')
+      }
+    },
+  },
+  {
     // The same dials in the sheet the inventory row opens.
     id: 'inventory__bottles-sheet',
     user: 'user1',
@@ -751,52 +763,6 @@ export const SCENES = [
       await page.getByTestId('menu-edit').click({ force: true })
       await expect(page.getByTestId('toast-error')).toBeVisible()
       return () => setReachable(page, true)
-    },
-  },
-  {
-    id: 'global__conflict-modal',
-    user: 'user1',
-    run: async ({ page, context, ids }) => {
-      const id = ids.routine(R.takeVitaminD)
-      await go(page, `/routines/${id}`)
-      await page.evaluate(() => {
-        window.__NUDGE_REACHABILITY_POLL_MS__ = 500
-      })
-      await context.setOffline(true)
-      await setReachable(page, false)
-      // Editing is online-only (#258): the conflict comes from a rename an older version queued.
-      await queueLegacyRoutineRename(page, id, `${R.takeVitaminD} (edited)`)
-      const conflict = async (route) => {
-        if (route.request().method() !== 'PATCH') return route.continue()
-        return route.fulfill({
-          status: 412,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            error: 'conflict',
-            current: { id, name: R.takeVitaminD, updated_at: new Date().toISOString() },
-          }),
-        })
-      }
-      await context.route(`**/api/routines/${id}/`, conflict)
-      const cleanup = async () => {
-        await context.setOffline(false)
-        await page
-          .getByTestId('conflict-action-discard')
-          .click({ timeout: 2_000 })
-          .catch(() => {})
-        await context.unroute(`**/api/routines/${id}/`, conflict)
-        await clearOfflineQueue(page)
-        await setReachable(page, true)
-      }
-      try {
-        await context.setOffline(false)
-        await setReachable(page, true)
-        await expect(page.getByTestId('conflict-modal')).toBeVisible({ timeout: 15_000 })
-      } catch (err) {
-        await cleanup()
-        throw err
-      }
-      return cleanup
     },
   },
   {

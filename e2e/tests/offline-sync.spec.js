@@ -1,6 +1,5 @@
 import { test, expect } from '@playwright/test'
 import {
-  SEED,
   freshSession,
   resetSeed,
   goOffline,
@@ -9,7 +8,6 @@ import {
   expectPendingBadge,
   waitForSyncDrain,
   mockApiRoute,
-  openConflictOnRoutineRename,
   routineCard,
 } from './helpers.js'
 
@@ -19,8 +17,6 @@ import {
  * Covers the sync machinery (offline/sync.js) under adverse conditions:
  *   · transient 429 with backoff → recovers.
  *   · persistent 500 exhausts retries → entry enters `error` state.
- *   · 412 → ConflictModal diff → overwrite replays against real backend.
- *   · 412 → discard drops the entry and rehydrates server data.
  *   · discard while in-flight aborts the fetch; remaining entries drain.
  *
  * Every test seeds a fresh backend state so mutations don't cascade
@@ -96,47 +92,6 @@ test.describe('offline-sync', () => {
     await expect(badge).toHaveAttribute('data-state', 'error', { timeout: 5_000 })
 
     await cleanup()
-  })
-
-  test('ConflictModal diff + overwrite replay llega al backend', async ({ page, context }) => {
-    await page.goto('/')
-    await routineCard(page, 'takeVitaminD').first().click()
-    await expect(page).toHaveURL(/\/routines\/\d+$/)
-    const routineId = page.url().match(/routines\/(\d+)/)?.[1]
-    expect(routineId).toBeDefined()
-
-    const cleanupMock = await openConflictOnRoutineRename(page, context, routineId, { newName: 'overwrite-me' })
-
-    // Diff must surface the `name` field (the only one we changed).
-    await expect(page.getByTestId('conflict-diff-field-name')).toBeVisible()
-
-    // Release the 412 mock BEFORE clicking overwrite so the retry
-    // (with the server's `updated_at` from the mock body) replays
-    // against the real backend and settles with 200.
-    await cleanupMock()
-    await page.getByTestId('conflict-action-overwrite').click()
-
-    await expect(page.getByTestId('conflict-modal')).toBeHidden()
-    await waitForSyncDrain(page, { timeout: 5_000 })
-  })
-
-  test('ConflictModal discard descarta la mutación y rehidrata', async ({ page, context }) => {
-    await page.goto('/')
-    await routineCard(page, 'takeVitaminD').first().click()
-    const routineId = page.url().match(/routines\/(\d+)/)?.[1]
-
-    const cleanupMock = await openConflictOnRoutineRename(page, context, routineId, { newName: 'discard-me' })
-
-    await page.getByTestId('conflict-action-discard').click()
-    await expect(page.getByTestId('conflict-modal')).toBeHidden()
-    await expectPendingBadge(page, { count: 0 })
-
-    // Discard invalidates every query → the routine detail refetches from
-    // the real backend, which still holds the seed value. The rename form
-    // binds its input to the refetched `routine.name` via useEffect.
-    await cleanupMock()
-    await page.goto(`/routines/${routineId}/edit`)
-    await expect(page.getByPlaceholder(/change water filter/i)).toHaveValue(SEED.routines.takeVitaminD)
   })
 
   test('discard en vuelo aborta la entry activa; resto drena', async ({ page, context }) => {

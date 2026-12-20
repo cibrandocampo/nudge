@@ -1,21 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { api } from '../../api/client'
-import { registerRollback } from '../../offline/rollbacks'
 import { useOfflineMutation } from '../useOfflineMutation'
 import { restoreKeys, snapshotKeys } from './_optimisticHelpers'
-
-// T114 — The optimistic appends a temp lot with `id: -Date.now()`. The
-// id isn't determinable from `vars`, so we can't pinpoint the temp row
-// from the inverse. Invalidate the parent stock + the lot list so a
-// refetch reconciles. Offline the temp lot stays visible until reconnect.
-// Kept for edits queued before this action became online-only (#258): they can still be
-// discarded from the pending panel.
-registerRollback('createStockLot', (qc, { stockId }) => {
-  const id = Number(stockId)
-  qc.invalidateQueries({ queryKey: ['stock'] })
-  qc.invalidateQueries({ queryKey: ['stock', id] })
-  qc.invalidateQueries({ queryKey: ['stock-lots', id] })
-})
 
 /**
  * POST /api/stock/{stockId}/lots/ — creates a new lot inside an existing

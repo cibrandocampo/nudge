@@ -49,7 +49,7 @@ is a true page-specific one-off.
 5. **Shared utils** — `src/utils/`. `cx` (classnames), `time`
    (`formatShortDate`, `formatAbsoluteDate`, `formatRelativeTime`,
    `getLocale`), `number` (`parseIntSafe`), `interval` (`hoursToHuman`,
-   `toHours`), `push`, `auth`, `diffPayloads`.
+   `toHours`), `push`, `auth`.
 
 When a new helper fits conceptually into an existing module, add it there
 (a new date helper joins `utils/time.js`, not a new `utils/date.js`).
