@@ -101,21 +101,21 @@ make screenshots
 Single pipeline: seeds the `seed_demo` fixture (users `cibran` +
 `maria`, 6 stocks, 6 routines, 6 entries), builds the `nudge-e2e`
 image, and runs `e2e/screenshots.js` against `localhost:5173`
-capturing 13 PNGs to `docs/screenshots/` (flat, no subfolders):
+capturing 17 PNGs to `docs/screenshots/` (flat, no subfolders):
 `login`, `dashboard`, `dashboard-sharing`, `routine-detail`,
-`new-routine`, `inventory`, `stock-detail`, `history`, `settings`,
-`shared-dashboard`, `offline-banner`, `conflict-modal`,
-`lot-selection`. The next landing build picks them up via the
-`copy-screenshots.mjs` mirror.
+`new-routine`, `inventory`, `stock-detail`, `bottles`, `history`,
+`settings`, `shared-dashboard`, `offline-banner`, `offline-queue`,
+`lot-selection`, `scan-lot`, `new-stock-lookup`, `pending-actions`.
+The next landing build picks them up via the `copy-screenshots.mjs`
+mirror.
 
 **Destructive**: `seed_demo` wipes business data on every run. Same
 triple gate as `seed_e2e` (`DJANGO_DEBUG=True` OR
 `E2E_SEED_ALLOWED=true`) so it refuses to run in production.
 
-The `offline-banner` and `conflict-modal` scenes depend on the
-dev-only `__NUDGE_REACHABILITY_SET__` hook + a Playwright 412 mock.
-They must run against the dev server (or a preview build with
-`VITE_E2E_MODE=true`), not a production bundle.
+The `offline-banner` and `offline-queue` scenes depend on the dev-only
+`__NUDGE_REACHABILITY_SET__` hook. They must run against the dev server
+(or a preview build with `VITE_E2E_MODE=true`), not a production bundle.
 
 **Drift risk**: captures are regenerated on demand only. Any
 redesign of the app silently invalidates them — re-run

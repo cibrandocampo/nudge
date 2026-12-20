@@ -81,7 +81,6 @@ const FUNCTION_EXPORTS = [
   'expectPendingBadge',
   'waitForSyncDrain',
   'mockApiRoute',
-  'openConflictOnRoutineRename',
 ]
 
 test.describe('helpers smoke', () => {

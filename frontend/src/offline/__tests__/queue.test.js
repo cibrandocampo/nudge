@@ -5,7 +5,6 @@ import {
   discard,
   enqueue,
   list,
-  markConflict,
   markError,
   markPending,
   markRetryPending,
@@ -22,7 +21,6 @@ function baseEntry(overrides = {}) {
     endpoint: '/routines/1/log/',
     body: { notes: 'hi' },
     resourceKey: 'routine:1',
-    ifUnmodifiedSince: null,
     createdAt: '2026-04-17T08:00:00.000Z',
     status: 'pending',
     ...overrides,
@@ -58,7 +56,7 @@ describe('offline queue', () => {
     expect(all.map((e) => e.id)).toEqual(['a', 'c', 'b'])
   })
 
-  it('markSyncing/markError/markConflict/markPending update the status field', async () => {
+  it('markSyncing/markError/markPending update the status field', async () => {
     await enqueue(baseEntry())
     expect((await list())[0].status).toBe('pending')
 
@@ -69,11 +67,6 @@ describe('offline queue', () => {
     const errored = (await list())[0]
     expect(errored.status).toBe('error')
     expect(errored.errorMessage).toBe('HTTP 500')
-
-    await markConflict('abc', { id: 1, name: 'server' })
-    const conflicted = (await list())[0]
-    expect(conflicted.status).toBe('conflict')
-    expect(conflicted.conflictCurrent).toEqual({ id: 1, name: 'server' })
 
     await markPending('abc')
     const retried = (await list())[0]
@@ -161,8 +154,8 @@ describe('offline queue', () => {
     expect(restored.nextAttemptAt).toBe('2030-01-01T00:00:00.000Z')
   })
 
-  // discard() falls back to invalidating queries by resourceKey when no
-  // rollbackType was registered. Each prefix maps to a distinct queryKey.
+  // discard() falls back to invalidating queries by resourceKey when the entry
+  // has no rollback (the undos). Each prefix maps to a distinct queryKey.
 
   it('discard with entry: resourceKey invalidates the entries query', async () => {
     await enqueue(baseEntry({ id: 'd1', resourceKey: 'entry:42' }))
@@ -172,11 +165,11 @@ describe('offline queue', () => {
     expect(await list()).toHaveLength(0)
   })
 
-  it('discard with consumption: resourceKey invalidates stock-consumptions', async () => {
-    await enqueue(baseEntry({ id: 'd2', resourceKey: 'consumption:9' }))
+  it('discard with stock: resourceKey (an undone consumption) invalidates the stock', async () => {
+    await enqueue(baseEntry({ id: 'd2', resourceKey: 'stock:9' }))
     const qc = { invalidateQueries: vi.fn() }
     await discard('d2', qc)
-    expect(qc.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['stock-consumptions'] })
+    expect(qc.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['stock'] })
   })
 
   it('discard with an unknown resourceKey prefix removes the entry without invalidating', async () => {
@@ -198,14 +191,6 @@ describe('offline queue', () => {
     await enqueue(baseEntry({ retryCount: undefined }))
     const updated = await markRetryPending('abc', 2_000)
     expect(updated.retryCount).toBe(1)
-  })
-
-  it('discard with a non-string resourceKey removes the entry without invalidating', async () => {
-    await enqueue(baseEntry({ id: 'd4', resourceKey: 42 }))
-    const qc = { invalidateQueries: vi.fn() }
-    await discard('d4', qc)
-    expect(qc.invalidateQueries).not.toHaveBeenCalled()
-    expect(await list()).toHaveLength(0)
   })
 
   it('discard hands a registered rollback empty args when the entry stored none', async () => {

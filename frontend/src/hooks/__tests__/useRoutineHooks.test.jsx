@@ -349,14 +349,13 @@ describe('routine mutation hooks — optimistic updates (T062)', () => {
 })
 
 // Direct registry exercises for rollback edge cases. Hits the early-
-// return branches inside `useLogRoutine` / `useDeleteRoutine` /
+// return branches inside `useLogRoutine` /
 // `useConsumeStock` rollbacks that the happy-path tests above don't
 // reach (empty caches, routine already moved, list rebuild fallback).
 describe('rollback edge cases', () => {
   beforeEach(async () => {
     // Pre-import all hooks so the registry is dense.
     await import('../mutations/useLogRoutine')
-    await import('../mutations/useDeleteRoutine')
     await import('../mutations/useConsumeStock')
   })
 
@@ -551,53 +550,6 @@ describe('rollback edge cases', () => {
     const qc = makeQc()
     applyRollback(qc, 'logRoutine', { routineId: 5, from: 'upcoming', previous: { next_due_at: null } })
     expect(qc.getQueryData(['dashboard'])).toBeUndefined()
-  })
-
-  it('deleteRoutine rollback falls back to invalidate when detail cache is missing', async () => {
-    const { applyRollback } = await import('../../offline/rollbacks')
-    const qc = makeQc({
-      [JSON.stringify(['routines'])]: [],
-      [JSON.stringify(['dashboard'])]: { due: [], upcoming: [] },
-    })
-    applyRollback(qc, 'deleteRoutine', { routineId: 5 })
-    expect(qc.getQueryState(['routines']).isInvalidated).toBe(true)
-    expect(qc.getQueryState(['dashboard']).isInvalidated).toBe(true)
-  })
-
-  it('deleteRoutine rollback re-inserts into routines + dashboard from detail', async () => {
-    const { applyRollback } = await import('../../offline/rollbacks')
-    const qc = makeQc({
-      [JSON.stringify(['routine', 5])]: { id: 5, name: 'Pills', is_due: true },
-      [JSON.stringify(['routines'])]: [],
-      [JSON.stringify(['dashboard'])]: { due: [], upcoming: [] },
-    })
-    applyRollback(qc, 'deleteRoutine', { routineId: 5 })
-    expect(qc.getQueryData(['routines']).map((r) => r.id)).toEqual([5])
-    expect(qc.getQueryData(['dashboard']).due.map((r) => r.id)).toEqual([5])
-  })
-
-  it('deleteRoutine rollback no-ops when caches are non-array / missing', async () => {
-    const { applyRollback } = await import('../../offline/rollbacks')
-    // Detail present so we don't hit the invalidate fallback.
-    const qc = makeQc({
-      [JSON.stringify(['routine', 5])]: { id: 5, name: 'Pills', is_due: false },
-    })
-    applyRollback(qc, 'deleteRoutine', { routineId: 5 })
-    // Routines + dashboard untouched (not arrays / not seeded).
-    expect(qc.getQueryData(['routines'])).toBeUndefined()
-    expect(qc.getQueryData(['dashboard'])).toBeUndefined()
-  })
-
-  it('deleteRoutine rollback skips re-insert when routine already present', async () => {
-    const { applyRollback } = await import('../../offline/rollbacks')
-    const qc = makeQc({
-      [JSON.stringify(['routine', 5])]: { id: 5, name: 'Pills', is_due: true },
-      [JSON.stringify(['routines'])]: [{ id: 5, name: 'Pills' }],
-      [JSON.stringify(['dashboard'])]: { due: [{ id: 5 }], upcoming: [] },
-    })
-    applyRollback(qc, 'deleteRoutine', { routineId: 5 })
-    expect(qc.getQueryData(['routines'])).toHaveLength(1)
-    expect(qc.getQueryData(['dashboard']).due).toHaveLength(1)
   })
 
   it('consumeStock rollback no-ops when the stock cache is missing', async () => {

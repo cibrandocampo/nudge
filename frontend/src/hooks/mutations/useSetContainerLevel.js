@@ -7,11 +7,12 @@ import { patchStock, refetchStock, storeStock } from './_containerCache'
 registerRollback('setContainerLevel', refetchStock)
 
 /**
- * PATCH /api/stock/{id}/containers/{cid}/ — say how full an open bottle is
- * (and/or rename it with `label`).
+ * PATCH /api/stock/{id}/containers/{cid}/ — say how full an open bottle is.
  *
- * Sends the bottle's `updated_at` as the precondition: a stale edit of a
- * shared bottle (someone else set it meanwhile) comes back as a conflict.
+ * The reading carries the time it was taken (`client_created_at`): the server
+ * keeps the latest reading by that time, so one queued offline while someone
+ * else set the bottle later is refused (`level_outdated`) and the pending
+ * panel says why.
  *
  * `levelName` is only for the pending panel's label ("Eye drops: ¾ left").
  */
@@ -24,24 +25,17 @@ export function useSetContainerLevel() {
       args: { name: stockName ?? '?', level: levelName ?? '?' },
     }),
     rollback: ({ stockId }) => ({ type: 'setContainerLevel', args: { stockId } }),
-    request: ({ stockId, containerId, level, label, updatedAt }) => ({
+    request: ({ stockId, containerId, level }) => ({
       method: 'PATCH',
       path: `/stock/${stockId}/containers/${containerId}/`,
-      body: {
-        ...(level != null && { level }),
-        ...(label != null && { label }),
-        client_created_at: new Date().toISOString(),
-      },
-      ifUnmodifiedSince: updatedAt,
+      body: { level, client_created_at: new Date().toISOString() },
     }),
-    optimistic: (client, { stockId, containerId, level, label }) => {
+    optimistic: (client, { stockId, containerId, level }) => {
       const id = Number(stockId)
       const snap = snapshotKeys(client, [['stock'], ['stock', id]])
       patchStock(client, id, (stock) => ({
         ...stock,
-        open_containers: (stock.open_containers ?? []).map((c) =>
-          c.id === containerId ? { ...c, ...(level != null && { level }), ...(label != null && { label }) } : c,
-        ),
+        open_containers: (stock.open_containers ?? []).map((c) => (c.id === containerId ? { ...c, level } : c)),
       }))
       return () => restoreKeys(client, snap)
     },

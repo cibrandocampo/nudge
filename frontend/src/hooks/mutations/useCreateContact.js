@@ -14,14 +14,10 @@ export function useCreateContact() {
       body: { email },
     }),
     onSuccess: (data) => {
-      if (data && !data.__queued && data.id) {
-        qc.setQueryData(['contacts'], (prev = []) => {
-          if (prev.some((c) => c.id === data.id)) return prev
-          return [...prev, data]
-        })
-      } else {
-        qc.invalidateQueries({ queryKey: ['contacts'] })
-      }
+      qc.setQueryData(['contacts'], (prev = []) => {
+        if (prev.some((c) => c.id === data.id)) return prev
+        return [...prev, data]
+      })
     },
   })
 }

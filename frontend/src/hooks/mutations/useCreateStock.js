@@ -25,18 +25,13 @@ export function useCreateStock() {
         ...periodBody(useWithin),
       },
     }),
+    // The response is the new product: add it to the list instead of a
+    // refetch that would race this update.
     onSuccess: (data) => {
-      if (data && !data.__queued) {
-        // Append the server's response directly — the response body IS the
-        // canonical new resource. Avoid a follow-up invalidate+refetch that
-        // would just race this setQueryData.
-        qc.setQueryData(['stock'], (prev = []) => {
-          if (prev.some((s) => s.id === data.id)) return prev
-          return [...prev, data].sort((a, b) => a.name.localeCompare(b.name))
-        })
-      } else {
-        qc.invalidateQueries({ queryKey: ['stock'] })
-      }
+      qc.setQueryData(['stock'], (prev = []) => {
+        if (prev.some((s) => s.id === data.id)) return prev
+        return [...prev, data].sort((a, b) => a.name.localeCompare(b.name))
+      })
     },
   })
 }

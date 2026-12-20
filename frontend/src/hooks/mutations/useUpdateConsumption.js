@@ -1,16 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { registerRollback } from '../../offline/rollbacks'
 import { useOfflineMutation } from '../useOfflineMutation'
 import { restoreMatching, snapshotMatching } from './_optimisticHelpers'
-
-// T114 — The optimistic patches every `['stock-consumptions', …]`
-// query. Reverting the exact pre-patch fields would require persisting
-// per-query snapshots; invalidate the prefix instead.
-// Kept for edits queued before this action became online-only (#258): they can still be
-// discarded from the pending panel.
-registerRollback('updateConsumption', (qc, _args) => {
-  qc.invalidateQueries({ queryKey: ['stock-consumptions'] })
-})
 
 // Merges `fields` into consumption `id` across the pages of one cached list.
 function patchPages(prev, id, fields) {

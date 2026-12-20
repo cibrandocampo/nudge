@@ -13,7 +13,7 @@ from rest_framework.exceptions import NotFound, PermissionDenied, ValidationErro
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from apps.core.mixins import HEADER_NAME, OptimisticLockingMixin, parse_http_date
+from apps.core.mixins import OptimisticLockingMixin
 from apps.core.permissions import IsOwner
 from apps.notifications.models import NotificationState
 from apps.notifications.push import notify_routine_shared, notify_stock_shared
@@ -381,6 +381,7 @@ class StockViewSet(OptimisticLockingMixin, viewsets.ModelViewSet):
                 expiry_date=date.fromisoformat(lot["expiry_date"]) if lot["expiry_date"] else None,
                 consumption=consumption,
                 opened_by=request.user,
+                level_set_at=at,
             )
             stock.record_level(request.user, at)
             stock.save(update_fields=["updated_at"])
@@ -394,9 +395,11 @@ class StockViewSet(OptimisticLockingMixin, viewsets.ModelViewSet):
     def update_container(self, request, pk=None, cid=None):
         """Set a bottle's level and/or label.
 
-        `If-Unmodified-Since` is checked against the bottle's own `updated_at`,
-        so a stale offline edit of a shared bottle becomes a 412 carrying the
-        current stock, not a silent overwrite.
+        The reading taken latest wins, by the time the device took it
+        (`client_created_at`, or now), not by the order the readings arrive in:
+        one taken before the bottle's current level (`level_set_at`) — a reading
+        queued offline while someone else set the bottle — is refused with
+        409 `level_outdated` and changes nothing.
         """
         stock = self.get_object()
         input_serializer = ContainerUpdateSerializer(data=request.data)
@@ -405,22 +408,21 @@ class StockViewSet(OptimisticLockingMixin, viewsets.ModelViewSet):
 
         with transaction.atomic():
             container = self._open_container(stock, cid)
-            header = request.headers.get(HEADER_NAME)
-            if header:
-                since = parse_http_date(header)
-                if since is None:
-                    return Response({"error": "Invalid If-Unmodified-Since header"}, status=status.HTTP_400_BAD_REQUEST)
-                if container.updated_at.replace(microsecond=0) > since.replace(microsecond=0):
-                    return self._optimistic_lock_conflict_response(stock)
             if container.finished_at is not None:
                 return Response({"code": "container_finished"}, status=status.HTTP_409_CONFLICT)
-            level_changed = "level" in data and data["level"] != container.level
-            for field in ("level", "label"):
-                if field in data:
-                    setattr(container, field, data[field])
+            level_changed = False
+            if "level" in data:
+                at = data.get("client_created_at") or timezone.now()
+                if at < container.level_set_at:
+                    return Response({"code": "level_outdated"}, status=status.HTTP_409_CONFLICT)
+                level_changed = data["level"] != container.level
+                container.level = data["level"]
+                container.level_set_at = at
+            if "label" in data:
+                container.label = data["label"]
             container.save()
             if level_changed:
-                stock.record_level(request.user, data.get("client_created_at"))
+                stock.record_level(request.user, at)
             stock.save(update_fields=["updated_at"])
 
         return self._stock_response(stock, container_id=container.id)
@@ -553,7 +555,8 @@ class StockViewSet(OptimisticLockingMixin, viewsets.ModelViewSet):
 
 class StockLotViewSet(OptimisticLockingMixin, viewsets.ModelViewSet):
     serializer_class = StockLotSerializer
-    http_method_names = ["post", "patch", "delete", "head", "options"]
+    # A lot is added or deleted, never edited: a wrong one is deleted and added again.
+    http_method_names = ["post", "delete", "head", "options"]
 
     def get_queryset(self):
         stock_pk = self.kwargs.get("stock_pk")

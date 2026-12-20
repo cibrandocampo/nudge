@@ -11,12 +11,10 @@ export function useCreateStockGroup() {
       body: { name, display_order: displayOrder ?? 0 },
     }),
     onSuccess: (data) => {
-      if (data && !data.__queued && data.id) {
-        qc.setQueryData(['stock-groups'], (prev = []) => {
-          if (prev.some((g) => g.id === data.id)) return prev
-          return [...prev, data]
-        })
-      }
+      qc.setQueryData(['stock-groups'], (prev = []) => {
+        if (prev.some((g) => g.id === data.id)) return prev
+        return [...prev, data]
+      })
       qc.invalidateQueries({ queryKey: ['stock-groups'] })
     },
   })
