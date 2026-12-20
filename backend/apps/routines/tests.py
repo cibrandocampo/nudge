@@ -6,6 +6,7 @@ from decimal import Decimal
 from math import floor
 from pathlib import Path
 from unittest.mock import patch
+from zoneinfo import ZoneInfo
 
 import requests
 from django.conf import settings
@@ -5128,6 +5129,60 @@ class ClientCreatedAtTest(APITestCase):
         )
         self.assertEqual(response.status_code, 400)
         self.assertIn("client_created_at", response.json())
+
+    # ── a device clock running ahead ────────────────────────────────────────
+    def test_log_from_a_clock_running_ahead_is_dated_now(self):
+        routine = make_routine(self.user)
+        before = timezone.now()
+        response = self.client.post(
+            f"/api/routines/{routine.id}/log/",
+            {"client_created_at": (before + timedelta(days=1)).isoformat()},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 201)
+        stored = routine.entries.get().client_created_at
+        self.assertGreaterEqual(stored, before)
+        self.assertLessEqual(stored, timezone.now())
+
+    def test_consume_from_a_clock_running_ahead_is_dated_now(self):
+        stock = make_stock(self.user)
+        make_lot(stock, quantity=5)
+        before = timezone.now()
+        response = self.client.post(
+            f"/api/stock/{stock.id}/consume/",
+            {"quantity": 1, "client_created_at": (before + timedelta(hours=3)).isoformat()},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200)
+        stored = stock.consumptions.get().client_created_at
+        self.assertGreaterEqual(stored, before)
+        self.assertLessEqual(stored, timezone.now())
+
+    def test_opening_a_bottle_from_a_clock_running_ahead_is_dated_now(self):
+        stock = Stock.objects.create(user=self.user, name="Drops", kind=Stock.Kind.CONTAINER)
+        make_lot(stock, quantity=1)
+        before = timezone.now()
+        response = self.client.post(
+            f"/api/stock/{stock.id}/containers/",
+            {"client_created_at": (before + timedelta(days=2)).isoformat()},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 201)
+        bottle = OpenContainer.objects.get(pk=response.json()["container_id"])
+        self.assertLessEqual(bottle.consumption.client_created_at, timezone.now())
+        self.assertLessEqual(bottle.level_set_at, timezone.now())
+        self.assertLessEqual(LevelReading.objects.get(stock=stock).recorded_at, timezone.now())
+        self.assertLessEqual(bottle.opened_on, timezone.now().astimezone(ZoneInfo(self.user.timezone)).date())
+
+    @override_settings(OFFLINE_MAX_CLIENT_TIMESTAMP_SKEW_SECONDS=60)
+    def test_a_time_ahead_beyond_the_skew_is_still_refused(self):
+        routine = make_routine(self.user)
+        response = self.client.post(
+            f"/api/routines/{routine.id}/log/",
+            {"client_created_at": (timezone.now() + timedelta(hours=1)).isoformat()},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 400)
 
     # ── next_due_at uses effective time ─────────────────────────────────────
     def test_next_due_at_uses_client_created_at_when_present(self):

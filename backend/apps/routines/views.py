@@ -339,16 +339,6 @@ class StockViewSet(OptimisticLockingMixin, viewsets.ModelViewSet):
         stock = self.get_queryset().get(pk=stock.pk)
         return Response({**self.get_serializer(stock).data, **extra}, status=status_code)
 
-    @staticmethod
-    def _reading_time(at):
-        """When a bottle's level was taken: the device's time, never later than now.
-
-        A device clock running ahead would otherwise give the bottle a future
-        `level_set_at` and block every reading of it until that time came.
-        """
-        now = timezone.now()
-        return min(at or now, now)
-
     def _open_container(self, stock, cid):
         # Locked: two "empty" or level requests racing (a double tap, a replayed
         # queue entry) must not both act on the same state. Callers are atomic.
@@ -391,7 +381,7 @@ class StockViewSet(OptimisticLockingMixin, viewsets.ModelViewSet):
                 expiry_date=date.fromisoformat(lot["expiry_date"]) if lot["expiry_date"] else None,
                 consumption=consumption,
                 opened_by=request.user,
-                level_set_at=self._reading_time(at),
+                level_set_at=at,
             )
             stock.record_level(request.user, at)
             stock.save(update_fields=["updated_at"])
@@ -422,7 +412,7 @@ class StockViewSet(OptimisticLockingMixin, viewsets.ModelViewSet):
                 return Response({"code": "container_finished"}, status=status.HTTP_409_CONFLICT)
             level_changed = False
             if "level" in data:
-                at = self._reading_time(data.get("client_created_at"))
+                at = data.get("client_created_at") or timezone.now()
                 if at < container.level_set_at:
                     return Response({"code": "level_outdated"}, status=status.HTTP_409_CONFLICT)
                 level_changed = data["level"] != container.level
