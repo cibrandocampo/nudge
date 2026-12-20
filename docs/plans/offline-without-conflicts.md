@@ -218,3 +218,4 @@ Found while implementing T267–T268 and agreed with the user:
 | `container_finished` has no message in the app (the pending panel shows the raw code) | Add a translated message (in T268) |
 | The backend accepts renaming an open bottle, but no screen offers it | Add the feature: rename an open bottle from the product page, online-only like every edit (T274) |
 | A device clock running ahead stores future times (consumptions, entries, opening a bottle) | The server caps every `client_created_at` at its now (`validate_client_created_at`), so no record is ever dated in the future; the bottle's own cap (`_reading_time`) folds into it (T273) |
+| Correcting an existing lot: the hook `useUpdateStockLot` and `PATCH /api/stock/{id}/lots/{lot}/` exist, no screen uses them | Removed: "a lot is deleted, not edited". The hook and its tests go, and the lot endpoint stops accepting PATCH (T270) |
