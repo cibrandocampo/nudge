@@ -134,9 +134,11 @@ export function mockApiRoute(page, { method, urlPattern, status, body, times = I
 /**
  * Set up a 412 conflict on a routine rename and leave the test with the
  * ConflictModal open. The modal only surfaces for mutations replayed by
- * the sync worker (online 412s throw ConflictError directly); to reach
- * that state we go offline, enqueue the rename, come back online under
- * a 412 mock, and wait for the queue entry to enter `conflict` status.
+ * the sync worker (online 412s throw ConflictError directly). Editing is
+ * online-only since #258, so only a rename an older version queued can get
+ * there: the helper writes that entry into the queue's IndexedDB store, as
+ * the older version left it, then comes back online under a 412 mock and
+ * waits for the entry to enter `conflict` status.
  *
  * Returns the cleanup function for the mock so the caller can release
  * the route before replaying against the real backend (overwrite path).
@@ -150,22 +152,37 @@ export async function openConflictOnRoutineRename(
   { newName = `conflict-${Date.now()}` } = {},
 ) {
   await page.goto(`/routines/${routineId}`)
-  // T182 turned the routine-detail "Edit" pencil from a `<Link>` into a
-  // `<button>` so it can show an offline-locked toast. The element is
-  // still labelled "Edit"; only the role changed from link to button.
-  await page.getByRole('button', { name: 'Edit' }).click()
-  await page.waitForURL(new RegExp(`/routines/${routineId}/edit$`))
-
-  // Take the page offline so the Save click enqueues instead of hitting
-  // the backend directly. A direct 412 online would throw ConflictError
-  // and never reach the sync worker's queue path where ConflictOrchestrator
-  // picks the entry up.
   await goOffline(page, context)
-
-  const nameInput = page.getByPlaceholder(/change water filter/i)
-  await nameInput.clear()
-  await nameInput.fill(newName)
-  await page.getByRole('button', { name: 'Save' }).click()
+  await page.evaluate(
+    ({ id, name }) =>
+      new Promise((resolve, reject) => {
+        const open = indexedDB.open('nudge-offline')
+        open.onerror = () => reject(open.error)
+        open.onsuccess = () => {
+          const entry = {
+            id: crypto.randomUUID(),
+            method: 'PATCH',
+            endpoint: `/routines/${id}/`,
+            body: { name },
+            resourceKey: `routine:${id}`,
+            labelKey: 'offline.label.updateRoutine',
+            labelArgs: { name },
+            rollbackType: 'updateRoutine',
+            rollbackArgs: { routineId: id },
+            ifUnmodifiedSince: new Date(0).toISOString(),
+            createdAt: new Date().toISOString(),
+            status: 'pending',
+            retryCount: 0,
+            nextAttemptAt: null,
+          }
+          const tx = open.result.transaction('mutations', 'readwrite')
+          tx.objectStore('mutations').put(entry, entry.id)
+          tx.oncomplete = () => resolve()
+          tx.onerror = () => reject(tx.error)
+        }
+      }),
+    { id: Number(routineId), name: newName },
+  )
 
   // Arm the 412 mock before coming online so the first sync attempt
   // collides deterministically.

@@ -6,6 +6,8 @@ import { restoreMatching, snapshotMatching } from './_optimisticHelpers'
 // T114 — The optimistic patches every `['stock-consumptions', …]`
 // query. Reverting the exact pre-patch fields would require persisting
 // per-query snapshots; invalidate the prefix instead.
+// Kept for edits queued before this action became online-only (#258): they can still be
+// discarded from the pending panel.
 registerRollback('updateConsumption', (qc, _args) => {
   qc.invalidateQueries({ queryKey: ['stock-consumptions'] })
 })
@@ -31,12 +33,9 @@ function patchPages(prev, id, fields) {
 export function useUpdateConsumption() {
   const qc = useQueryClient()
   return useOfflineMutation({
-    resourceKey: ({ consumptionId }) => `consumption:${consumptionId}`,
-    label: ({ stockName }) => ({
-      key: 'offline.label.updateConsumption',
-      args: { stockName: stockName ?? '?' },
-    }),
-    rollback: ({ consumptionId }) => ({ type: 'updateConsumption', args: { consumptionId } }),
+    // Creating, editing and deleting need the server: only completing a routine and consuming
+    // stock queue offline (#258).
+    queueable: false,
     request: ({ consumptionId, patch, updatedAt }) => ({
       method: 'PATCH',
       path: `/stock-consumptions/${consumptionId}/`,

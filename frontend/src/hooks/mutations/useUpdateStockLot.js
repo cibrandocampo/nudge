@@ -6,6 +6,8 @@ import { restoreKeys, snapshotKeys } from './_optimisticHelpers'
 // T114 — Patches a single lot inside `stock.lots`; reverting the exact
 // pre-patch fields would require persisting per-lot snapshots.
 // Invalidate so the next refetch reconciles.
+// Kept for edits queued before this action became online-only (#258): they can still be
+// discarded from the pending panel.
 registerRollback('updateStockLot', (qc, { stockId }) => {
   const id = Number(stockId)
   qc.invalidateQueries({ queryKey: ['stock'] })
@@ -21,12 +23,9 @@ registerRollback('updateStockLot', (qc, { stockId }) => {
 export function useUpdateStockLot() {
   const qc = useQueryClient()
   return useOfflineMutation({
-    resourceKey: ({ stockId, lotId }) => `stock:${stockId}:lot:${lotId}`,
-    label: ({ stockName }) => ({
-      key: 'offline.label.updateStockLot',
-      args: { stockName: stockName ?? '?' },
-    }),
-    rollback: ({ stockId, lotId }) => ({ type: 'updateStockLot', args: { stockId, lotId } }),
+    // Creating, editing and deleting need the server: only completing a routine and consuming
+    // stock queue offline (#258).
+    queueable: false,
     request: ({ stockId, lotId, patch, updatedAt }) => ({
       method: 'PATCH',
       path: `/stock/${stockId}/lots/${lotId}/`,

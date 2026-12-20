@@ -5,6 +5,8 @@ import { restoreKeys, snapshotKeys } from './_optimisticHelpers'
 
 // T114 — Patches an arbitrary subset of the stock; invalidate the
 // touched queries so the next refetch reconciles.
+// Kept for edits queued before this action became online-only (#258): they can still be
+// discarded from the pending panel.
 registerRollback('updateStock', (qc, { stockId }) => {
   const id = Number(stockId)
   qc.invalidateQueries({ queryKey: ['stock'] })
@@ -22,12 +24,9 @@ registerRollback('updateStock', (qc, { stockId }) => {
 export function useUpdateStock() {
   const qc = useQueryClient()
   return useOfflineMutation({
-    resourceKey: ({ stockId }) => `stock:${stockId}`,
-    label: ({ stockName }) => ({
-      key: 'offline.label.updateStock',
-      args: { name: stockName ?? '?' },
-    }),
-    rollback: ({ stockId }) => ({ type: 'updateStock', args: { stockId } }),
+    // Creating, editing and deleting need the server: only completing a routine and consuming
+    // stock queue offline (#258).
+    queueable: false,
     request: ({ stockId, patch, updatedAt }) => ({
       method: 'PATCH',
       path: `/stock/${stockId}/`,

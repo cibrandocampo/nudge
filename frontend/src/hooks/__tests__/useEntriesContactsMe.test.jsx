@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { OfflineError } from '../../api/errors'
 import { mockNetworkError } from '../../test/mocks/handlers'
 import { server } from '../../test/mocks/server'
 import { clear } from '../../offline/queue'
@@ -194,15 +195,20 @@ describe('entry/consumption/me/contact mutations', () => {
     expect(cached.pages[0].items).toEqual([{ id: 1, notes: 'new' }])
   })
 
-  it('useUpdateEntry invalidates when queued offline', async () => {
+  it('useUpdateEntry is online-only: offline it rejects and puts the note back (#258)', async () => {
     server.use(mockNetworkError('patch', '/entries/1/'))
-    const { result } = renderWith(() => useUpdateEntry())
-
-    let returned
-    await act(async () => {
-      returned = await result.current.mutateAsync({ entryId: 1, patch: { notes: 'x' } })
+    const { result, qc } = renderWith(() => useUpdateEntry())
+    qc.setQueryData(['entries', {}], {
+      pages: [{ items: [{ id: 1, notes: 'old' }], next: null, page: 1 }],
+      pageParams: [1],
     })
-    expect(returned).toEqual({ __queued: true })
+
+    let error
+    await act(async () => {
+      error = await result.current.mutateAsync({ entryId: 1, patch: { notes: 'x' } }).catch((err) => err)
+    })
+    expect(error).toBeInstanceOf(OfflineError)
+    expect(qc.getQueryData(['entries', {}]).pages[0].items).toEqual([{ id: 1, notes: 'old' }])
   })
 
   it('useUpdateConsumption merges the response into the paged cache', async () => {
@@ -224,15 +230,18 @@ describe('entry/consumption/me/contact mutations', () => {
     expect(qc.getQueryData(['stock-consumptions', { stock: '3' }]).pages[0].items).toEqual([{ id: 5, notes: 'new' }])
   })
 
-  it('useUpdateConsumption invalidates when queued offline', async () => {
+  it('useUpdateConsumption is online-only: offline it rejects and puts the note back (#258)', async () => {
     server.use(mockNetworkError('patch', '/stock-consumptions/5/'))
-    const { result } = renderWith(() => useUpdateConsumption())
+    const { result, qc } = renderWith(() => useUpdateConsumption())
+    const key = ['stock-consumptions', { stock: '3' }]
+    qc.setQueryData(key, { pages: [{ items: [{ id: 5, notes: 'old' }], next: null, page: 1 }], pageParams: [1] })
 
-    let returned
+    let error
     await act(async () => {
-      returned = await result.current.mutateAsync({ consumptionId: 5, patch: { notes: 'x' } })
+      error = await result.current.mutateAsync({ consumptionId: 5, patch: { notes: 'x' } }).catch((err) => err)
     })
-    expect(returned).toEqual({ __queued: true })
+    expect(error).toBeInstanceOf(OfflineError)
+    expect(qc.getQueryData(key).pages[0].items).toEqual([{ id: 5, notes: 'old' }])
   })
 
   it('useUpdateMe merges the response into the me cache', async () => {

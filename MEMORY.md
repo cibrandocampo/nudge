@@ -58,6 +58,10 @@ them.
   predict the next due date by the interval phase (`intervalHoursAfterLog`, `entry_count`).
   A write queued for any `OfflineError` sets reachability false at once (#254): one 502 is below
   `SERVER_ERROR_THRESHOLD`, so the caller's invalidations would refetch the copy from before it.
+  **Only completing a routine and consuming stock queue offline** (#258, the user's rule): creating,
+  editing and deleting are `queueable: false`. Their `registerRollback` and `offline.label.*` stay for
+  entries an older version queued. A bottle's level is the one queued write with `If-Unmodified-Since`.
+  E2E `openConflictOnRoutineRename` writes such a legacy entry into IndexedDB to reach `ConflictModal`.
 - **Audience and accessibility** (UX audit, 2026-11-18): users are the account owner and family,
   older people included, and the general public; **WCAG 2.2 AA is mandatory**, 44–48 px targets a
   usability goal. Status colours are teal / amber / crimson: an equal-luminance red and amber

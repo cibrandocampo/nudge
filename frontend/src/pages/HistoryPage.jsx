@@ -13,6 +13,7 @@ import { useUpdateConsumption } from '../hooks/mutations/useUpdateConsumption'
 import { useUpdateEntry } from '../hooks/mutations/useUpdateEntry'
 import { useToast } from '../components/useToast'
 import cx from '../utils/cx'
+import { errorToastMessage } from '../utils/errors'
 import { groupEntriesByDate, effectiveDate } from '../utils/historyGroups'
 import forms from '../styles/forms.module.css'
 import layout from '../styles/layout.module.css'
@@ -136,8 +137,10 @@ export default function HistoryPage() {
       await mutation.mutateAsync(vars)
       setEditingNote(null)
       showToast({ type: 'success', message: t('history.savedNote') })
-    } catch {
+    } catch (err) {
       setEditingNote(null)
+      // Online-only (#258): with the server down the note is not saved, so say so.
+      showToast({ type: 'error', message: errorToastMessage(err, t) })
     }
   }
 

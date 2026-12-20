@@ -8,6 +8,8 @@ import { restoreKeys, snapshotKeys } from './_optimisticHelpers'
 // id isn't determinable from `vars`, so we can't pinpoint the temp row
 // from the inverse. Invalidate the parent stock + the lot list so a
 // refetch reconciles. Offline the temp lot stays visible until reconnect.
+// Kept for edits queued before this action became online-only (#258): they can still be
+// discarded from the pending panel.
 registerRollback('createStockLot', (qc, { stockId }) => {
   const id = Number(stockId)
   qc.invalidateQueries({ queryKey: ['stock'] })
@@ -25,12 +27,9 @@ registerRollback('createStockLot', (qc, { stockId }) => {
 export function useCreateStockLot() {
   const qc = useQueryClient()
   return useOfflineMutation({
-    resourceKey: ({ stockId }) => `stock:${stockId}`,
-    label: ({ stockName, quantity }) => ({
-      key: 'offline.label.createStockLot',
-      args: { stockName: stockName ?? '?', qty: quantity },
-    }),
-    rollback: ({ stockId }) => ({ type: 'createStockLot', args: { stockId } }),
+    // Creating, editing and deleting need the server: only completing a routine and consuming
+    // stock queue offline (#258).
+    queueable: false,
     request: ({ stockId, quantity, expiryDate, lotNumber, serialNumber, rawScan }) => ({
       method: 'POST',
       path: `/stock/${stockId}/lots/`,

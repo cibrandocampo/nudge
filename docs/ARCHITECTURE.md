@@ -429,7 +429,7 @@ Every mutation the user triggers can fail because the network is missing, captiv
 
 `useOfflineMutation` is the only producer. Consumers (`useQueueEntries`, `PendingBadge`, `SyncStatusBadge`, `ConflictOrchestrator`) subscribe to a native `EventTarget` that emits `change` on every write, so the UI reacts without polling. Cross-tab synchronisation is out of scope — we assume one active tab per user.
 
-`queueable: false` is the escape hatch for mutations that must NOT queue: settings save, password change, push subscribe/unsubscribe. On `OfflineError` they re-throw so the caller can render a *Requires connection* prompt instead of silently enqueueing.
+**Only two kinds of action queue** (#258): completing a routine (and undoing it) and consuming stock (a consumption, its undo, opening, emptying or gauging a bottle). Creating, editing and deleting are online-only (`queueable: false`): routines, products, lots, history entries and consumptions, as well as settings, password, contacts, categories and push. On `OfflineError` they re-throw, the optimistic update is undone and the caller shows *Action not available offline*. Of the queued ones, only a bottle's level sends `If-Unmodified-Since` (a shared bottle set by someone else meanwhile is a conflict), so `ConflictModal` shows for it and for edits an older version queued, which stay in IndexedDB after an upgrade (their rollbacks and labels stay registered so they can still be discarded).
 
 A write that goes to the queue also flips reachability to unreachable at once (`useOfflineMutation`, #254), although a 502/503/504 otherwise counts only after `SERVER_ERROR_THRESHOLD` (2) in a row: its `onSuccess` invalidations would refetch, and the service worker would answer with its copy from before the write.
 

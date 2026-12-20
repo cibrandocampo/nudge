@@ -11,6 +11,8 @@ import { restoreKeys, snapshotKeys } from './_optimisticHelpers'
  * fall back to invalidating the related queries so the next refetch
  * (online) reconciles.
  */
+// Kept for edits queued before this action became online-only (#258): they can still be
+// discarded from the pending panel.
 registerRollback('deleteRoutine', (qc, { routineId }) => {
   const id = Number(routineId)
   const detail = qc.getQueryData(['routine', id])
@@ -42,12 +44,9 @@ registerRollback('deleteRoutine', (qc, { routineId }) => {
 export function useDeleteRoutine() {
   const qc = useQueryClient()
   return useOfflineMutation({
-    resourceKey: ({ routineId }) => `routine:${routineId}`,
-    label: ({ routineName }) => ({
-      key: 'offline.label.deleteRoutine',
-      args: { name: routineName ?? '?' },
-    }),
-    rollback: ({ routineId }) => ({ type: 'deleteRoutine', args: { routineId } }),
+    // Creating, editing and deleting need the server: only completing a routine and consuming
+    // stock queue offline (#258).
+    queueable: false,
     request: ({ routineId, updatedAt }) => ({
       method: 'DELETE',
       path: `/routines/${routineId}/`,
