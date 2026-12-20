@@ -101,7 +101,6 @@ export default function OpenContainers({ stock }) {
         levelName: t(levelKey(level)),
         containerId: bottle.id,
         level,
-        updatedAt: bottle.updated_at,
       })
       .catch(fail)
 

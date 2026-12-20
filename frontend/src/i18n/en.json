@@ -533,6 +533,8 @@
   "errors.insufficientStock": "Not enough stock ({{required}} needed, {{available}} available).",
   "errors.lotUnavailable": "This batch is no longer available.",
   "errors.lotExpired": "This batch has expired and can't be used.",
+  "errors.levelOutdated": "Not saved: a newer level was set for this bottle.",
+  "errors.containerFinished": "This bottle was already finished.",
   "errors.routineConsumption": "A routine logged this use: undo it from the routine.",
   "toast.error.generic": "Something went wrong",
   "toast.success.generic": "Done",

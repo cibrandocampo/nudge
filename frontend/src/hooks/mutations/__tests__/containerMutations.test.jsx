@@ -154,7 +154,7 @@ describe('useOpenContainer', () => {
 })
 
 describe('useSetContainerLevel', () => {
-  it('patches the level with the bottle as precondition', async () => {
+  it('patches the level with the time it was taken, and no precondition', async () => {
     let request
     server.use(
       http.patch(`${BASE}/stock/7/containers/11/`, async ({ request: req }) => {
@@ -163,17 +163,14 @@ describe('useSetContainerLevel', () => {
       }),
     )
     const { result, qc } = setup(() => useSetContainerLevel())
+    const before = Date.now()
     await act(async () => {
-      await result.current.mutateAsync({
-        stockId: 7,
-        containerId: 11,
-        level: 1,
-        updatedAt: '2026-12-01T10:00:00Z',
-      })
+      await result.current.mutateAsync({ stockId: 7, containerId: 11, level: 1 })
     })
-    expect(request.body).toMatchObject({ level: 1 })
-    expect(request.body).not.toHaveProperty('label')
-    expect(request.since).toBe(new Date('2026-12-01T10:00:00Z').toUTCString())
+    expect(Object.keys(request.body).sort()).toEqual(['client_created_at', 'level'])
+    expect(request.body.level).toBe(1)
+    expect(Date.parse(request.body.client_created_at)).toBeGreaterThanOrEqual(before)
+    expect(request.since).toBeNull()
     expect(qc.getQueryData(['stock', 7]).open_containers[0].level).toBe(1)
   })
 
@@ -187,33 +184,30 @@ describe('useSetContainerLevel', () => {
         levelName: '¼',
         containerId: 11,
         level: 1,
-        label: 'Home',
       })
     })
     const cached = qc.getQueryData(['stock', 7])
-    expect(cached.open_containers[0]).toMatchObject({ level: 1, label: 'Home' })
+    expect(cached.open_containers[0]).toMatchObject({ level: 1 })
     expect(cached.remaining_quarters).toBe(9)
     expect(qc.getQueryData(['stock'])[1]).toEqual({ id: 8, name: 'Other' })
     const [entry] = await list()
     expect(entry.labelArgs).toEqual({ name: 'Eye drops', level: '¼' })
   })
 
-  it('puts the level back when the bottle changed meanwhile (412)', async () => {
+  it('puts the level back and reloads when a later reading was taken (level_outdated)', async () => {
     server.use(
       http.patch(`${BASE}/stock/7/containers/11/`, () =>
-        HttpResponse.json({ error: 'conflict', current: stock() }, { status: 412 }),
+        HttpResponse.json({ code: 'level_outdated' }, { status: 409 }),
       ),
     )
     const { result, qc } = setup(() => useSetContainerLevel())
     let error
     await act(async () => {
-      await result.current
-        .mutateAsync({ stockId: 7, containerId: 11, level: 1, updatedAt: '2020-01-01T00:00:00Z' })
-        .catch((err) => {
-          error = err
-        })
+      await result.current.mutateAsync({ stockId: 7, containerId: 11, level: 1 }).catch((err) => {
+        error = err
+      })
     })
-    expect(error).toBeDefined()
+    expect(error.body).toEqual({ code: 'level_outdated' })
     expect(qc.getQueryData(['stock', 7]).open_containers[0].level).toBe(3)
     expect(qc.getQueryState(['stock', 7]).isInvalidated).toBe(true)
   })

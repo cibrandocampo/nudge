@@ -533,6 +533,8 @@
   "errors.insufficientStock": "Non hai stock dabondo (precisa {{required}}, dispoñible {{available}}).",
   "errors.lotUnavailable": "O lote xa non está dispoñible.",
   "errors.lotExpired": "Este lote caducou e non se pode usar.",
+  "errors.levelOutdated": "Non se gardou: hai unha lectura máis recente deste frasco.",
+  "errors.containerFinished": "Este frasco xa estaba rematado.",
   "errors.routineConsumption": "Este uso rexistrouno unha rutina: desfaino dende a rutina.",
   "toast.error.generic": "Algo fallou",
   "toast.success.generic": "Feito",

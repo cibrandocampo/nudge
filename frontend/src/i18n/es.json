@@ -533,6 +533,8 @@
   "errors.insufficientStock": "No hay stock suficiente (necesario {{required}}, disponible {{available}}).",
   "errors.lotUnavailable": "El lote ya no está disponible.",
   "errors.lotExpired": "Este lote ha caducado y no se puede usar.",
+  "errors.levelOutdated": "No se guardó: hay una lectura más reciente de este frasco.",
+  "errors.containerFinished": "Este frasco ya estaba terminado.",
   "errors.routineConsumption": "Este uso lo registró una rutina: deshazlo desde la rutina.",
   "toast.error.generic": "Algo salió mal",
   "toast.success.generic": "Listo",

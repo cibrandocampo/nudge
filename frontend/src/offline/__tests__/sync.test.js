@@ -177,6 +177,33 @@ describe('offline sync worker', () => {
     expect(all.find((e) => e.id === 'ok')).toBeUndefined()
   })
 
+  it('a level reading refused as outdated ends in error with its code, not retried', async () => {
+    const qc = fakeQueryClient()
+    initSyncWorker(qc)
+    let calls = 0
+    server.use(
+      http.patch(`${BASE}/stock/7/containers/11/`, () => {
+        calls += 1
+        return HttpResponse.json({ code: 'level_outdated' }, { status: 409 })
+      }),
+    )
+
+    await enqueue(
+      pendingEntry({
+        method: 'PATCH',
+        endpoint: '/stock/7/containers/11/',
+        resourceKey: 'stock:7',
+        body: { level: 1 },
+      }),
+    )
+    await processQueue()
+
+    const [entry] = await list()
+    expect(entry.status).toBe('error')
+    expect(entry.errorMessage).toBe('level_outdated')
+    expect(calls).toBe(1)
+  })
+
   it('keeps the code and body of a 422 insufficient_stock and does not retry it', async () => {
     const qc = fakeQueryClient()
     initSyncWorker(qc)

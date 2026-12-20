@@ -10,6 +10,8 @@ const ERROR_CODE_I18N_KEYS = {
   lot_unavailable: 'errors.lotUnavailable',
   lot_expired: 'errors.lotExpired',
   routine_consumption: 'errors.routineConsumption',
+  level_outdated: 'errors.levelOutdated',
+  container_finished: 'errors.containerFinished',
 }
 
 /**

@@ -82,6 +82,26 @@ describe('queueErrorMessage', () => {
     expect(t).toHaveBeenCalledWith('errors.insufficientStock', {})
   })
 
+  it('translates a queued bottle reading refused as outdated', () => {
+    const t = vi.fn((key) => key)
+    expect(queueErrorMessage({ errorMessage: 'level_outdated' }, t)).toBe('errors.levelOutdated')
+  })
+
+  it('translates a bottle reading refused as outdated in a toast', () => {
+    const t = vi.fn((key) => key)
+    expect(errorToastMessage({ body: { code: 'level_outdated' } }, t)).toBe('errors.levelOutdated')
+  })
+
+  it('translates a queued action on a bottle already finished', () => {
+    const t = vi.fn((key) => key)
+    expect(queueErrorMessage({ errorMessage: 'container_finished' }, t)).toBe('errors.containerFinished')
+  })
+
+  it('translates an action on a bottle already finished in a toast', () => {
+    const t = vi.fn((key) => key)
+    expect(errorToastMessage({ body: { code: 'container_finished' } }, t)).toBe('errors.containerFinished')
+  })
+
   it('shows an unmapped message as stored, untranslated', () => {
     const t = vi.fn((key) => key)
     expect(queueErrorMessage({ errorMessage: 'HTTP 400' }, t)).toBe('HTTP 400')

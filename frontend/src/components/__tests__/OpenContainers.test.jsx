@@ -102,7 +102,7 @@ describe('OpenContainers', () => {
     expect(screen.queryByTestId('open-container-button')).not.toBeInTheDocument()
   })
 
-  it('sets a level from the gauge, with the bottle as precondition', async () => {
+  it('sets a level from the gauge, with the time it was taken and no precondition', async () => {
     let request
     server.use(
       http.patch(`${BASE}/stock/7/containers/11/`, async ({ request: req }) => {
@@ -114,15 +114,22 @@ describe('OpenContainers', () => {
     screen.getByRole('slider').focus()
     await user.keyboard('{ArrowLeft}')
     await waitFor(() => expect(request?.body.level).toBe(2))
-    expect(request.since).toBe(new Date('2026-12-01T10:00:00Z').toUTCString())
+    expect(request.since).toBeNull()
+    expect(Date.parse(request.body.client_created_at)).toBeLessThanOrEqual(Date.now())
   })
 
-  it('shows an error when a level change is refused', async () => {
-    server.use(http.patch(`${BASE}/stock/7/containers/11/`, () => HttpResponse.json({}, { status: 409 })))
+  it('says so when a later reading of the bottle was taken', async () => {
+    server.use(
+      http.patch(`${BASE}/stock/7/containers/11/`, () =>
+        HttpResponse.json({ code: 'level_outdated' }, { status: 409 }),
+      ),
+    )
     const { user } = renderList()
     screen.getByRole('slider').focus()
     await user.keyboard('{ArrowLeft}')
-    expect(await screen.findByTestId('toast-error')).toBeInTheDocument()
+    expect(await screen.findByTestId('toast-error')).toHaveTextContent(
+      'Not saved: a newer level was set for this bottle.',
+    )
   })
 
   it('opens a bottle with a label and offers Undo', async () => {
