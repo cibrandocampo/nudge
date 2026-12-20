@@ -136,7 +136,11 @@ docker compose -f dev/docker-compose.yml --env-file .env exec celery celery -A n
 
 ## Regenerate PWA icons
 
-The PWA icons are generated from `frontend/public/icons/source.svg`. To regenerate
+The PWA icons are generated from `frontend/public/icons/source.svg` with the settings in
+`frontend/pwa-assets.config.js` (the padded Android and iOS icons use the dark background). The
+monochrome notification badge, `badge.svg`, is drawn by hand. The landing page (`site/public/`)
+and the e-mail logo (`backend/apps/users/email_assets/logo.png`) are copies of `pwa-512x512.png`,
+`favicon.ico` and `pwa-192x192.png`. To regenerate
 them after modifying the SVG source:
 
 ```bash
