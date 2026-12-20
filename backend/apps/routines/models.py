@@ -655,6 +655,9 @@ class OpenContainer(models.Model):
     label = models.CharField(max_length=40, blank=True)
     opened_on = models.DateField()
     level = models.PositiveSmallIntegerField(choices=Level.choices, default=Level.FULL)
+    # When the level shown was taken, by the clock of the device that took it: a reading taken
+    # earlier than this one is refused, whatever order the readings reach the server in.
+    level_set_at = models.DateTimeField(default=timezone.now)
     # Snapshot of the lot the bottle came from: the lot row may be emptied and
     # deleted, the bottle still has the expiry printed on it.
     lot_number = models.CharField(max_length=100, blank=True)

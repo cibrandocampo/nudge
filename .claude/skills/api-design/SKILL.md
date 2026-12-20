@@ -92,6 +92,10 @@ rows to prove there is no N+1.
   `{"error": "conflict", "current": <resource>}` when it changed (the client opens its conflict flow),
   and 400 `{"error": "Invalid If-Unmodified-Since header"}` for a malformed date. These four
   middleware/mixin bodies use `error`, not the `detail` + `code` shape of the domain errors.
+- A value that is a reading rather than an edit is decided by **event time**, not by a
+  precondition: a bottle's level (`PATCH /api/stock/{id}/containers/{cid}/`) is refused with 409
+  `{"code": "level_outdated"}` when its `client_created_at` is earlier than the bottle's
+  `level_set_at`, so a reading queued offline cannot overwrite one taken later.
 
 ## Auth
 

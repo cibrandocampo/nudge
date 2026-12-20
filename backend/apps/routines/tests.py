@@ -6275,6 +6275,34 @@ class StockCategoryMigrationTest(TransactionTestCase):
         self.assertEqual(kept, {coded.pk, plain.pk, bottle.pk})
 
 
+class OpenContainerLevelSetAtMigrationTest(TransactionTestCase):
+    """0026 gives the bottles that existed before their last change as the level's time."""
+
+    before = [("routines", "0025_stock_category_backfill")]
+    after = [("routines", "0026_opencontainer_level_set_at")]
+
+    def tearDown(self):
+        executor = MigrationExecutor(connection)
+        executor.loader.build_graph()
+        executor.migrate(executor.loader.graph.leaf_nodes())
+
+    def _migrate(self, target):
+        executor = MigrationExecutor(connection)
+        executor.migrate(target)
+        return MigrationExecutor(connection).loader.project_state(target).apps
+
+    def test_an_existing_bottle_takes_its_last_change(self):
+        owner = User.objects.create_user(username="mig-lvl", password="pw", email="mig-lvl@example.com")
+        apps = self._migrate(self.before)
+        stock = apps.get_model("routines", "Stock").objects.create(user_id=owner.id, name="Drops", kind="container")
+        OldContainer = apps.get_model("routines", "OpenContainer")
+        bottle = OldContainer.objects.create(stock=stock, opened_on=date.today())
+        changed = timezone.now() - timedelta(days=3)
+        OldContainer.objects.filter(pk=bottle.pk).update(updated_at=changed)
+        apps = self._migrate(self.after)
+        self.assertEqual(apps.get_model("routines", "OpenContainer").objects.get(pk=bottle.pk).level_set_at, changed)
+
+
 class StockRegulatoryLinkTests(APITestCase):
     def setUp(self):
         self.user = make_user()
@@ -7327,30 +7355,96 @@ class ContainerActionsTest(APITestCase):
         container = self._open_one()
         self.assertEqual(self.client.patch(self._url(container.id), {"level": 5}, format="json").status_code, 400)
 
-    def test_a_stale_edit_gets_412_with_the_current_stock(self):
-        container = self._open_one()
-        response = self.client.patch(
-            self._url(container.id), {"level": 2}, format="json", HTTP_IF_UNMODIFIED_SINCE=self.STALE_HEADER
-        )
-        self.assertEqual(response.status_code, 412)
-        self.assertEqual(response.json()["current"]["id"], self.stock.id)
-        container.refresh_from_db()
-        self.assertEqual(container.level, 4)
+    def _set_level(self, container, level, at=None, **extra):
+        body = {"level": level}
+        if at is not None:
+            body["client_created_at"] = at.isoformat()
+        return self.client.patch(self._url(container.id), body, format="json", **extra)
 
-    def test_a_fresh_precondition_passes(self):
+    def test_opening_sets_when_the_level_was_taken(self):
+        make_lot(self.stock, quantity=1)
+        at = timezone.now() - timedelta(hours=2)
+        response = self._open(client_created_at=at.isoformat())
+        self.assertEqual(OpenContainer.objects.get(pk=response.json()["container_id"]).level_set_at, at)
+
+    def test_a_reading_taken_before_the_current_one_is_refused(self):
+        # Taken offline at 10:00, synced after someone set the bottle at 10:05.
         container = self._open_one()
-        header = "Wed, 01 Jan 2099 00:00:00 GMT"
-        response = self.client.patch(
-            self._url(container.id), {"level": 2}, format="json", HTTP_IF_UNMODIFIED_SINCE=header
-        )
+        now = timezone.now()
+        self.assertEqual(self._set_level(container, 2, now).status_code, 200)
+        response = self._set_level(container, 3, now - timedelta(minutes=5))
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json(), {"code": "level_outdated"})
+        container.refresh_from_db()
+        self.assertEqual((container.level, container.level_set_at), (2, now))
+        self.assertEqual(self._readings(), ["8.0", "6.0"])
+
+    def test_a_reading_taken_later_wins_whatever_order_it_arrives_in(self):
+        container = self._open_one()
+        now = timezone.now()
+        self._set_level(container, 3, now - timedelta(minutes=5))
+        self.assertEqual(self._set_level(container, 1, now).status_code, 200)
+        container.refresh_from_db()
+        self.assertEqual((container.level, container.level_set_at), (1, now))
+
+    def test_a_reading_taken_at_the_same_time_is_accepted(self):
+        container = self._open_one()
+        at = container.level_set_at
+        self.assertEqual(self._set_level(container, 2, at).status_code, 200)
+
+    def test_a_reading_without_its_time_is_taken_now(self):
+        container = self._open_one()
+        before = timezone.now()
+        self.assertEqual(self._set_level(container, 2).status_code, 200)
+        container.refresh_from_db()
+        self.assertGreaterEqual(container.level_set_at, before)
+
+    def test_a_reading_from_a_clock_running_ahead_counts_as_now(self):
+        container = self._open_one()
+        before = timezone.now()
+        self.assertEqual(self._set_level(container, 2, before + timedelta(days=1)).status_code, 200)
+        container.refresh_from_db()
+        self.assertLessEqual(container.level_set_at, timezone.now())
+        self.assertGreaterEqual(container.level_set_at, before)
+        # Someone else's reading a moment later is not blocked by the future time.
+        self.assertEqual(self._set_level(container, 1, timezone.now()).status_code, 200)
+
+    def test_opening_with_a_clock_running_ahead_does_not_block_the_next_reading(self):
+        make_lot(self.stock, quantity=2)
+        ahead = timezone.now() + timedelta(days=1)
+        container_id = self._open(client_created_at=ahead.isoformat()).json()["container_id"]
+        container = OpenContainer.objects.get(pk=container_id)
+        self.assertLessEqual(container.level_set_at, timezone.now())
+        self.assertEqual(self._set_level(container, 2).status_code, 200)
+
+    def test_the_precondition_header_is_not_read(self):
+        container = self._open_one()
+        response = self._set_level(container, 2, HTTP_IF_UNMODIFIED_SINCE=self.STALE_HEADER)
         self.assertEqual(response.status_code, 200)
 
-    def test_a_malformed_precondition_is_a_400(self):
+    def test_a_label_change_alone_keeps_when_the_level_was_taken(self):
         container = self._open_one()
-        response = self.client.patch(
-            self._url(container.id), {"level": 2}, format="json", HTTP_IF_UNMODIFIED_SINCE="yesterday"
-        )
-        self.assertEqual(response.status_code, 400)
+        at = container.level_set_at
+        self.client.patch(self._url(container.id), {"label": "Bag"}, format="json")
+        container.refresh_from_db()
+        self.assertEqual((container.label, container.level_set_at), ("Bag", at))
+
+    def test_a_reading_by_whoever_shares_the_bottle_follows_the_same_rule(self):
+        container = self._open_one()
+        other = make_user(username="other")
+        self.stock.shared_with.add(other)
+        now = timezone.now()
+        self.client.force_authenticate(user=other)
+        self.assertEqual(self._set_level(container, 1, now).status_code, 200)
+        self.client.force_authenticate(user=self.user)
+        response = self._set_level(container, 3, now - timedelta(minutes=1))
+        self.assertEqual(response.json(), {"code": "level_outdated"})
+
+    def test_a_reading_on_a_finished_bottle_is_still_container_finished(self):
+        container = self._open_one()
+        self.client.post(self._url(container.id, "empty/"), {}, format="json")
+        response = self._set_level(container, 2, timezone.now() - timedelta(days=1))
+        self.assertEqual(response.json(), {"code": "container_finished"})
 
     def test_an_unknown_bottle_is_a_404(self):
         self.assertEqual(self.client.patch(self._url(9999), {"level": 2}, format="json").status_code, 404)
@@ -7420,6 +7514,8 @@ class ContainerActionsTest(APITestCase):
         container = self._open_one(sealed=0)
         level_at = timezone.now() - timedelta(hours=3)
         empty_at = timezone.now() - timedelta(hours=1)
+        # Opened before both: a reading taken before the bottle was opened would be refused.
+        OpenContainer.objects.filter(pk=container.pk).update(level_set_at=level_at - timedelta(hours=1))
         self.client.patch(
             self._url(container.id), {"level": 1, "client_created_at": level_at.isoformat()}, format="json"
         )
