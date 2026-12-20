@@ -7474,6 +7474,78 @@ class ContainerActionsTest(APITestCase):
         self.assertIsNotNone(container.finished_at)
         self.assertEqual(self._readings(), ["8.0", "4.0"])
 
+    def test_reopening_undoes_the_finish_and_its_reading(self):
+        container = self._open_one(sealed=1)
+        before = self._readings()
+        self.client.post(self._url(container.id, "empty/"), {}, format="json")
+        response = self.client.post(self._url(container.id, "reopen/"), {}, format="json")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([c["id"] for c in response.json()["open_containers"]], [container.id])
+        container.refresh_from_db()
+        self.assertIsNone(container.finished_at)
+        self.assertEqual(self._readings(), before)
+
+    def test_reopening_keeps_the_readings_of_other_moments(self):
+        container = self._open_one(sealed=1)
+        self.client.patch(self._url(container.id), {"level": 2}, format="json")
+        before = self._readings()
+        self.client.post(self._url(container.id, "empty/"), {}, format="json")
+        self.client.post(self._url(container.id, "reopen/"), {}, format="json")
+        self.assertEqual(self._readings(), before)
+        container.refresh_from_db()
+        self.assertEqual(container.level, 2)
+
+    def test_reopening_an_open_bottle_changes_nothing(self):
+        container = self._open_one(sealed=1)
+        before = self._readings()
+        response = self.client.post(self._url(container.id, "reopen/"), {}, format="json")
+        self.assertEqual(response.status_code, 200)
+        container.refresh_from_db()
+        self.assertIsNone(container.finished_at)
+        self.assertEqual(self._readings(), before)
+
+    def test_reopening_a_bottle_of_another_stock_is_a_404(self):
+        other = Stock.objects.create(user=self.user, name="Cream", kind=Stock.Kind.CONTAINER)
+        bottle = OpenContainer.objects.create(stock=other, opened_on=date.today(), finished_at=timezone.now())
+        response = self.client.post(self._url(bottle.id, "reopen/"), {}, format="json")
+        self.assertEqual(response.status_code, 404)
+        bottle.refresh_from_db()
+        self.assertIsNotNone(bottle.finished_at)
+
+    def test_a_guest_can_reopen_and_a_stranger_cannot(self):
+        container = self._open_one(sealed=1)
+        self.client.post(self._url(container.id, "empty/"), {}, format="json")
+        self.client.force_authenticate(user=make_user(username="stranger"))
+        self.assertEqual(self.client.post(self._url(container.id, "reopen/"), {}, format="json").status_code, 404)
+        guest = make_user(username="guest")
+        self.user.contacts.add(guest)
+        self.stock.shared_with.add(guest)
+        self.client.force_authenticate(user=guest)
+        self.assertEqual(self.client.post(self._url(container.id, "reopen/"), {}, format="json").status_code, 200)
+        container.refresh_from_db()
+        self.assertIsNone(container.finished_at)
+
+    def test_reopening_gives_back_the_run_out_estimate(self):
+        make_lot(self.stock, quantity=2)
+        container = OpenContainer.objects.create(stock=self.stock, opened_on=date.today(), level=2)
+        for days_ago, quarters in ((6, 12), (3, 11)):
+            LevelReading.objects.create(
+                stock=self.stock,
+                remaining_quarters=quarters,
+                recorded_by=self.user,
+                recorded_at=timezone.now() - timedelta(days=days_ago),
+            )
+        fields = ("estimated_depletion_date", "daily_consumption_own", "remaining_quarters")
+
+        def estimate(data):
+            return {f: data[f] for f in fields}
+
+        before = estimate(self.client.get(f"/api/stock/{self.stock.id}/").json())
+        emptied = estimate(self.client.post(self._url(container.id, "empty/"), {}, format="json").json())
+        self.assertNotEqual(emptied, before)
+        after = estimate(self.client.post(self._url(container.id, "reopen/"), {}, format="json").json())
+        self.assertEqual(after, before)
+
     def test_a_finished_bottle_cannot_be_edited(self):
         container = self._open_one()
         self.client.post(self._url(container.id, "empty/"), {}, format="json")

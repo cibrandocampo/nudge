@@ -445,6 +445,25 @@ class StockViewSet(OptimisticLockingMixin, viewsets.ModelViewSet):
                 logger.info("Stock %r: bottle finished (user %s).", stock.name, request.user.username)
         return self._stock_response(stock, container_id=container.id)
 
+    @action(detail=True, methods=["post"], url_path=r"containers/(?P<cid>[0-9]+)/reopen")
+    def reopen_container(self, request, pk=None, cid=None):
+        """Undo a finish. Idempotent: a bottle still open answers the stock as it is.
+
+        The reading the finish wrote (recorded at its `finished_at`) goes too: the
+        run-out estimate adds up every drop between readings, and that drop never
+        happened. No new reading: the bottle is back on the level it had.
+        """
+        stock = self.get_object()
+        with transaction.atomic():
+            container = self._open_container(stock, cid)
+            if container.finished_at is not None:
+                stock.level_readings.filter(recorded_at=container.finished_at).delete()
+                container.finished_at = None
+                container.save(update_fields=["finished_at", "updated_at"])
+                stock.save(update_fields=["updated_at"])
+                logger.info("Stock %r: bottle reopened (user %s).", stock.name, request.user.username)
+        return self._stock_response(stock, container_id=container.id)
+
     @action(detail=True, methods=["get"], url_path="regulatory")
     def regulatory(self, request, pk=None):
         """Everything known about the stock's medicine. Owner and guests alike."""
