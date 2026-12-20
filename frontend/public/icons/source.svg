@@ -1,16 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <!-- Background -->
+  <!-- The little n: the lowercase n of the wordmark, drawn in one round stroke,
+       and the yellow dot, its notification. -->
   <rect width="512" height="512" rx="96" fill="#1a1a2e"/>
-
-  <!-- Letter N (geometric paths, no font dependency) -->
-  <!-- Left vertical bar -->
-  <rect x="108" y="112" width="82" height="292" rx="6" fill="#e2e8f0"/>
-  <!-- Right vertical bar -->
-  <rect x="322" y="112" width="82" height="292" rx="6" fill="#e2e8f0"/>
-  <!-- Diagonal stroke -->
-  <polygon points="190,112 272,112 322,404 240,404" fill="#e2e8f0"/>
-
-  <!-- Notification dot: dark halo for visual separation, then yellow dot -->
-  <circle cx="394" cy="106" r="72" fill="#1a1a2e"/>
-  <circle cx="394" cy="106" r="58" fill="#FCD34D"/>
+  <g transform="translate(-19 0)">
+    <path d="M144 392 V250 A96 96 0 0 1 336 250 V392" fill="none" stroke="#e2e8f0" stroke-width="76" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="396" cy="126" r="48" fill="#FCD34D"/>
+  </g>
 </svg>

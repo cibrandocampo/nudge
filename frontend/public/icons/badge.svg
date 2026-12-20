@@ -1,8 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <!-- Letter N -->
-  <rect x="108" y="112" width="82" height="292" rx="6" fill="#ffffff"/>
-  <rect x="322" y="112" width="82" height="292" rx="6" fill="#ffffff"/>
-  <polygon points="190,112 272,112 322,404 240,404" fill="#ffffff"/>
-  <!-- Dot -->
-  <circle cx="394" cy="106" r="58" fill="#ffffff"/>
+  <!-- The little n in one colour, for the notification badge. -->
+  <g transform="translate(-19 0)">
+    <path d="M144 392 V250 A96 96 0 0 1 336 250 V392" fill="none" stroke="#ffffff" stroke-width="76" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="396" cy="126" r="48" fill="#ffffff"/>
+  </g>
 </svg>
