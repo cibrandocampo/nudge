@@ -6,6 +6,7 @@ from decimal import Decimal
 from math import floor
 from pathlib import Path
 from unittest.mock import patch
+from zoneinfo import ZoneInfo
 
 import requests
 from django.conf import settings
@@ -1311,16 +1312,6 @@ class StockLotViewSetTest(APITestCase):
         )
         self.assertEqual(response.status_code, 404)
 
-    def test_partial_update_lot(self):
-        lot = make_lot(self.stock, quantity=10)
-        response = self.client.patch(
-            f"/api/stock/{self.stock.id}/lots/{lot.id}/",
-            {"quantity": 7},
-        )
-        self.assertEqual(response.status_code, 200)
-        lot.refresh_from_db()
-        self.assertEqual(lot.quantity, 7)
-
     def test_delete_lot(self):
         lot = make_lot(self.stock, quantity=5)
         response = self.client.delete(f"/api/stock/{self.stock.id}/lots/{lot.id}/")
@@ -1541,35 +1532,6 @@ class StockLotSerialTest(APITestCase):
         )
         self.assertEqual(response.status_code, 201)
         self.assertEqual(self.stock.lots.get(lot_number="LOT-E").serial_number, "")
-
-    def test_patching_a_pack_does_not_flag_its_own_serial_as_duplicate(self):
-        """A lot is not a duplicate of itself.
-
-        Without the `exclude(pk=...)`, editing a pack's quantity while its
-        serial rides along in the payload would be rejected as already
-        registered — the row it collides with is the row being edited.
-        """
-        pack = StockLot.objects.create(stock=self.stock, quantity=1, serial_number="SN-SELF")
-        response = self.client.patch(
-            f"/api/stock/{self.stock.id}/lots/{pack.id}/",
-            {"quantity": 2, "serial_number": "SN-SELF"},
-            format="json",
-        )
-        self.assertEqual(response.status_code, 200)
-        pack.refresh_from_db()
-        self.assertEqual(pack.quantity, 2)
-        self.assertEqual(pack.serial_number, "SN-SELF")
-
-    def test_patching_a_pack_still_rejects_another_packs_serial(self):
-        StockLot.objects.create(stock=self.stock, quantity=1, serial_number="SN-TAKEN")
-        mine = StockLot.objects.create(stock=self.stock, quantity=1, serial_number="SN-MINE")
-        response = self.client.patch(
-            f"/api/stock/{self.stock.id}/lots/{mine.id}/",
-            {"serial_number": "SN-TAKEN"},
-            format="json",
-        )
-        self.assertEqual(response.status_code, 400)
-        self.assertIn("serial_number", response.json())
 
     def test_serializer_used_without_the_nested_route_skips_the_lookup(self):
         """The stock is only knowable from the URL.
@@ -4919,13 +4881,21 @@ class UpdatedAtFieldsTest(APITestCase):
         self.assertIn("updated_at", entries[0])
         self.assertIsNotNone(entries[0]["updated_at"])
 
-    def test_stock_patch_response_includes_lot_updated_at(self):
+    def test_stock_lot_post_response_includes_updated_at(self):
+        stock = make_stock(self.user)
+        response = self.client.post(f"/api/stock/{stock.id}/lots/", {"quantity": 8, "lot_number": "L-1"})
+        self.assertEqual(response.status_code, 201)
+        self.assertIsNotNone(response.json()["updated_at"])
+
+    def test_a_lot_cannot_be_edited(self):
+        # A lot is deleted, not edited: PATCH and PUT are not offered, and the lot stays as it was.
         stock = make_stock(self.user)
         lot = make_lot(stock, quantity=10, lot_number="L-1")
-        response = self.client.patch(f"/api/stock/{stock.id}/lots/{lot.id}/", {"quantity": 8})
-        self.assertEqual(response.status_code, 200)
-        self.assertIn("updated_at", response.json())
-        self.assertIsNotNone(response.json()["updated_at"])
+        for method in (self.client.patch, self.client.put):
+            response = method(f"/api/stock/{stock.id}/lots/{lot.id}/", {"quantity": 8}, format="json")
+            self.assertEqual(response.status_code, 405)
+        lot.refresh_from_db()
+        self.assertEqual(lot.quantity, 10)
 
     def test_stock_consumption_list_includes_updated_at(self):
         stock = make_stock(self.user)
@@ -5013,18 +4983,16 @@ class OptimisticLockingIntegrationTest(APITestCase):
         self.assertTrue(Stock.objects.filter(pk=stock.pk).exists())
 
     # StockLot
-    def test_patch_stock_lot_with_stale_header_returns_412(self):
+    def test_delete_stock_lot_with_stale_header_returns_412(self):
         stock = make_stock(self.user)
         lot = make_lot(stock, quantity=10, lot_number="L-1")
-        response = self.client.patch(
+        response = self.client.delete(
             f"/api/stock/{stock.id}/lots/{lot.id}/",
-            {"quantity": 5},
             HTTP_IF_UNMODIFIED_SINCE=self.STALE_HEADER,
         )
         self.assertEqual(response.status_code, 412)
         self.assertEqual(response.json()["error"], "conflict")
-        lot.refresh_from_db()
-        self.assertEqual(lot.quantity, 10)
+        self.assertTrue(StockLot.objects.filter(pk=lot.pk).exists())
 
     # RoutineEntry (notes PATCH)
     def test_patch_routine_entry_with_stale_header_returns_412(self):
@@ -5128,6 +5096,60 @@ class ClientCreatedAtTest(APITestCase):
         )
         self.assertEqual(response.status_code, 400)
         self.assertIn("client_created_at", response.json())
+
+    # ── a device clock running ahead ────────────────────────────────────────
+    def test_log_from_a_clock_running_ahead_is_dated_now(self):
+        routine = make_routine(self.user)
+        before = timezone.now()
+        response = self.client.post(
+            f"/api/routines/{routine.id}/log/",
+            {"client_created_at": (before + timedelta(days=1)).isoformat()},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 201)
+        stored = routine.entries.get().client_created_at
+        self.assertGreaterEqual(stored, before)
+        self.assertLessEqual(stored, timezone.now())
+
+    def test_consume_from_a_clock_running_ahead_is_dated_now(self):
+        stock = make_stock(self.user)
+        make_lot(stock, quantity=5)
+        before = timezone.now()
+        response = self.client.post(
+            f"/api/stock/{stock.id}/consume/",
+            {"quantity": 1, "client_created_at": (before + timedelta(hours=3)).isoformat()},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200)
+        stored = stock.consumptions.get().client_created_at
+        self.assertGreaterEqual(stored, before)
+        self.assertLessEqual(stored, timezone.now())
+
+    def test_opening_a_bottle_from_a_clock_running_ahead_is_dated_now(self):
+        stock = Stock.objects.create(user=self.user, name="Drops", kind=Stock.Kind.CONTAINER)
+        make_lot(stock, quantity=1)
+        before = timezone.now()
+        response = self.client.post(
+            f"/api/stock/{stock.id}/containers/",
+            {"client_created_at": (before + timedelta(days=2)).isoformat()},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 201)
+        bottle = OpenContainer.objects.get(pk=response.json()["container_id"])
+        self.assertLessEqual(bottle.consumption.client_created_at, timezone.now())
+        self.assertLessEqual(bottle.level_set_at, timezone.now())
+        self.assertLessEqual(LevelReading.objects.get(stock=stock).recorded_at, timezone.now())
+        self.assertLessEqual(bottle.opened_on, timezone.now().astimezone(ZoneInfo(self.user.timezone)).date())
+
+    @override_settings(OFFLINE_MAX_CLIENT_TIMESTAMP_SKEW_SECONDS=60)
+    def test_a_time_ahead_beyond_the_skew_is_still_refused(self):
+        routine = make_routine(self.user)
+        response = self.client.post(
+            f"/api/routines/{routine.id}/log/",
+            {"client_created_at": (timezone.now() + timedelta(hours=1)).isoformat()},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 400)
 
     # ── next_due_at uses effective time ─────────────────────────────────────
     def test_next_due_at_uses_client_created_at_when_present(self):
@@ -5758,11 +5780,10 @@ class SparseFieldsTests(APITestCase):
     def test_412_conflict_payload_ignores_sparse_fields(self):
         """Optimistic-locking conflict must always return the full resource.
 
-        The client's ConflictModal renders a per-field diff — handing it a
-        partial ``current`` would force a follow-up GET to reconstruct the
-        missing fields. So the mixin neutralises any ``?fields=``/``?omit=``
-        from the URL when building the 412 payload. Pinned here against
-        regression in either ``OptimisticLockingMixin`` or drf-flex-fields.
+        The mixin neutralises any ``?fields=``/``?omit=`` from the URL when
+        building the 412 payload, so ``current`` is never partial. Pinned
+        here against regression in either ``OptimisticLockingMixin`` or
+        drf-flex-fields.
         """
         # Build a stale If-Unmodified-Since header (1970) that always conflicts
         # against the freshly-saved stock's updated_at.
@@ -5859,14 +5880,8 @@ class SharedStockLotManagementTest(APITestCase):
         self.assertEqual(response.status_code, 201)
         self.assertEqual(self.stock.lots.get().serial_number, "SN-GUEST-1")
 
-    def test_guest_can_edit_and_delete_a_lot(self):
+    def test_guest_can_delete_a_lot(self):
         lot = make_lot(self.stock, quantity=10)
-        patched = self.client.patch(
-            f"/api/stock/{self.stock.id}/lots/{lot.id}/",
-            {"quantity": 3},
-            format="json",
-        )
-        self.assertEqual(patched.status_code, 200)
         deleted = self.client.delete(f"/api/stock/{self.stock.id}/lots/{lot.id}/")
         self.assertEqual(deleted.status_code, 204)
         self.assertEqual(self.stock.lots.count(), 0)
@@ -6273,6 +6288,34 @@ class StockCategoryMigrationTest(TransactionTestCase):
         self.assertEqual(rows, {"Coded": ("medical", None), "Plain": ("other", 6), "Bottle": ("other", 1)})
         kept = set(apps.get_model("routines", "Stock").objects.values_list("pk", flat=True))
         self.assertEqual(kept, {coded.pk, plain.pk, bottle.pk})
+
+
+class OpenContainerLevelSetAtMigrationTest(TransactionTestCase):
+    """0026 gives the bottles that existed before their last change as the level's time."""
+
+    before = [("routines", "0025_stock_category_backfill")]
+    after = [("routines", "0026_opencontainer_level_set_at")]
+
+    def tearDown(self):
+        executor = MigrationExecutor(connection)
+        executor.loader.build_graph()
+        executor.migrate(executor.loader.graph.leaf_nodes())
+
+    def _migrate(self, target):
+        executor = MigrationExecutor(connection)
+        executor.migrate(target)
+        return MigrationExecutor(connection).loader.project_state(target).apps
+
+    def test_an_existing_bottle_takes_its_last_change(self):
+        owner = User.objects.create_user(username="mig-lvl", password="pw", email="mig-lvl@example.com")
+        apps = self._migrate(self.before)
+        stock = apps.get_model("routines", "Stock").objects.create(user_id=owner.id, name="Drops", kind="container")
+        OldContainer = apps.get_model("routines", "OpenContainer")
+        bottle = OldContainer.objects.create(stock=stock, opened_on=date.today())
+        changed = timezone.now() - timedelta(days=3)
+        OldContainer.objects.filter(pk=bottle.pk).update(updated_at=changed)
+        apps = self._migrate(self.after)
+        self.assertEqual(apps.get_model("routines", "OpenContainer").objects.get(pk=bottle.pk).level_set_at, changed)
 
 
 class StockRegulatoryLinkTests(APITestCase):
@@ -7327,30 +7370,96 @@ class ContainerActionsTest(APITestCase):
         container = self._open_one()
         self.assertEqual(self.client.patch(self._url(container.id), {"level": 5}, format="json").status_code, 400)
 
-    def test_a_stale_edit_gets_412_with_the_current_stock(self):
-        container = self._open_one()
-        response = self.client.patch(
-            self._url(container.id), {"level": 2}, format="json", HTTP_IF_UNMODIFIED_SINCE=self.STALE_HEADER
-        )
-        self.assertEqual(response.status_code, 412)
-        self.assertEqual(response.json()["current"]["id"], self.stock.id)
-        container.refresh_from_db()
-        self.assertEqual(container.level, 4)
+    def _set_level(self, container, level, at=None, **extra):
+        body = {"level": level}
+        if at is not None:
+            body["client_created_at"] = at.isoformat()
+        return self.client.patch(self._url(container.id), body, format="json", **extra)
 
-    def test_a_fresh_precondition_passes(self):
+    def test_opening_sets_when_the_level_was_taken(self):
+        make_lot(self.stock, quantity=1)
+        at = timezone.now() - timedelta(hours=2)
+        response = self._open(client_created_at=at.isoformat())
+        self.assertEqual(OpenContainer.objects.get(pk=response.json()["container_id"]).level_set_at, at)
+
+    def test_a_reading_taken_before_the_current_one_is_refused(self):
+        # Taken offline at 10:00, synced after someone set the bottle at 10:05.
         container = self._open_one()
-        header = "Wed, 01 Jan 2099 00:00:00 GMT"
-        response = self.client.patch(
-            self._url(container.id), {"level": 2}, format="json", HTTP_IF_UNMODIFIED_SINCE=header
-        )
+        now = timezone.now()
+        self.assertEqual(self._set_level(container, 2, now).status_code, 200)
+        response = self._set_level(container, 3, now - timedelta(minutes=5))
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json(), {"code": "level_outdated"})
+        container.refresh_from_db()
+        self.assertEqual((container.level, container.level_set_at), (2, now))
+        self.assertEqual(self._readings(), ["8.0", "6.0"])
+
+    def test_a_reading_taken_later_wins_whatever_order_it_arrives_in(self):
+        container = self._open_one()
+        now = timezone.now()
+        self._set_level(container, 3, now - timedelta(minutes=5))
+        self.assertEqual(self._set_level(container, 1, now).status_code, 200)
+        container.refresh_from_db()
+        self.assertEqual((container.level, container.level_set_at), (1, now))
+
+    def test_a_reading_taken_at_the_same_time_is_accepted(self):
+        container = self._open_one()
+        at = container.level_set_at
+        self.assertEqual(self._set_level(container, 2, at).status_code, 200)
+
+    def test_a_reading_without_its_time_is_taken_now(self):
+        container = self._open_one()
+        before = timezone.now()
+        self.assertEqual(self._set_level(container, 2).status_code, 200)
+        container.refresh_from_db()
+        self.assertGreaterEqual(container.level_set_at, before)
+
+    def test_a_reading_from_a_clock_running_ahead_counts_as_now(self):
+        container = self._open_one()
+        before = timezone.now()
+        self.assertEqual(self._set_level(container, 2, before + timedelta(days=1)).status_code, 200)
+        container.refresh_from_db()
+        self.assertLessEqual(container.level_set_at, timezone.now())
+        self.assertGreaterEqual(container.level_set_at, before)
+        # Someone else's reading a moment later is not blocked by the future time.
+        self.assertEqual(self._set_level(container, 1, timezone.now()).status_code, 200)
+
+    def test_opening_with_a_clock_running_ahead_does_not_block_the_next_reading(self):
+        make_lot(self.stock, quantity=2)
+        ahead = timezone.now() + timedelta(days=1)
+        container_id = self._open(client_created_at=ahead.isoformat()).json()["container_id"]
+        container = OpenContainer.objects.get(pk=container_id)
+        self.assertLessEqual(container.level_set_at, timezone.now())
+        self.assertEqual(self._set_level(container, 2).status_code, 200)
+
+    def test_the_precondition_header_is_not_read(self):
+        container = self._open_one()
+        response = self._set_level(container, 2, HTTP_IF_UNMODIFIED_SINCE=self.STALE_HEADER)
         self.assertEqual(response.status_code, 200)
 
-    def test_a_malformed_precondition_is_a_400(self):
+    def test_a_label_change_alone_keeps_when_the_level_was_taken(self):
         container = self._open_one()
-        response = self.client.patch(
-            self._url(container.id), {"level": 2}, format="json", HTTP_IF_UNMODIFIED_SINCE="yesterday"
-        )
-        self.assertEqual(response.status_code, 400)
+        at = container.level_set_at
+        self.client.patch(self._url(container.id), {"label": "Bag"}, format="json")
+        container.refresh_from_db()
+        self.assertEqual((container.label, container.level_set_at), ("Bag", at))
+
+    def test_a_reading_by_whoever_shares_the_bottle_follows_the_same_rule(self):
+        container = self._open_one()
+        other = make_user(username="other")
+        self.stock.shared_with.add(other)
+        now = timezone.now()
+        self.client.force_authenticate(user=other)
+        self.assertEqual(self._set_level(container, 1, now).status_code, 200)
+        self.client.force_authenticate(user=self.user)
+        response = self._set_level(container, 3, now - timedelta(minutes=1))
+        self.assertEqual(response.json(), {"code": "level_outdated"})
+
+    def test_a_reading_on_a_finished_bottle_is_still_container_finished(self):
+        container = self._open_one()
+        self.client.post(self._url(container.id, "empty/"), {}, format="json")
+        response = self._set_level(container, 2, timezone.now() - timedelta(days=1))
+        self.assertEqual(response.json(), {"code": "container_finished"})
 
     def test_an_unknown_bottle_is_a_404(self):
         self.assertEqual(self.client.patch(self._url(9999), {"level": 2}, format="json").status_code, 404)
@@ -7420,6 +7529,8 @@ class ContainerActionsTest(APITestCase):
         container = self._open_one(sealed=0)
         level_at = timezone.now() - timedelta(hours=3)
         empty_at = timezone.now() - timedelta(hours=1)
+        # Opened before both: a reading taken before the bottle was opened would be refused.
+        OpenContainer.objects.filter(pk=container.pk).update(level_set_at=level_at - timedelta(hours=1))
         self.client.patch(
             self._url(container.id), {"level": 1, "client_created_at": level_at.isoformat()}, format="json"
         )

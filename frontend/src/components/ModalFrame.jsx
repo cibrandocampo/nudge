@@ -35,10 +35,9 @@ function restoreFocus(trigger) {
  *
  * Props:
  *   title, subtitle — the heading, which also names the dialog.
- *   labelledBy — id of a heading drawn by the children (`variant="framed"`).
+ *   labelledBy — id of an element drawn by the children that names the dialog.
  *   showClose — false only where a visible «Cancel» is already the way out.
- *   variant — `box` (centred), `framed` (children draw header and footer) or
- *             `sheet` (anchored to the bottom).
+ *   variant — `box` (centred) or `sheet` (anchored to the bottom).
  *   testId — `data-testid` of the box (`<testId>-overlay` on the scrim).
  *   dirty — it holds typed content: a tap on the scrim no longer closes it.
  *           Back, ✕ and Escape still do.
@@ -108,7 +107,6 @@ export default function ModalFrame({
 
   const stopPropagation = (e) => e.stopPropagation()
   const namedBy = labelledBy ?? (title ? titleId : undefined)
-  const framed = variant === 'framed'
   const sheet = variant === 'sheet'
 
   return (
@@ -121,7 +119,7 @@ export default function ModalFrame({
       <div
         ref={boxRef}
         className={cx(
-          framed ? layout.modalBoxFramed : sheet ? layout.modalSheet : layout.modalBox,
+          sheet ? layout.modalSheet : layout.modalBox,
           size === 'md' && layout.modalBoxMd,
           size === 'lg' && layout.modalBoxLg,
         )}
@@ -134,7 +132,7 @@ export default function ModalFrame({
         onKeyDown={onKeyDown}
         data-testid={testId}
       >
-        {!framed && title && (
+        {title && (
           <h2
             id={titleId}
             className={cx(
@@ -146,7 +144,7 @@ export default function ModalFrame({
             {title}
           </h2>
         )}
-        {!framed && subtitle && <p className={layout.modalSubtitle}>{subtitle}</p>}
+        {subtitle && <p className={layout.modalSubtitle}>{subtitle}</p>}
         {showClose && (
           <button
             type="button"

@@ -85,9 +85,10 @@ What makes it more than a checklist:
   leaflet to read in the app or download as a PDF —
   refreshed every day. Any change comes in one push at your daily time, and an
   active problem stays in the inventory's alerts.
-- **Offline-first, honestly.** Mutations queue in IndexedDB, sync when the
-  network returns, and a conflict opens a per-field diff instead of guessing.
-  Reads come from the service-worker cache.
+- **Offline-first, honestly.** Marking a routine done and logging what you use
+  queue in IndexedDB and sync when the network returns; a bottle keeps the
+  reading taken last, whichever arrives first. Creating and editing need the
+  server and say so. Reads come from the service-worker cache.
 - **Made for the phone.** Swipe a routine to mark it done, or a product row to
   take one unit: a short tap confirms it, and a different buzz says there is not
   enough stock. Android's back gesture closes a dialog or a menu before it leaves

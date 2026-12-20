@@ -7,7 +7,7 @@ Nudge is a self-hosted progressive web app that helps households and small teams
 ## Key facts
 
 - Self-hosted: runs entirely on your Docker stack — no SaaS, no public registration, no telemetry
-- Offline-first: reads come from the Service Worker cache; mutations queue in IndexedDB and sync on reconnect with per-field conflict resolution
+- Offline-first: reads come from the Service Worker cache; marking a routine done and logging consumption queue in IndexedDB and sync on reconnect; creating and editing need the connection
 - Push notifications: due alert at the interval, follow-ups every 2 hours, daily heads-up at a configurable time
 - Inventory: attach consumables to routines, FEFO lot selection, expiry warnings 30 days out
 - Bottles: syrups, eye drops, sprays and creams tracked per open bottle with a fuel-gauge level, a run-out estimate and a discard-by date after opening

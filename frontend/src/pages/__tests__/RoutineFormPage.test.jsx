@@ -234,6 +234,30 @@ describe('RoutineFormPage', () => {
     await waitFor(() => expect(screen.getByText('Detail')).toBeInTheDocument())
   })
 
+  it('a save refused because someone else changed the routine says so and loads their version', async () => {
+    let gets = 0
+    server.use(
+      http.get(`${BASE}/routines/1/`, () => {
+        gets += 1
+        return HttpResponse.json(gets === 1 ? editRoutine : { ...editRoutine, name: 'Their name' })
+      }),
+      http.patch(`${BASE}/routines/1/`, () =>
+        HttpResponse.json({ error: 'conflict', current: { ...editRoutine, name: 'Their name' } }, { status: 412 }),
+      ),
+    )
+    const { user } = renderEdit()
+    const name = await screen.findByDisplayValue('Take vitamins')
+    await user.clear(name)
+    await user.type(name, 'My name')
+    await user.click(screen.getByText('Save'))
+
+    expect(
+      await screen.findByText('Someone else changed this meanwhile. The current version is loaded; try again.'),
+    ).toBeInTheDocument()
+    expect(await screen.findByDisplayValue('Their name')).toBeInTheDocument()
+    expect(screen.queryByText('Detail')).not.toBeInTheDocument()
+  })
+
   it('handles description textarea input', async () => {
     const { user, container } = renderCreate()
     await waitFor(() => expect(screen.getByText('Save')).toBeInTheDocument())

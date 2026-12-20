@@ -99,7 +99,7 @@ export async function waitForSyncDrain(page, { timeout = 15_000 } = {}) {
 /**
  * Install a scoped HTTP mock with automatic cleanup and a "respond N
  * times, then fall through to the real backend" mode, used by backoff
- * and conflict tests. Returns an async cleanup function.
+ * tests. Returns an async cleanup function.
  *
  * @param {{
  *   method: 'GET'|'POST'|'PATCH'|'DELETE',
@@ -129,92 +129,6 @@ export function mockApiRoute(page, { method, urlPattern, status, body, times = I
   return async () => {
     await context.unroute(urlPattern, handler)
   }
-}
-
-/**
- * Write a routine rename into the offline queue's IndexedDB store, as a
- * version before #258 queued it (editing is online-only now, so the UI can
- * no longer). The page must be loaded; the sync worker picks the entry up
- * on its next run.
- */
-export async function queueLegacyRoutineRename(page, routineId, name) {
-  await page.evaluate(
-    ({ id, name }) =>
-      new Promise((resolve, reject) => {
-        const open = indexedDB.open('nudge-offline')
-        open.onerror = () => reject(open.error)
-        open.onsuccess = () => {
-          const entry = {
-            id: crypto.randomUUID(),
-            method: 'PATCH',
-            endpoint: `/routines/${id}/`,
-            body: { name },
-            resourceKey: `routine:${id}`,
-            labelKey: 'offline.label.updateRoutine',
-            labelArgs: { name },
-            rollbackType: 'updateRoutine',
-            rollbackArgs: { routineId: id },
-            ifUnmodifiedSince: new Date(0).toISOString(),
-            createdAt: new Date().toISOString(),
-            status: 'pending',
-            retryCount: 0,
-            nextAttemptAt: null,
-          }
-          const tx = open.result.transaction('mutations', 'readwrite')
-          tx.objectStore('mutations').put(entry, entry.id)
-          tx.oncomplete = () => resolve()
-          tx.onerror = () => reject(tx.error)
-        }
-      }),
-    { id: Number(routineId), name },
-  )
-}
-
-/**
- * Set up a 412 conflict on a routine rename and leave the test with the
- * ConflictModal open. The modal only surfaces for mutations replayed by
- * the sync worker (online 412s throw ConflictError directly). Editing is
- * online-only since #258, so only a rename an older version queued can get
- * there (`queueLegacyRoutineRename`): the helper queues one offline, comes
- * back online under a 412 mock and waits for the entry to enter `conflict`
- * status.
- *
- * Returns the cleanup function for the mock so the caller can release
- * the route before replaying against the real backend (overwrite path).
- *
- * @param {{ newName?: string }} opts
- */
-export async function openConflictOnRoutineRename(
-  page,
-  context,
-  routineId,
-  { newName = `conflict-${Date.now()}` } = {},
-) {
-  await page.goto(`/routines/${routineId}`)
-  await goOffline(page, context)
-  await queueLegacyRoutineRename(page, routineId, newName)
-
-  // Arm the 412 mock before coming online so the first sync attempt
-  // collides deterministically.
-  const cleanup = mockApiRoute(page, {
-    method: 'PATCH',
-    urlPattern: new RegExp(`/api/routines/${routineId}/$`),
-    status: 412,
-    body: {
-      error: 'conflict',
-      current: {
-        id: Number(routineId),
-        name: 'Server version',
-        updated_at: new Date().toISOString(),
-      },
-    },
-  })
-
-  await goOnline(page, context)
-  // Worker picks up the pending entry → fires PATCH → 412 →
-  // marks conflict → ConflictOrchestrator mounts the modal.
-  await page.getByTestId('conflict-modal').waitFor({ state: 'visible' })
-  return cleanup
 }
 
 // Absolute URLs only: `**/api/**` would also match the Vite dev modules under /src/api/.

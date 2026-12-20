@@ -15,7 +15,7 @@
  *
  * Scenes: login, dashboard, dashboard-sharing, routine-detail,
  * new-routine, inventory, stock-detail, bottles, history, settings,
- * shared-dashboard, offline-banner, conflict-modal, lot-selection,
+ * shared-dashboard, offline-banner, offline-queue, lot-selection,
  * scan-lot, new-stock-lookup, pending-actions.
  *
  * Every scene but `pending-actions` runs on a set-up device (`setUpDevice`):
@@ -26,7 +26,7 @@
  * feeds it to Chromium as a fake capture device. Requires ffmpeg on PATH
  * (the Playwright base image ships one).
  *
- * The offline-banner and conflict-modal scenes depend on the dev-only
+ * The offline-banner scene depends on the dev-only
  * reachability hooks (`__NUDGE_REACHABILITY_*`) compiled into the
  * bundle via `import.meta.env.DEV || VITE_E2E_MODE === 'true'`. Must
  * run against the dev server (or a preview build with the flag), not
@@ -35,7 +35,6 @@
 
 import { chromium } from '@playwright/test'
 import { buildFakeCameraVideo, fakeCameraArgs } from './fakeCamera.js'
-import { queueLegacyRoutineRename } from './tests/helpers/offline.js'
 import { mkdir } from 'fs/promises'
 import { join, dirname } from 'path'
 import { fileURLToPath } from 'url'
@@ -283,6 +282,13 @@ async function main() {
     await page.waitForSelector('[data-testid="offline-banner"]', { state: 'visible' })
     await page.waitForSelector('[data-testid="pending-badge"]', { state: 'visible' })
     await screenshot(page, 'offline-banner')
+    // The pending list, opened from the badge: what is waiting to reach the
+    // server, with a way to discard it.
+    await page.getByTestId('pending-badge').click()
+    await page.waitForSelector('[data-testid="pending-item-pending"]', { state: 'visible' })
+    await page.waitForTimeout(300)
+    await screenshot(page, 'offline-queue')
+    await page.keyboard.press('Escape')
     // Cleanup: unroute, unlock, clear queue.
     await context.unroute('**/api/routines/*/log/', markDoneRoute)
     await page.evaluate(
@@ -297,68 +303,11 @@ async function main() {
       window.__NUDGE_REACHABILITY_SET__(true)
     })
 
-    // 13. Conflict modal — open 412-replay flow on Take Vitamin D.
-    //     The modal only opens when a 412 arrives during a queue-driven
-    //     replay (online 412 throws ConflictError and skips the queue).
-    //     Fresh page so scene-12 IDB/reachability leftovers don't leak.
+    // A fresh page for what follows, so scene 12's IndexedDB and reachability
+    // leftovers don't leak.
     await page.close()
-    const pageC = await context.newPage()
-    await login(pageC, USER_EMAIL, PASS)
-    await pageC.goto(`${BASE}/routines/${vitaminD.id}`)
-    await pageC.waitForLoadState('networkidle')
-    const title = pageC.getByRole('heading', { name: 'Take Vitamin D' })
-    await title.waitFor({ state: 'visible', timeout: 10_000 })
-    // Shorten the reachability poll so sync recovery happens sub-second.
-    await pageC.evaluate(() => {
-      window.__NUDGE_REACHABILITY_POLL_MS__ = 500
-    })
-    await context.setOffline(true)
-    await pageC.evaluate(() => {
-      window.__NUDGE_REACHABILITY_LOCK__ = false
-      window.__NUDGE_REACHABILITY_SET__(false)
-      window.__NUDGE_REACHABILITY_LOCK__ = true
-    })
-    // Editing is online-only (#258): the conflict comes from a rename an older version queued.
-    await queueLegacyRoutineRename(pageC, vitaminD.id, 'Take Vitamin D (edited)')
-    // Arm the 412 mock BEFORE coming online — the sync worker retries
-    // within `__NUDGE_REACHABILITY_POLL_MS__`.
-    const conflictRoute = async (route) => {
-      if (route.request().method() !== 'PATCH') return route.continue()
-      return route.fulfill({
-        status: 412,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          error: 'conflict',
-          current: {
-            id: vitaminD.id,
-            name: 'Take Vitamin D',
-            updated_at: new Date().toISOString(),
-          },
-        }),
-      })
-    }
-    await context.route(`**/api/routines/${vitaminD.id}/`, conflictRoute)
-    await context.setOffline(false)
-    await pageC.evaluate(() => {
-      window.__NUDGE_REACHABILITY_LOCK__ = false
-      window.__NUDGE_REACHABILITY_SET__(true)
-    })
-    await pageC.waitForSelector('[data-testid="conflict-modal"]', { state: 'visible' })
-    await pageC.waitForTimeout(300)
-    await screenshot(pageC, 'conflict-modal')
-    // Cleanup.
-    await pageC.getByRole('button', { name: /discard my changes/i }).click()
-    await context.unroute(`**/api/routines/${vitaminD.id}/`, conflictRoute)
-    await pageC.evaluate(
-      () =>
-        new Promise((resolve) => {
-          const req = indexedDB.deleteDatabase('nudge-offline')
-          req.onsuccess = req.onerror = req.onblocked = () => resolve()
-        }),
-    )
-    await pageC.close()
 
-    // 14. Lot-selection modal — Take Vitamin D has 2 lots, so clicking
+    // 13. Lot-selection modal — Take Vitamin D has 2 lots, so clicking
     //     the check opens the LotSelectionModal (role="dialog" aria-modal).
     //     Fresh page so modal state is pristine.
     const pageL = await context.newPage()
@@ -376,7 +325,7 @@ async function main() {
     await pageL.waitForTimeout(300)
     await screenshot(pageL, 'lot-selection')
 
-    // 15. Scanning — the scanner modal with the demo DataMatrix framed in the
+    // 14. Scanning — the scanner modal with the demo DataMatrix framed in the
     //     reticle, fed by the fake camera built above.
     //
     //     The decoder has to be kept from firing. A crisp valid code is read
@@ -458,7 +407,7 @@ async function main() {
     await pageS.close()
     await context.unroute('**/*.wasm', holdWasm)
 
-    // 16. Guided creation, the form once the pack is scanned: a medicine's
+    // 15. Guided creation, the form once the pack is scanned: a medicine's
     //     EAN-13 (Hidroferol, a seed stock with recorded CIMA data, so the
     //     proposal is the same with or without network). Launch flags are per
     //     browser, so this camera needs its own.
@@ -484,7 +433,7 @@ async function main() {
       await browserL.close()
     }
 
-    // 17. The «pending actions» notice, on a device not set up yet: the app
+    // 16. The «pending actions» notice, on a device not set up yet: the app
     //     says what is missing for reminders to work (install, notifications).
     const contextNew = await browser.newContext({
       viewport: { width: 390, height: 844 },

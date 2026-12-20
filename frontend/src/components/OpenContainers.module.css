@@ -31,11 +31,27 @@
   row-gap: 0.15rem;
 }
 
+/* The name and its pencil wrap as one: the pencil never lands alone on a line. */
+.nameGroup {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  min-width: 0;
+}
+
 .bottleName {
   font-weight: 600;
   font-size: var(--fs-md);
   color: var(--c-text);
   overflow-wrap: anywhere;
+}
+
+/* The pencil keeps its 44 px target but does not push the header taller: it
+   overlaps the row's padding above and below, never the name beside it (its
+   background shows on hover and offline). */
+.renameBtn {
+  align-self: center;
+  margin-block: -0.75rem;
 }
 
 .meta {

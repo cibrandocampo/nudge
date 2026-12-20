@@ -11,9 +11,7 @@ export function useUpdateStockGroup() {
       body: patch,
     }),
     onSuccess: (data) => {
-      if (data && !data.__queued && data.id) {
-        qc.setQueryData(['stock-groups'], (prev = []) => prev.map((g) => (g.id === data.id ? data : g)))
-      }
+      qc.setQueryData(['stock-groups'], (prev = []) => prev.map((g) => (g.id === data.id ? data : g)))
       qc.invalidateQueries({ queryKey: ['stock-groups'] })
       qc.invalidateQueries({ queryKey: ['stock'] })
     },

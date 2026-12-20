@@ -1,17 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { registerRollback } from '../../offline/rollbacks'
 import { useOfflineMutation } from '../useOfflineMutation'
 import { restoreMatching, snapshotMatching } from './_optimisticHelpers'
-
-// T114 — The optimistic patches every `['entries', …]` page and the
-// matching `['routine-entries', …]` row. Persisting the pre-patch
-// state per-page would balloon the queue entry; invalidate instead.
-// Kept for edits queued before this action became online-only (#258): they can still be
-// discarded from the pending panel.
-registerRollback('updateEntry', (qc, _args) => {
-  qc.invalidateQueries({ queryKey: ['entries'] })
-  qc.invalidateQueries({ queryKey: ['routine-entries'] })
-})
 
 /**
  * PATCH /api/entries/{id}/ — used exclusively to edit the free-text note

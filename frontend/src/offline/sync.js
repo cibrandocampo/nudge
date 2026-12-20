@@ -1,9 +1,8 @@
 import { api, RefreshFailedError } from '../api/client'
-import { ConflictError, OfflineError } from '../api/errors'
+import { OfflineError } from '../api/errors'
 import {
   clearAbortController,
   list,
-  markConflict,
   markError,
   markPending,
   markPendingFresh,
@@ -95,10 +94,10 @@ export async function registerBackgroundSync() {
  * PROCESS_QUEUE message (T025 Background Sync), or the server is reachable
  * again (offline/reachability.js, whoever noticed first, #255).
  *
- * Processing is strictly sequential per resource to preserve user intent:
- * a bottle set twice offline must land in order, as must an edit an older version queued (since
- * #258 only completions and consumptions queue, and they do not depend on order).
- * Serializing across the whole queue (simpler) is enough in practice.
+ * Entries run one at a time, in the order they were queued. Correctness does
+ * not depend on that order: completions and consumptions add up whatever
+ * order they land in, and the server keeps a bottle's latest reading by when
+ * it was taken, not by when it arrives.
  *
  * On 2xx   → entry removed and focal cache invalidation (T065) fired for
  *            the query keys derived from the entry's `resourceKey`.
@@ -106,8 +105,6 @@ export async function registerBackgroundSync() {
  *            same key, T064), with retries left → markRetryPending with backoff
  *            delay (2s → 10s → 30s). The drain schedules a setTimeout for
  *            the earliest `nextAttemptAt` and resumes automatically.
- * On 412   → entry marked `conflict` with server's `current`; stop this run
- *            so the modal (T026) can resolve before retrying.
  * On other 4xx (or retries exhausted) → entry marked `error`; manual
  *            discard from the PendingBadge panel.
  * On network error → entry back to `pending`, abort the run; next `online`
@@ -181,7 +178,6 @@ async function runEntry(entry) {
   const method = entry.method.toLowerCase()
   const opts = {
     idempotencyKey: entry.id,
-    ifUnmodifiedSince: entry.ifUnmodifiedSince ?? undefined,
     signal: controller.signal,
   }
 
@@ -223,10 +219,6 @@ async function runEntry(entry) {
       // `remove(entry.id)` already cleared the entry from the queue;
       // nothing else to do here.
       return 'aborted'
-    }
-    if (err instanceof ConflictError) {
-      await markConflict(entry.id, err.current)
-      return 'conflict'
     }
     if (err instanceof OfflineError) {
       await markPending(entry.id)
@@ -290,7 +282,7 @@ export async function processQueue() {
       const outcome = await runEntry(ready[0])
       if (outcome === 'done') successCount += 1
       else if (outcome === 'error') errorCount += 1
-      if (outcome === 'offline' || outcome === 'conflict') draining = false
+      if (outcome === 'offline') draining = false
       // 'retry', 'error' and 'aborted' keep draining — the scheduler picks
       // up retried entries later and other ready entries may still go.
     }
@@ -311,11 +303,10 @@ export async function processQueue() {
 /**
  * Runs bootstrap cleanup (converts orphan `syncing` entries back to
  * `pending`) and then drains the queue. The one-stop entry point for
- * startup and manual retry flows (ConflictModal "Keep mine", PendingBadge
- * "Retry all"). `initSyncWorker` intentionally does NOT call this
- * automatically so tests can set up their own enqueues without racing an
- * in-flight auto-drain; App.jsx fires `forceSync()` right after
- * `initSyncWorker()`.
+ * startup and the manual retry flow (PendingBadge "Retry all").
+ * `initSyncWorker` intentionally does NOT call this automatically so tests
+ * can set up their own enqueues without racing an in-flight auto-drain;
+ * App.jsx fires `forceSync()` right after `initSyncWorker()`.
  */
 export async function forceSync() {
   await resetStuckSyncing()

@@ -1,18 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { registerRollback } from '../../offline/rollbacks'
 import { useOfflineMutation } from '../useOfflineMutation'
 import { restoreKeys, snapshotKeys } from './_optimisticHelpers'
-
-// T114 — The optimistic clears `['stock', id]` (sets it to undefined),
-// so we can't rebuild the row from the detail cache. Invalidate the
-// list and the (now-empty) detail so the next refetch reconciles.
-// Kept for edits queued before this action became online-only (#258): they can still be
-// discarded from the pending panel.
-registerRollback('deleteStock', (qc, { stockId }) => {
-  const id = Number(stockId)
-  qc.invalidateQueries({ queryKey: ['stock'] })
-  qc.invalidateQueries({ queryKey: ['stock', id] })
-})
 
 /**
  * DELETE /api/stock/{id}/ — removes a stock item. Optimistic: drops the

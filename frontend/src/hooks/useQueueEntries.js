@@ -11,7 +11,7 @@ function sameEntries(a, b) {
 /**
  * Reactive accessor to the offline mutation queue.
  *
- * Consumers (PendingBadge, SyncStatusBadge, ConflictOrchestrator) subscribe
+ * Consumers (PendingBadge, SyncStatusBadge) subscribe
  * to every queue mutation and always see the current persisted list. Starts
  * empty while the first IndexedDB read is in flight.
  *
