@@ -638,6 +638,7 @@
   "inventory.emptyAction": "Add product",
   "history.clearFilters": "Clear filters",
   "container.level.0": "Reserve",
+  "container.level.empty": "Empty",
   "container.level.1": "¼",
   "container.level.2": "½",
   "container.level.3": "¾",

@@ -1,6 +1,6 @@
 /* A car's fuel gauge: a half-circle dial, R on the left, F on the right, a
    needle on the level. Filled segments in the primary colour; the reserve
-   zone in the warning colours, lit when the needle is on it. */
+   zone in the warning colours, lit when the needle is on it, red on Empty. */
 .gauge {
   display: inline-block;
 }
@@ -29,6 +29,20 @@
 }
 .reserveZone.reserveLit {
   stroke-width: 14;
+}
+/* The needle on Empty: the bottle is about to be finished. Released there, the
+   zone pulses while a slipped finger can still move it (two seconds; one
+   pulse a second, well under the flash limit). */
+.reserveZone.emptyLit {
+  stroke: var(--c-danger);
+}
+.reserveZone.pulse {
+  animation: emptyPulse 500ms ease-in-out infinite alternate;
+}
+@keyframes emptyPulse {
+  to {
+    opacity: 0.35;
+  }
 }
 
 .needle {
@@ -103,6 +117,9 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .reserveZone.pulse {
+    animation: none;
+  }
   .needle {
     transition: none;
   }
