@@ -20,6 +20,7 @@ import { expect } from '@playwright/test'
 import { SEED } from '../helpers/constants.js'
 import { routineCard } from '../helpers/locators.js'
 import { chooseStockCategory } from '../helpers/stocks.js'
+import { queueLegacyRoutineRename } from '../helpers/offline.js'
 
 /* -- helpers -------------------------------------------------------------- */
 
@@ -757,15 +758,14 @@ export const SCENES = [
     user: 'user1',
     run: async ({ page, context, ids }) => {
       const id = ids.routine(R.takeVitaminD)
-      await go(page, `/routines/${id}/edit`)
+      await go(page, `/routines/${id}`)
       await page.evaluate(() => {
         window.__NUDGE_REACHABILITY_POLL_MS__ = 500
       })
       await context.setOffline(true)
       await setReachable(page, false)
-      const name = page.getByPlaceholder(ROUTINE_NAME_PLACEHOLDER)
-      await name.fill(`${R.takeVitaminD} (edited)`)
-      await page.getByRole('button', { name: /^save/i }).click()
+      // Editing is online-only (#258): the conflict comes from a rename an older version queued.
+      await queueLegacyRoutineRename(page, id, `${R.takeVitaminD} (edited)`)
       const conflict = async (route) => {
         if (route.request().method() !== 'PATCH') return route.continue()
         return route.fulfill({

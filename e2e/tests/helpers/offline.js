@@ -132,27 +132,12 @@ export function mockApiRoute(page, { method, urlPattern, status, body, times = I
 }
 
 /**
- * Set up a 412 conflict on a routine rename and leave the test with the
- * ConflictModal open. The modal only surfaces for mutations replayed by
- * the sync worker (online 412s throw ConflictError directly). Editing is
- * online-only since #258, so only a rename an older version queued can get
- * there: the helper writes that entry into the queue's IndexedDB store, as
- * the older version left it, then comes back online under a 412 mock and
- * waits for the entry to enter `conflict` status.
- *
- * Returns the cleanup function for the mock so the caller can release
- * the route before replaying against the real backend (overwrite path).
- *
- * @param {{ newName?: string }} opts
+ * Write a routine rename into the offline queue's IndexedDB store, as a
+ * version before #258 queued it (editing is online-only now, so the UI can
+ * no longer). The page must be loaded; the sync worker picks the entry up
+ * on its next run.
  */
-export async function openConflictOnRoutineRename(
-  page,
-  context,
-  routineId,
-  { newName = `conflict-${Date.now()}` } = {},
-) {
-  await page.goto(`/routines/${routineId}`)
-  await goOffline(page, context)
+export async function queueLegacyRoutineRename(page, routineId, name) {
   await page.evaluate(
     ({ id, name }) =>
       new Promise((resolve, reject) => {
@@ -181,8 +166,33 @@ export async function openConflictOnRoutineRename(
           tx.onerror = () => reject(tx.error)
         }
       }),
-    { id: Number(routineId), name: newName },
+    { id: Number(routineId), name },
   )
+}
+
+/**
+ * Set up a 412 conflict on a routine rename and leave the test with the
+ * ConflictModal open. The modal only surfaces for mutations replayed by
+ * the sync worker (online 412s throw ConflictError directly). Editing is
+ * online-only since #258, so only a rename an older version queued can get
+ * there (`queueLegacyRoutineRename`): the helper queues one offline, comes
+ * back online under a 412 mock and waits for the entry to enter `conflict`
+ * status.
+ *
+ * Returns the cleanup function for the mock so the caller can release
+ * the route before replaying against the real backend (overwrite path).
+ *
+ * @param {{ newName?: string }} opts
+ */
+export async function openConflictOnRoutineRename(
+  page,
+  context,
+  routineId,
+  { newName = `conflict-${Date.now()}` } = {},
+) {
+  await page.goto(`/routines/${routineId}`)
+  await goOffline(page, context)
+  await queueLegacyRoutineRename(page, routineId, newName)
 
   // Arm the 412 mock before coming online so the first sync attempt
   // collides deterministically.
