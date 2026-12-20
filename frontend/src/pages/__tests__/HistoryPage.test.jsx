@@ -573,10 +573,8 @@ describe('HistoryPage — note editing edge cases', () => {
     expect(screen.getByText('morning dose')).toBeInTheDocument()
   })
 
-  it('queues the note edit offline when the PATCH hits a network error', async () => {
-    // T065: we no longer surface a per-action "queued" toast; the entry
-    // lands in the offline queue and the optimistic update keeps the note
-    // visible until sync.
+  it('does not save the note offline: says so and keeps the old note (#258)', async () => {
+    // Editing is online-only: the note is not queued, the optimistic edit is undone.
     server.use(http.patch(`${BASE}/entries/:id/`, () => HttpResponse.error()))
     setupHandlers()
     const { user } = renderWithProviders(<HistoryPage />)
@@ -586,11 +584,13 @@ describe('HistoryPage — note editing edge cases', () => {
     await user.click(screen.getByTestId('edit-note'))
     const input = screen.getByDisplayValue('morning dose')
     await user.clear(input)
-    await user.type(input, 'queued note')
+    await user.type(input, 'offline note')
     // Saving is explicit now: the check button, not blur.
     await user.click(screen.getByTestId('save-note'))
 
-    await waitFor(async () => expect(await list()).toHaveLength(1))
+    expect(await screen.findByText('Action not available offline')).toBeInTheDocument()
+    expect(screen.getByText('morning dose')).toBeInTheDocument()
+    expect(await list()).toHaveLength(0)
   })
 
   it('does not save when API returns error', async () => {

@@ -5,6 +5,8 @@ import { restoreKeys, snapshotKeys } from './_optimisticHelpers'
 
 // T114 — Patches an arbitrary subset of the stock; invalidate the
 // touched queries so the next refetch reconciles.
+// Kept for edits queued before this action became online-only (#258): they can still be
+// discarded from the pending panel.
 registerRollback('updateStock', (qc, { stockId }) => {
   const id = Number(stockId)
   qc.invalidateQueries({ queryKey: ['stock'] })
@@ -22,12 +24,9 @@ registerRollback('updateStock', (qc, { stockId }) => {
 export function useUpdateStock() {
   const qc = useQueryClient()
   return useOfflineMutation({
-    resourceKey: ({ stockId }) => `stock:${stockId}`,
-    label: ({ stockName }) => ({
-      key: 'offline.label.updateStock',
-      args: { name: stockName ?? '?' },
-    }),
-    rollback: ({ stockId }) => ({ type: 'updateStock', args: { stockId } }),
+    // Creating, editing and deleting need the server: only completing a routine and consuming
+    // stock queue offline (#258).
+    queueable: false,
     request: ({ stockId, patch, updatedAt }) => ({
       method: 'PATCH',
       path: `/stock/${stockId}/`,
@@ -47,12 +46,8 @@ export function useUpdateStock() {
       return () => restoreKeys(client, snap)
     },
     onSuccess: (data, { stockId }) => {
-      if (data && !data.__queued && data.id) {
-        qc.setQueryData(['stock'], (prev = []) => prev.map((s) => (s.id === data.id ? data : s)))
-        qc.setQueryData(['stock', Number(stockId)], data)
-      } else {
-        qc.invalidateQueries({ queryKey: ['stock'] })
-      }
+      qc.setQueryData(['stock'], (prev = []) => prev.map((s) => (s.id === data.id ? data : s)))
+      qc.setQueryData(['stock', Number(stockId)], data)
       qc.invalidateQueries({ queryKey: ['dashboard'] })
       // Audit caches — `stock_name` appears on routine entries (via
       // `routine.stock.name`) and on every StockConsumption.

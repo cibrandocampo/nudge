@@ -11,6 +11,8 @@ import { restoreKeys, snapshotKeys } from './_optimisticHelpers'
  * fall back to invalidating the related queries so the next refetch
  * (online) reconciles.
  */
+// Kept for edits queued before this action became online-only (#258): they can still be
+// discarded from the pending panel.
 registerRollback('deleteRoutine', (qc, { routineId }) => {
   const id = Number(routineId)
   const detail = qc.getQueryData(['routine', id])
@@ -42,12 +44,9 @@ registerRollback('deleteRoutine', (qc, { routineId }) => {
 export function useDeleteRoutine() {
   const qc = useQueryClient()
   return useOfflineMutation({
-    resourceKey: ({ routineId }) => `routine:${routineId}`,
-    label: ({ routineName }) => ({
-      key: 'offline.label.deleteRoutine',
-      args: { name: routineName ?? '?' },
-    }),
-    rollback: ({ routineId }) => ({ type: 'deleteRoutine', args: { routineId } }),
+    // Creating, editing and deleting need the server: only completing a routine and consuming
+    // stock queue offline (#258).
+    queueable: false,
     request: ({ routineId, updatedAt }) => ({
       method: 'DELETE',
       path: `/routines/${routineId}/`,
@@ -69,20 +68,13 @@ export function useDeleteRoutine() {
 
       return () => restoreKeys(client, snap)
     },
-    onSuccess: (data, { routineId }) => {
+    onSuccess: (_data, { routineId }) => {
       qc.invalidateQueries({ queryKey: ['dashboard'] })
       qc.invalidateQueries({ queryKey: ['routines'] })
       qc.invalidateQueries({ queryKey: ['entries'] })
-      // T114: only drop the detail cache when the mutation actually
-      // succeeded on the server. Offline (`__queued`) we keep the
-      // detail so the rollback registered for `deleteRoutine` can
-      // rebuild the list rows from it if the user discards. The
-      // detail entry will be cleaned up by the next refetch (or by
-      // this same path running again with a fresh response).
-      if (!data?.__queued) {
-        qc.removeQueries({ queryKey: ['routine', Number(routineId)] })
-        qc.removeQueries({ queryKey: ['routine-entries', Number(routineId)] })
-      }
+      // Online-only (#258): the server has deleted it, so the detail goes too.
+      qc.removeQueries({ queryKey: ['routine', Number(routineId)] })
+      qc.removeQueries({ queryKey: ['routine-entries', Number(routineId)] })
     },
   })
 }

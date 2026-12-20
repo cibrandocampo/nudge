@@ -665,17 +665,18 @@ describe('RoutineDetailPage — advance button', () => {
     await waitFor(() => expect(screen.getByText(/Something went wrong/)).toBeInTheDocument())
   })
 
-  it('queues toggleActive offline when the PATCH hits a network error', async () => {
+  it('does not deactivate offline: says so, nothing queued (#258)', async () => {
     await clear()
     server.use(mockNetworkError('patch', '/routines/1/'))
     const { user } = renderDetail()
     await waitFor(() => expect(screen.getByText('Take vitamins')).toBeInTheDocument())
     await user.click(await menuItem(user, 'Deactivate'))
-    await waitFor(async () => expect(await list()).toHaveLength(1))
+    expect(await screen.findByText('Action not available offline')).toBeInTheDocument()
+    expect(await list()).toHaveLength(0)
     await clear()
   })
 
-  it('queues delete offline when the DELETE hits a network error', async () => {
+  it('does not delete offline: says so, nothing queued (#258)', async () => {
     await clear()
     server.use(mockNetworkError('delete', '/routines/1/'))
     const { user } = renderDetail()
@@ -684,7 +685,8 @@ describe('RoutineDetailPage — advance button', () => {
     // ConfirmModal exposes its confirm button with the routine.detail.delete label
     const confirmButtons = screen.getAllByText('Delete')
     await user.click(confirmButtons[confirmButtons.length - 1])
-    await waitFor(async () => expect(await list()).toHaveLength(1))
+    expect(await screen.findByText('Action not available offline')).toBeInTheDocument()
+    expect(await list()).toHaveLength(0)
     await clear()
   })
 

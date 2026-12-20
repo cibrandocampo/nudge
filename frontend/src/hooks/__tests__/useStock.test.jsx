@@ -158,15 +158,15 @@ describe('stock mutation hooks — online + offline paths', () => {
     expect(qc.getQueryData(['stock', 1])).toEqual({ id: 1, name: 'Updated' })
   })
 
-  it('useUpdateStock invalidates when queued offline', async () => {
+  it('useUpdateStock is online-only: offline it rejects (#258)', async () => {
     server.use(mockNetworkError('patch', '/stock/1/'))
     const { result } = renderWith(() => useUpdateStock())
 
-    let returned
+    let error
     await act(async () => {
-      returned = await result.current.mutateAsync({ stockId: 1, patch: { name: 'x' } })
+      error = await result.current.mutateAsync({ stockId: 1, patch: { name: 'x' } }).catch((err) => err)
     })
-    expect(returned).toEqual({ __queued: true })
+    expect(error.name).toBe('OfflineError')
   })
 
   it('useDeleteStock removes item from cache on success', async () => {
@@ -260,15 +260,15 @@ describe('stock mutation hooks — online + offline paths', () => {
     })
   })
 
-  it('useCreateStockLot invalidates when queued offline', async () => {
+  it('useCreateStockLot is online-only: offline it rejects (#258)', async () => {
     server.use(mockNetworkError('post', '/stock/1/lots/'))
     const { result } = renderWith(() => useCreateStockLot())
 
-    let returned
+    let error
     await act(async () => {
-      returned = await result.current.mutateAsync({ stockId: 1, quantity: 2 })
+      error = await result.current.mutateAsync({ stockId: 1, quantity: 2 }).catch((err) => err)
     })
-    expect(returned).toEqual({ __queued: true })
+    expect(error.name).toBe('OfflineError')
   })
 
   it('useUpdateStockLot invalidates stock queries', async () => {
@@ -308,15 +308,15 @@ describe('stock mutation hooks — online + offline paths', () => {
     })
   })
 
-  it('useDeleteStockLot invalidates when queued offline', async () => {
+  it('useDeleteStockLot is online-only: offline it rejects (#258)', async () => {
     server.use(mockNetworkError('delete', '/stock/1/lots/10/'))
     const { result } = renderWith(() => useDeleteStockLot())
 
-    let returned
+    let error
     await act(async () => {
-      returned = await result.current.mutateAsync({ stockId: 1, lotId: 10 })
+      error = await result.current.mutateAsync({ stockId: 1, lotId: 10 }).catch((err) => err)
     })
-    expect(returned).toEqual({ __queued: true })
+    expect(error.name).toBe('OfflineError')
   })
 
   it('useCreateStockGroup appends to cache on success', async () => {
@@ -463,20 +463,20 @@ describe('stock mutation hooks — optimistic updates (T062)', () => {
     expect(qc.getQueryData(['stock'])).toEqual([original])
   })
 
-  it('useUpdateStock applies the patch optimistically and keeps it when queued offline', async () => {
+  it('useUpdateStock rolls the optimistic patch back when the server is unreachable (#258)', async () => {
     server.use(mockNetworkError('patch', '/stock/1/'))
     const { result, qc } = renderWith(() => useUpdateStock())
     qc.setQueryData(['stock'], [{ id: 1, name: 'Soap' }])
     qc.setQueryData(['stock', 1], { id: 1, name: 'Soap' })
 
-    let returned
+    let error
     await act(async () => {
-      returned = await result.current.mutateAsync({ stockId: 1, patch: { name: 'Handsoap' } })
+      error = await result.current.mutateAsync({ stockId: 1, patch: { name: 'Handsoap' } }).catch((err) => err)
     })
-    expect(returned).toEqual({ __queued: true })
-    // The optimistic value stays because the mutation was successfully queued.
-    expect(qc.getQueryData(['stock', 1])).toEqual({ id: 1, name: 'Handsoap' })
-    expect(qc.getQueryData(['stock'])).toEqual([{ id: 1, name: 'Handsoap' }])
+    expect(error.name).toBe('OfflineError')
+    // Online-only: nothing is queued, so the optimistic value is undone.
+    expect(qc.getQueryData(['stock', 1])).toEqual({ id: 1, name: 'Soap' })
+    expect(qc.getQueryData(['stock'])).toEqual([{ id: 1, name: 'Soap' }])
   })
 
   it('useUpdateStock rolls back when the server rejects with 4xx', async () => {

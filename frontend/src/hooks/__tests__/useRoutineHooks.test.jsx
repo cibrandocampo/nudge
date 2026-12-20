@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { OfflineError } from '../../api/errors'
 import { mockNetworkError } from '../../test/mocks/handlers'
 import { server } from '../../test/mocks/server'
 import { clear } from '../../offline/queue'
@@ -299,19 +300,19 @@ describe('routine mutation hooks — optimistic updates (T062)', () => {
     expect(qc.getQueryData(['dashboard'])).toEqual(original)
   })
 
-  it('useUpdateRoutine patches caches optimistically and keeps them when queued', async () => {
+  it('useUpdateRoutine is online-only: offline it rejects and rolls the caches back (#258)', async () => {
     server.use(mockNetworkError('patch', '/routines/5/'))
     const { result, qc } = renderMut(() => useUpdateRoutine())
     qc.setQueryData(['routine', 5], { id: 5, name: 'Pills' })
     qc.setQueryData(['routines'], [{ id: 5, name: 'Pills' }])
 
-    let returned
+    let error
     await act(async () => {
-      returned = await result.current.mutateAsync({ routineId: 5, patch: { name: 'Vitamins' } })
+      error = await result.current.mutateAsync({ routineId: 5, patch: { name: 'Vitamins' } }).catch((err) => err)
     })
-    expect(returned).toEqual({ __queued: true })
-    expect(qc.getQueryData(['routine', 5])).toEqual({ id: 5, name: 'Vitamins' })
-    expect(qc.getQueryData(['routines'])).toEqual([{ id: 5, name: 'Vitamins' }])
+    expect(error).toBeInstanceOf(OfflineError)
+    expect(qc.getQueryData(['routine', 5])).toEqual({ id: 5, name: 'Pills' })
+    expect(qc.getQueryData(['routines'])).toEqual([{ id: 5, name: 'Pills' }])
   })
 
   it('useUpdateRoutine rolls back on non-offline error', async () => {

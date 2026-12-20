@@ -313,7 +313,7 @@ describe('StockDetailPage', () => {
     await waitFor(() => expect(screen.getByText(/Something went wrong/i)).toBeInTheDocument())
   })
 
-  it('queues delete stock offline when the DELETE hits a network error', async () => {
+  it('does not delete the stock offline: says so, nothing queued (#258)', async () => {
     await clear()
     server.use(mockNetworkError('delete', '/stock/1/'))
     const { user } = renderDetail()
@@ -322,7 +322,8 @@ describe('StockDetailPage', () => {
     const dialog = screen.getByRole('dialog')
     const confirmBtn = dialog.querySelectorAll('button')[1]
     await user.click(confirmBtn)
-    await waitFor(async () => expect(await list()).toHaveLength(1))
+    expect(await screen.findByText('Action not available offline')).toBeInTheDocument()
+    expect(await list()).toHaveLength(0)
     await clear()
   })
 

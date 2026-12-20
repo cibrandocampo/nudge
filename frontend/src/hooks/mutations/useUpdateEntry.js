@@ -6,6 +6,8 @@ import { restoreMatching, snapshotMatching } from './_optimisticHelpers'
 // T114 — The optimistic patches every `['entries', …]` page and the
 // matching `['routine-entries', …]` row. Persisting the pre-patch
 // state per-page would balloon the queue entry; invalidate instead.
+// Kept for edits queued before this action became online-only (#258): they can still be
+// discarded from the pending panel.
 registerRollback('updateEntry', (qc, _args) => {
   qc.invalidateQueries({ queryKey: ['entries'] })
   qc.invalidateQueries({ queryKey: ['routine-entries'] })
@@ -20,12 +22,9 @@ registerRollback('updateEntry', (qc, _args) => {
 export function useUpdateEntry() {
   const qc = useQueryClient()
   return useOfflineMutation({
-    resourceKey: ({ entryId }) => `entry:${entryId}`,
-    label: ({ routineName }) => ({
-      key: 'offline.label.updateEntry',
-      args: { routineName: routineName ?? '?' },
-    }),
-    rollback: ({ entryId }) => ({ type: 'updateEntry', args: { entryId } }),
+    // Creating, editing and deleting need the server: only completing a routine and consuming
+    // stock queue offline (#258).
+    queueable: false,
     request: ({ entryId, patch, updatedAt }) => ({
       method: 'PATCH',
       path: `/entries/${entryId}/`,
@@ -58,20 +57,16 @@ export function useUpdateEntry() {
       }
     },
     onSuccess: (data) => {
-      if (data && !data.__queued && data.id) {
-        qc.setQueriesData({ queryKey: ['entries'] }, (prev) => {
-          if (!prev || !prev.pages) return prev
-          return {
-            ...prev,
-            pages: prev.pages.map((p) => ({
-              ...p,
-              items: p.items.map((e) => (e.id === data.id ? { ...e, ...data } : e)),
-            })),
-          }
-        })
-      } else {
-        qc.invalidateQueries({ queryKey: ['entries'] })
-      }
+      qc.setQueriesData({ queryKey: ['entries'] }, (prev) => {
+        if (!prev || !prev.pages) return prev
+        return {
+          ...prev,
+          pages: prev.pages.map((p) => ({
+            ...p,
+            items: p.items.map((e) => (e.id === data.id ? { ...e, ...data } : e)),
+          })),
+        }
+      })
       qc.invalidateQueries({ queryKey: ['routine-entries'] })
     },
   })

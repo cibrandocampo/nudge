@@ -10,9 +10,8 @@ import { useDashboard } from '../hooks/useDashboard'
 import { useEntries } from '../hooks/useEntries'
 import { useRoutines } from '../hooks/useRoutines'
 import { useStockList } from '../hooks/useStock'
-import { useDeleteRoutine } from '../hooks/mutations/useDeleteRoutine'
+import { useConsumeStock } from '../hooks/mutations/useConsumeStock'
 import { useLogRoutine } from '../hooks/mutations/useLogRoutine'
-import { useUpdateStock } from '../hooks/mutations/useUpdateStock'
 
 // #244: the network is up and the server is not. A queued action's invalidation, or a page opened
 // again, used to refetch; the service worker answered with its cached copy (X-From-Cache: offline)
@@ -79,39 +78,43 @@ describe('the server unreachable: a queued change is not undone by a cached copy
     await waitFor(() => expect(qc.getQueryData(['dashboard'])).toEqual(synced))
   })
 
-  it('a paginated list: a queued stock rename stays', async () => {
-    const stock = liveThenCached('/stock/', { results: [{ id: 3, name: 'Old' }] })
-    server.use(mockNetworkError('patch', '/stock/3/'))
-    const { qc, result } = setup(() => ({ list: useStockList(), update: useUpdateStock() }))
-    await waitFor(() => expect(result.current.list.data?.[0]?.name).toBe('Old'))
+  it('a paginated list: a queued consumption stays', async () => {
+    const stock = liveThenCached('/stock/', {
+      results: [{ id: 3, name: 'Filters', quantity: 5, lots: [{ id: 30, quantity: 5, expiry_date: null }] }],
+    })
+    server.use(mockNetworkError('post', '/stock/3/consume/'))
+    const { qc, result } = setup(() => ({ list: useStockList(), consume: useConsumeStock() }))
+    await waitFor(() => expect(result.current.list.data?.[0]?.quantity).toBe(5))
 
     await act(async () => {
-      await result.current.update.mutateAsync({ stockId: 3, patch: { name: 'New' }, stockName: 'Old' })
+      await result.current.consume.mutateAsync({ stockId: 3, quantity: 1, stockName: 'Filters' })
     })
     await settle()
 
     expect(stock.gets()).toBe(1)
-    expect(qc.getQueryData(['stock'])[0].name).toBe('New')
+    expect(qc.getQueryData(['stock'])[0].quantity).toBe(4)
   })
 
-  it('a paginated list: a queued routine delete stays', async () => {
-    const routines = liveThenCached('/routines/', { results: [{ id: 5, name: 'Pills' }] })
+  it('a paginated list: a queued log stays', async () => {
+    const before = '2026-01-01T00:00:00.000Z'
+    const routines = liveThenCached('/routines/', {
+      results: [{ id: 5, name: 'Pills', interval_hours: 24, next_due_at: before, is_due: true }],
+    })
     server.use(
       http.get(`${BASE}/dashboard/`, () => HttpResponse.json({ due: [], upcoming: [] })),
-      mockNetworkError('delete', '/routines/5/'),
+      mockNetworkError('post', '/routines/5/log/'),
     )
-    const { qc, result } = setup(() => ({ list: useRoutines(), remove: useDeleteRoutine() }))
+    const { qc, result } = setup(() => ({ list: useRoutines(), log: useLogRoutine() }))
     await waitFor(() => expect(result.current.list.data).toHaveLength(1))
 
     await act(async () => {
-      await result.current.remove.mutateAsync({ routineId: 5, routineName: 'Pills' })
+      await result.current.log.mutateAsync({ routineId: 5, routineName: 'Pills' })
     })
     await settle()
 
     expect(routines.gets()).toBe(1)
-    expect(qc.getQueryData(['routines'])).toEqual([])
+    expect(qc.getQueryData(['routines'])[0].next_due_at).not.toBe(before)
   })
-
   it('an infinite query: an edited page stays', async () => {
     const entries = liveThenCached('/entries/', { results: [{ id: 1, notes: 'old' }], next: null })
     const { qc, result } = setup(() => useEntries())

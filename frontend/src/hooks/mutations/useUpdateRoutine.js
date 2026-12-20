@@ -8,6 +8,8 @@ import { restoreKeys, snapshotKeys } from './_optimisticHelpers'
 // a snapshot. Pragmatic inverse: invalidate the touched queries so the
 // next refetch (online) reconciles. Offline the patched values stay
 // until reconnect — acceptable for the rare offline discard.
+// Kept for edits queued before this action became online-only (#258): they can still be
+// discarded from the pending panel.
 registerRollback('updateRoutine', (qc, { routineId }) => {
   const id = Number(routineId)
   qc.invalidateQueries({ queryKey: ['routine', id] })
@@ -32,12 +34,9 @@ registerRollback('updateRoutine', (qc, { routineId }) => {
 export function useUpdateRoutine() {
   const qc = useQueryClient()
   return useOfflineMutation({
-    resourceKey: ({ routineId }) => `routine:${routineId}`,
-    label: ({ routineName }) => ({
-      key: 'offline.label.updateRoutine',
-      args: { name: routineName ?? '?' },
-    }),
-    rollback: ({ routineId }) => ({ type: 'updateRoutine', args: { routineId } }),
+    // Creating, editing and deleting need the server: only completing a routine and consuming
+    // stock queue offline (#258).
+    queueable: false,
     request: ({ routineId, patch, updatedAt }) => ({
       method: 'PATCH',
       path: `/routines/${routineId}/`,

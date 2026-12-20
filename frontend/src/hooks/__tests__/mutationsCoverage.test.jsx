@@ -1,11 +1,12 @@
 import 'fake-indexeddb/auto'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, renderHook } from '@testing-library/react'
+import { act, renderHook, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { server } from '../../test/mocks/server'
 import { clear, discard, enqueue, list } from '../../offline/queue'
 import { mockNetworkError } from '../../test/mocks/handlers'
+import { OfflineError } from '../../api/errors'
 import { useUndoLogRoutine } from '../mutations/useUndoLogRoutine'
 import { useSubscribePush } from '../mutations/useSubscribePush'
 import { useUnsubscribePush } from '../mutations/useUnsubscribePush'
@@ -28,6 +29,20 @@ import { useUpdateEntry } from '../mutations/useUpdateEntry'
 import { useUpdateConsumption } from '../mutations/useUpdateConsumption'
 
 const BASE = 'http://localhost/api'
+
+// Creating, editing and deleting need the server (#258): these hooks never queue. Entries an older
+// version queued for them can still sit in the queue, so their rollbacks stay registered.
+const ONLINE_ONLY = new Set([
+  'useUpdateRoutine',
+  'useDeleteRoutine',
+  'useUpdateStock',
+  'useDeleteStock',
+  'useCreateStockLot',
+  'useUpdateStockLot',
+  'useDeleteStockLot',
+  'useUpdateEntry',
+  'useUpdateConsumption',
+])
 
 function makeClient() {
   return new QueryClient({
@@ -712,6 +727,65 @@ describe('useUpdateStockLot — branches', () => {
   })
 })
 
+describe('online-only edits still update optimistically while the server answers (#258)', () => {
+  // The response is held so the optimistic state can be read before onSuccess replaces it.
+  function held(method, path, response) {
+    let release
+    const gate = new Promise((resolve) => {
+      release = resolve
+    })
+    server.use(
+      http[method](`${BASE}${path}`, async () => {
+        await gate
+        return response()
+      }),
+    )
+    return () => release()
+  }
+
+  it('useDeleteRoutine drops the routine from both dashboard sections at once', async () => {
+    const release = held('delete', '/routines/9/', () => new HttpResponse(null, { status: 204 }))
+    const { result, qc } = renderWith(() => useDeleteRoutine())
+    qc.setQueryData(['dashboard'], { due: [{ id: 9 }, { id: 1 }], upcoming: [{ id: 2 }] })
+
+    let done
+    act(() => {
+      done = result.current.mutateAsync({ routineId: 9, routineName: 'Stretch' })
+    })
+    await waitFor(() => expect(qc.getQueryData(['dashboard']).due).toEqual([{ id: 1 }]))
+    expect(qc.getQueryData(['dashboard']).upcoming).toEqual([{ id: 2 }])
+
+    release()
+    await act(() => done)
+  })
+
+  it('useUpdateEntry patches the routine page entries at once', async () => {
+    const release = held('patch', '/entries/7/', () => HttpResponse.json({ id: 7, notes: 'new' }))
+    const { result, qc } = renderWith(() => useUpdateEntry())
+    qc.setQueryData(
+      ['routine-entries', 3],
+      [
+        { id: 7, notes: 'old' },
+        { id: 8, notes: 'other' },
+      ],
+    )
+
+    let done
+    act(() => {
+      done = result.current.mutateAsync({ entryId: 7, patch: { notes: 'new' } })
+    })
+    await waitFor(() =>
+      expect(qc.getQueryData(['routine-entries', 3])).toEqual([
+        { id: 7, notes: 'new' },
+        { id: 8, notes: 'other' },
+      ]),
+    )
+
+    release()
+    await act(() => done)
+  })
+})
+
 describe('useDeleteRoutine — sparse dashboard', () => {
   it('tolerates a dashboard cache without due/upcoming arrays', async () => {
     server.use(http.delete(`${BASE}/routines/5/`, () => new HttpResponse(null, { status: 204 })))
@@ -992,7 +1066,22 @@ describe('T109 — label persistence across the rest of the queueable hooks', ()
   ]
   /* eslint-enable react-hooks/rules-of-hooks */
 
-  it.each(cases)(
+  it.each(cases.filter((c) => ONLINE_ONLY.has(c.name)))(
+    '$name does not queue offline: the OfflineError reaches the caller (#258)',
+    async ({ hook, method, path, vars }) => {
+      server.use(mockNetworkError(method, path))
+      const { result } = renderWith(hook)
+
+      let error
+      await act(async () => {
+        error = await result.current.mutateAsync(vars).catch((err) => err)
+      })
+      expect(error).toBeInstanceOf(OfflineError)
+      expect(await list()).toHaveLength(0)
+    },
+  )
+
+  it.each(cases.filter((c) => !ONLINE_ONLY.has(c.name)))(
     '$name persists labelKey + labelArgs on offline enqueue',
     async ({ hook, method, path, vars, expectedKey, expectedArgs }) => {
       server.use(mockNetworkError(method, path))
@@ -1242,11 +1331,26 @@ describe('T113 — rollback persistence + discard restores cache', () => {
 })
 
 describe('T114 — rollback rollout: persistence + discard for the remaining 10 hooks', () => {
-  // Each row drives one hook through `mockNetworkError`, asserts the
-  // queue entry persists the expected `rollbackType`/`rollbackArgs`,
-  // then runs `discard` and checks invalidation (for invalidate-based
-  // hooks) or no-op-by-design (delta-based hooks have dedicated tests
-  // below where the cache shape can be set up properly).
+  // An entry as an older version queued it, before the action became online-only (#258).
+  const enqueueLegacy = ({ method, path, type, args }) =>
+    enqueue({
+      id: `legacy-${type}`,
+      method: method.toUpperCase(),
+      endpoint: path,
+      body: null,
+      resourceKey: null,
+      labelKey: null,
+      labelArgs: null,
+      rollbackType: type,
+      rollbackArgs: args,
+      ifUnmodifiedSince: null,
+      createdAt: '2026-04-17T10:00:00Z',
+      status: 'pending',
+    })
+
+  // Each row puts an entry an older version queued (#258) and runs `discard`: it checks invalidation
+  // (for invalidate-based hooks) or no-op-by-design (delta-based hooks have dedicated tests below
+  // where the cache shape can be set up properly).
   /* eslint-disable react-hooks/rules-of-hooks */
   const invalidateCases = [
     {
@@ -1336,25 +1440,19 @@ describe('T114 — rollback rollout: persistence + discard for the remaining 10 
   /* eslint-enable react-hooks/rules-of-hooks */
 
   it.each(invalidateCases)(
-    '$name — persists rollback descriptor and discard invalidates the related queries',
-    async ({ hook, method, path, vars, expectedType, expectedArgs, invalidateKeys }) => {
-      server.use(mockNetworkError(method, path))
-      const { result, qc } = renderWith(hook)
+    '$name — an entry an older version queued is still discarded with its rollback (#258)',
+    async ({ hook, method, path, expectedType, expectedArgs, invalidateKeys }) => {
+      // The hook is online-only now; its entry comes from before (see ONLINE_ONLY).
+      const { qc } = renderWith(hook)
       // Pre-populate every query key the rollback will invalidate so
       // `getQueryState` returns a defined state object and the
       // `isInvalidated` flag is observable.
       for (const key of invalidateKeys) {
         qc.setQueryData(key, key.length === 1 ? [] : {})
       }
-
-      await act(async () => {
-        await result.current.mutateAsync(vars)
-      })
+      await enqueueLegacy({ method, path, type: expectedType, args: expectedArgs })
 
       const entries = await list()
-      expect(entries).toHaveLength(1)
-      expect(entries[0].rollbackType).toBe(expectedType)
-      expect(entries[0].rollbackArgs).toEqual(expectedArgs)
 
       await act(async () => {
         await discard(entries[0].id, qc)
@@ -1403,29 +1501,19 @@ describe('T114 — rollback rollout: persistence + discard for the remaining 10 
   })
 
   it('useDeleteRoutine — discard re-inserts the routine from the detail cache (delta inverse)', async () => {
-    server.use(mockNetworkError('delete', '/routines/9/'))
-    const { result, qc } = renderWith(() => useDeleteRoutine())
+    const { qc } = renderWith(() => useDeleteRoutine())
+    // The caches as an older version's optimistic delete left them: gone from the lists, the detail
+    // still there (onSuccess, which removes it, had not run for the queued delete).
     qc.setQueryData(['routine', 9], {
       id: 9,
       name: 'Stretch',
       is_due: false,
     })
-    qc.setQueryData(['routines'], [{ id: 9, name: 'Stretch' }])
-    qc.setQueryData(['dashboard'], { due: [], upcoming: [{ id: 9, name: 'Stretch' }] })
-
-    await act(async () => {
-      await result.current.mutateAsync({ routineId: 9, routineName: 'Stretch', updatedAt: '2026-04-17T10:00:00Z' })
-    })
-    // Optimistic dropped from list caches.
-    expect(qc.getQueryData(['routines'])).toEqual([])
-    expect(qc.getQueryData(['dashboard']).upcoming).toEqual([])
-    // Detail cache survived (useDeleteRoutine.onSuccess does
-    // removeQueries, but onSuccess hasn't run yet for queued offline).
+    qc.setQueryData(['routines'], [])
+    qc.setQueryData(['dashboard'], { due: [], upcoming: [] })
+    await enqueueLegacy({ method: 'delete', path: '/routines/9/', type: 'deleteRoutine', args: { routineId: 9 } })
 
     const entries = await list()
-    expect(entries[0].rollbackType).toBe('deleteRoutine')
-    expect(entries[0].rollbackArgs).toEqual({ routineId: 9 })
-
     await act(async () => {
       await discard(entries[0].id, qc)
     })
@@ -1435,16 +1523,12 @@ describe('T114 — rollback rollout: persistence + discard for the remaining 10 
   })
 
   it('useDeleteRoutine — falls back to invalidate when the detail cache is gone', async () => {
-    server.use(mockNetworkError('delete', '/routines/9/'))
-    const { result, qc } = renderWith(() => useDeleteRoutine())
-    qc.setQueryData(['routines'], [{ id: 9, name: 'Stretch' }])
-    qc.setQueryData(['dashboard'], { due: [], upcoming: [{ id: 9, name: 'Stretch' }] })
-    // No `['routine', 9]` cache — the optimistic just dropped from
-    // the list caches and the detail was never warm.
+    const { qc } = renderWith(() => useDeleteRoutine())
+    qc.setQueryData(['routines'], [])
+    qc.setQueryData(['dashboard'], { due: [], upcoming: [] })
+    // No `['routine', 9]` cache: the detail was never warm.
+    await enqueueLegacy({ method: 'delete', path: '/routines/9/', type: 'deleteRoutine', args: { routineId: 9 } })
 
-    await act(async () => {
-      await result.current.mutateAsync({ routineId: 9, routineName: 'Stretch', updatedAt: '2026-04-17T10:00:00Z' })
-    })
     const entries = await list()
     await act(async () => {
       await discard(entries[0].id, qc)

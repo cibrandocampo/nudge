@@ -7,6 +7,8 @@ import { restoreKeys, snapshotKeys } from './_optimisticHelpers'
 // T114 — The optimistic drops the lot from `stock.lots` and recomputes
 // totals. Reconstructing the lot would require persisting it; invalidate
 // the parent so the next refetch repaints both the lot and the totals.
+// Kept for edits queued before this action became online-only (#258): they can still be
+// discarded from the pending panel.
 registerRollback('deleteStockLot', (qc, { stockId }) => {
   const id = Number(stockId)
   qc.invalidateQueries({ queryKey: ['stock'] })
@@ -22,12 +24,9 @@ registerRollback('deleteStockLot', (qc, { stockId }) => {
 export function useDeleteStockLot() {
   const qc = useQueryClient()
   return useOfflineMutation({
-    resourceKey: ({ stockId, lotId }) => `stock:${stockId}:lot:${lotId}`,
-    label: ({ stockName }) => ({
-      key: 'offline.label.deleteStockLot',
-      args: { stockName: stockName ?? '?' },
-    }),
-    rollback: ({ stockId, lotId }) => ({ type: 'deleteStockLot', args: { stockId, lotId } }),
+    // Creating, editing and deleting need the server: only completing a routine and consuming
+    // stock queue offline (#258).
+    queueable: false,
     request: ({ stockId, lotId, updatedAt }) => ({
       method: 'DELETE',
       path: `/stock/${stockId}/lots/${lotId}/`,
@@ -50,19 +49,15 @@ export function useDeleteStockLot() {
       client.setQueryData(['stock', id], (prev) => dropLot(prev))
       return () => restoreKeys(client, snap)
     },
-    onSuccess: async (data, { stockId }) => {
-      if (!(data && data.__queued)) {
-        try {
-          const res = await api.get(`/stock/${stockId}/`)
-          if (res.ok) {
-            const updated = await res.json()
-            qc.setQueryData(['stock'], (prev = []) => prev.map((s) => (s.id === updated.id ? updated : s)))
-            qc.setQueryData(['stock', Number(stockId)], updated)
-          }
-        } catch {
-          qc.invalidateQueries({ queryKey: ['stock'] })
+    onSuccess: async (_data, { stockId }) => {
+      try {
+        const res = await api.get(`/stock/${stockId}/`)
+        if (res.ok) {
+          const updated = await res.json()
+          qc.setQueryData(['stock'], (prev = []) => prev.map((s) => (s.id === updated.id ? updated : s)))
+          qc.setQueryData(['stock', Number(stockId)], updated)
         }
-      } else {
+      } catch {
         qc.invalidateQueries({ queryKey: ['stock'] })
       }
       qc.invalidateQueries({ queryKey: ['stock-lots', Number(stockId)] })

@@ -148,7 +148,8 @@ export default function StockDetailPage() {
         .catch(() => {
           // Non-fatal by design: the lot is in, and the product simply has
           // not learned yet. Surfacing an error here would blame the user's
-          // successful action for a background write.
+          // successful action for a background write. Online-only (#258): with the server gone
+          // meanwhile the values are not kept for later either.
         })
     }
   }

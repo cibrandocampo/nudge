@@ -114,6 +114,24 @@ test.describe('offline-server-down', () => {
     await expectRoutineState(page, 'iplHairRemoval', 'upcoming')
   })
 
+  test('an edit saved just after the server went down is refused, not queued (#258)', async ({ page, context }) => {
+    // Editing is online-only. The app does not know yet that the server is down, so the form is open
+    // and Save is enabled: the save must fail in view, not slip into the queue.
+    await routineCard(page, 'iplHairRemoval').click()
+    await expect(page).toHaveURL(/\/routines\/\d+$/)
+    await page.getByRole('button', { name: 'Edit' }).click()
+    await expect(page).toHaveURL(/\/routines\/\d+\/edit$/)
+    await serverGatewayDown(page, context)
+
+    const name = page.getByPlaceholder(/change water filter/i)
+    await name.fill('Renamed with the server down')
+    await page.getByRole('button', { name: 'Save' }).click()
+
+    await expect(page.getByRole('alert')).toHaveText('Action not available offline')
+    await expect(page).toHaveURL(/\/routines\/\d+\/edit$/)
+    await expectPendingBadge(page, { count: 0 })
+  })
+
   test('a product used with the server down keeps its new quantity across screens', async ({
     page,
     context,

@@ -35,6 +35,7 @@
 
 import { chromium } from '@playwright/test'
 import { buildFakeCameraVideo, fakeCameraArgs } from './fakeCamera.js'
+import { queueLegacyRoutineRename } from './tests/helpers/offline.js'
 import { mkdir } from 'fs/promises'
 import { join, dirname } from 'path'
 import { fileURLToPath } from 'url'
@@ -303,10 +304,10 @@ async function main() {
     await page.close()
     const pageC = await context.newPage()
     await login(pageC, USER_EMAIL, PASS)
-    await pageC.goto(`${BASE}/routines/${vitaminD.id}/edit`)
+    await pageC.goto(`${BASE}/routines/${vitaminD.id}`)
     await pageC.waitForLoadState('networkidle')
-    const nameInput = pageC.getByPlaceholder('e.g. Change water filter')
-    await nameInput.waitFor({ state: 'visible', timeout: 10_000 })
+    const title = pageC.getByRole('heading', { name: 'Take Vitamin D' })
+    await title.waitFor({ state: 'visible', timeout: 10_000 })
     // Shorten the reachability poll so sync recovery happens sub-second.
     await pageC.evaluate(() => {
       window.__NUDGE_REACHABILITY_POLL_MS__ = 500
@@ -317,8 +318,8 @@ async function main() {
       window.__NUDGE_REACHABILITY_SET__(false)
       window.__NUDGE_REACHABILITY_LOCK__ = true
     })
-    await nameInput.fill('Take Vitamin D (edited)')
-    await pageC.getByRole('button', { name: /^save/i }).click()
+    // Editing is online-only (#258): the conflict comes from a rename an older version queued.
+    await queueLegacyRoutineRename(pageC, vitaminD.id, 'Take Vitamin D (edited)')
     // Arm the 412 mock BEFORE coming online — the sync worker retries
     // within `__NUDGE_REACHABILITY_POLL_MS__`.
     const conflictRoute = async (route) => {
