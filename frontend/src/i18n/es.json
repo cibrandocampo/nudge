@@ -534,6 +534,7 @@
   "errors.lotUnavailable": "El lote ya no está disponible.",
   "errors.lotExpired": "Este lote ha caducado y no se puede usar.",
   "errors.levelOutdated": "No se guardó: hay una lectura más reciente de este frasco.",
+  "errors.editedElsewhere": "Otra persona lo cambió mientras tanto. Se ha cargado la versión actual; vuelve a intentarlo.",
   "errors.containerFinished": "Este frasco ya estaba terminado.",
   "errors.routineConsumption": "Este uso lo registró una rutina: deshazlo desde la rutina.",
   "toast.error.generic": "Algo salió mal",

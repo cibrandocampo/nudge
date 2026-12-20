@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api/client'
-import { OfflineError } from '../api/errors'
+import { ConflictError, OfflineError } from '../api/errors'
 import { enqueue } from '../offline/queue'
 import { setReachable } from '../offline/reachability'
 import { randomUuid } from '../utils/uuid'
@@ -19,6 +19,9 @@ import { randomUuid } from '../utils/uuid'
  *
  * Rollback semantics (important):
  *   - Online failure (4xx / 5xx / ConflictError / other non-network): rollback runs.
+ *     A ConflictError (412: someone else changed the resource since it was
+ *     read) also invalidates every query, so the screen shows the current
+ *     version and the next save carries its `updated_at`.
  *   - OfflineError with `queueable: true`: **rollback does NOT run.** The
  *     mutation resolves with `{ __queued: true }` and the optimistic state
  *     is kept. The sync worker (T065) invokes rollback itself if a drained
@@ -120,6 +123,7 @@ export function useOfflineMutation({
       // revert the optimistic update.
       if (!isOffline && ctx?.__rollback) ctx.__rollback()
       if (isOffline && queueable === false && ctx?.__rollback) ctx.__rollback()
+      if (error instanceof ConflictError) queryClient.invalidateQueries()
       callerOnError?.(error, vars, ctx?.userCtx)
     },
     onSuccess: (data, vars, ctx) => {

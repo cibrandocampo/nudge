@@ -1,4 +1,4 @@
-import { OfflineError } from '../api/errors'
+import { ConflictError, OfflineError } from '../api/errors'
 
 // Map of backend `body.code` values to i18n keys. Add an entry here
 // (plus the 3-language string) whenever a viewset starts returning a new
@@ -18,7 +18,8 @@ const ERROR_CODE_I18N_KEYS = {
  * Returns a translated, user-facing message for an error caught from a
  * mutation/fetch. Resolution order:
  *
- *   1. ``OfflineError`` → ``offline.actionUnavailable``.
+ *   1. ``OfflineError`` → ``offline.actionUnavailable``; ``ConflictError`` (412) →
+ *      ``errors.editedElsewhere`` (the caller's mutation has reloaded the data).
  *   2. ``err.body.code`` matches an entry in ``ERROR_CODE_I18N_KEYS`` →
  *      translated message with ``err.body`` passed as i18n args (so the
  *      string can interpolate fields like ``required`` / ``available``).
@@ -29,6 +30,7 @@ const ERROR_CODE_I18N_KEYS = {
  */
 export function errorToastMessage(err, t, fallbackKey = 'common.actionError') {
   if (err instanceof OfflineError) return t('offline.actionUnavailable')
+  if (err instanceof ConflictError) return t('errors.editedElsewhere')
   const body = err?.body
   if (body && typeof body === 'object') {
     const key = ERROR_CODE_I18N_KEYS[body.code]
