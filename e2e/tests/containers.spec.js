@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test'
 import {
   SEED,
+  apiToken,
   expectPendingBadge,
   goOffline,
   goOnline,
@@ -53,6 +54,23 @@ async function drag(page, from, to, steps = 10) {
     await page.waitForTimeout(16)
   }
   await touch('touchEnd')
+}
+
+/**
+ * Another device of the same account, as the API: `setLevel` sets the Home bottle's level now,
+ * by the server's clock. Built while the page is online (it needs the page's session).
+ */
+async function otherDevice(page, request) {
+  const stockId = new URL(page.url()).pathname.split('/').pop()
+  const headers = { Authorization: `Bearer ${await apiToken(page)}` }
+  const stock = await (await request.get(`/api/stock/${stockId}/`, { headers })).json()
+  const home = stock.open_containers.find((c) => c.label === EMADINE.home.label)
+  return {
+    async setLevel(level) {
+      const res = await request.patch(`/api/stock/${stockId}/containers/${home.id}/`, { headers, data: { level } })
+      expect(res.status()).toBe(200)
+    },
+  }
 }
 
 test.describe('Container stocks', () => {
@@ -187,6 +205,65 @@ test.describe('Container stocks', () => {
     await page.keyboard.press('ArrowLeft')
     await expect(gauge).toHaveAttribute('aria-valuetext', '½')
     await expectPendingBadge(page, { count: 1 })
+    await goOnline(page, context)
+    await waitForSyncDrain(page)
+    await page.reload()
+    await expect(dial(page, EMADINE.home.label)).toHaveAttribute('aria-valuetext', '½')
+  })
+
+  // The bottle's level is the reading taken last, by when it was taken, not by when it reaches
+  // the server. "Another device" is the API, called from outside the browser (unaffected by
+  // its offline switch), with the same account.
+  test('a reading taken offline before a newer one elsewhere is refused on sync, and says why', async ({
+    page,
+    context,
+    request,
+  }) => {
+    await goToStockDetail(page, 'emadine')
+    const other = await otherDevice(page, request)
+
+    await goOffline(page, context)
+    const gauge = dial(page, EMADINE.home.label)
+    await gauge.focus()
+    await page.keyboard.press('ArrowLeft')
+    await expect(gauge).toHaveAttribute('aria-valuetext', '½')
+    await expectPendingBadge(page, { count: 1 })
+
+    // Later, on the other device, with the connection: a quarter left.
+    await page.waitForTimeout(1_100)
+    await other.setLevel(1)
+
+    await goOnline(page, context)
+    const badge = page.getByTestId('pending-badge')
+    await expect(badge).toHaveAttribute('data-state', 'error', { timeout: 15_000 })
+    await badge.click()
+    await page.getByRole('button', { name: /show error details/i }).click()
+    await expect(page.getByTestId('error-detail')).toHaveText('Not saved: a newer level was set for this bottle.')
+
+    await page.reload()
+    await expect(dial(page, EMADINE.home.label)).toHaveAttribute('aria-valuetext', '¼')
+  })
+
+  test('a reading taken offline after one elsewhere wins when it syncs, though it arrives last', async ({
+    page,
+    context,
+    request,
+  }) => {
+    await goToStockDetail(page, 'emadine')
+    const other = await otherDevice(page, request)
+    await goOffline(page, context)
+
+    // First the other device, with the connection: a quarter left.
+    await other.setLevel(1)
+    await page.waitForTimeout(1_100)
+
+    // Then this one, offline: half left. It reaches the server last, and was also taken last.
+    const gauge = dial(page, EMADINE.home.label)
+    await gauge.focus()
+    await page.keyboard.press('ArrowLeft')
+    await expect(gauge).toHaveAttribute('aria-valuetext', '½')
+    await expectPendingBadge(page, { count: 1 })
+
     await goOnline(page, context)
     await waitForSyncDrain(page)
     await page.reload()
