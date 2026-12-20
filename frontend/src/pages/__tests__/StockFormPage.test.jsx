@@ -336,7 +336,8 @@ describe('StockFormPage — create error paths', () => {
       ),
       http.post(`${BASE}/stock/12/lots/`, () => {
         lotCalls += 1
-        if (lotCalls === 1) return new HttpResponse(null, { status: 500 })
+        // The server gone meanwhile: creating a lot is online-only (#258).
+        if (lotCalls === 1) return HttpResponse.error()
         return HttpResponse.json({ id: 100 + lotCalls }, { status: 201 })
       }),
       http.get(`${BASE}/stock/12/`, () =>
@@ -356,12 +357,14 @@ describe('StockFormPage — create error paths', () => {
     await user.type(qtyInputs[1], '7')
     await user.click(screen.getByRole('button', { name: 'Create' }))
 
-    // Toast appears with the partial-failure copy. Still navigates (stock exists).
-    expect(await screen.findByText(/1 batch.*could not be added/i)).toBeInTheDocument()
+    // The toast gives the real reason. Still navigates (stock exists).
+    expect(
+      await screen.findByText('Product created, but 1 batch(es) could not be added: Action not available offline'),
+    ).toBeInTheDocument()
     await waitFor(() => expect(screen.getByText('Detail stub')).toBeInTheDocument())
   })
 
-  it('still navigates after a failing shared_with PATCH (non-fatal)', async () => {
+  it('says so and still navigates after a failing shared_with PATCH', async () => {
     let patchCalls = 0
     server.use(
       http.post(`${BASE}/stock/`, () =>
@@ -389,6 +392,7 @@ describe('StockFormPage — create error paths', () => {
 
     await waitFor(() => expect(screen.getByText('Detail stub')).toBeInTheDocument())
     expect(patchCalls).toBe(1)
+    expect(screen.getByText(/^Product created, but it could not be shared: /)).toBeInTheDocument()
   })
 })
 
