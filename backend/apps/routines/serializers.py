@@ -178,8 +178,6 @@ class StockLotSerializer(FlexFieldsModelSerializer):
         if stock_pk is None:
             return value
         qs = StockLot.objects.filter(stock_id=stock_pk, serial_number=value)
-        if self.instance is not None:
-            qs = qs.exclude(pk=self.instance.pk)
         if qs.exists():
             raise serializers.ValidationError("This pack is already registered in this stock.")
         return value

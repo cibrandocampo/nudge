@@ -282,7 +282,6 @@ describe('useOfflineMutation', () => {
     const [entry] = await list()
     expect(entry.resourceKey).toBe('routine:static')
     expect(entry.body).toBeNull()
-    expect(entry.ifUnmodifiedSince).toBeNull()
   })
 
   it('enqueue tolerates a missing resourceKey option', async () => {

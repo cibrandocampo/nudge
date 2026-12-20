@@ -555,7 +555,8 @@ class StockViewSet(OptimisticLockingMixin, viewsets.ModelViewSet):
 
 class StockLotViewSet(OptimisticLockingMixin, viewsets.ModelViewSet):
     serializer_class = StockLotSerializer
-    http_method_names = ["post", "patch", "delete", "head", "options"]
+    # A lot is added or deleted, never edited: a wrong one is deleted and added again.
+    http_method_names = ["post", "delete", "head", "options"]
 
     def get_queryset(self):
         stock_pk = self.kwargs.get("stock_pk")

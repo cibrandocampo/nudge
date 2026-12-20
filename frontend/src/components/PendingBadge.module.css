@@ -145,9 +145,6 @@
 .status_error {
   color: var(--c-danger);
 }
-.status_conflict {
-  color: var(--c-warning-text);
-}
 
 .itemBody {
   flex: 1;

@@ -319,7 +319,7 @@ The legacy endpoint `POST /api/auth/token/` (username + password) is kept operat
 | GET | `/api/routines/{id}/entries/` | Completion history |
 | GET | `/api/entries/` | Global history |
 | GET/POST/PATCH/DELETE | `/api/stock/` | Inventory CRUD |
-| POST/PATCH/DELETE | `/api/stock/{id}/lots/` | Lot management |
+| POST/DELETE | `/api/stock/{id}/lots/` | Add or delete a lot (a lot is not edited) |
 | GET | `/api/stock/lookup/` | `?category=&gtin=&cn=`: what the stock form can prefill (CIMA, Open Food Facts); throttled per user |
 | GET | `/api/stock/{id}/regulatory/` | Official medicine data: supply problems, safety notices, agency link |
 | POST | `/api/stock/{id}/regulatory/refresh/` | Owner: fetch again and re-ask the official-name question (`202`) |

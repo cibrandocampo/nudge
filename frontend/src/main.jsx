@@ -3,7 +3,7 @@ import './index.css'
 import './i18n'
 // T113 — Pre-import every mutation hook that registers a rollback so
 // the registry is populated before the user can reach the discard
-// path on PendingBadge / ConflictModal.
+// path on PendingBadge.
 import './offline/registerRollbackHooks'
 import { startReachability } from './offline/reachability'
 import ReactDOM from 'react-dom/client'

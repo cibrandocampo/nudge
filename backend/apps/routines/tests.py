@@ -1312,16 +1312,6 @@ class StockLotViewSetTest(APITestCase):
         )
         self.assertEqual(response.status_code, 404)
 
-    def test_partial_update_lot(self):
-        lot = make_lot(self.stock, quantity=10)
-        response = self.client.patch(
-            f"/api/stock/{self.stock.id}/lots/{lot.id}/",
-            {"quantity": 7},
-        )
-        self.assertEqual(response.status_code, 200)
-        lot.refresh_from_db()
-        self.assertEqual(lot.quantity, 7)
-
     def test_delete_lot(self):
         lot = make_lot(self.stock, quantity=5)
         response = self.client.delete(f"/api/stock/{self.stock.id}/lots/{lot.id}/")
@@ -1542,35 +1532,6 @@ class StockLotSerialTest(APITestCase):
         )
         self.assertEqual(response.status_code, 201)
         self.assertEqual(self.stock.lots.get(lot_number="LOT-E").serial_number, "")
-
-    def test_patching_a_pack_does_not_flag_its_own_serial_as_duplicate(self):
-        """A lot is not a duplicate of itself.
-
-        Without the `exclude(pk=...)`, editing a pack's quantity while its
-        serial rides along in the payload would be rejected as already
-        registered — the row it collides with is the row being edited.
-        """
-        pack = StockLot.objects.create(stock=self.stock, quantity=1, serial_number="SN-SELF")
-        response = self.client.patch(
-            f"/api/stock/{self.stock.id}/lots/{pack.id}/",
-            {"quantity": 2, "serial_number": "SN-SELF"},
-            format="json",
-        )
-        self.assertEqual(response.status_code, 200)
-        pack.refresh_from_db()
-        self.assertEqual(pack.quantity, 2)
-        self.assertEqual(pack.serial_number, "SN-SELF")
-
-    def test_patching_a_pack_still_rejects_another_packs_serial(self):
-        StockLot.objects.create(stock=self.stock, quantity=1, serial_number="SN-TAKEN")
-        mine = StockLot.objects.create(stock=self.stock, quantity=1, serial_number="SN-MINE")
-        response = self.client.patch(
-            f"/api/stock/{self.stock.id}/lots/{mine.id}/",
-            {"serial_number": "SN-TAKEN"},
-            format="json",
-        )
-        self.assertEqual(response.status_code, 400)
-        self.assertIn("serial_number", response.json())
 
     def test_serializer_used_without_the_nested_route_skips_the_lookup(self):
         """The stock is only knowable from the URL.
@@ -4920,13 +4881,21 @@ class UpdatedAtFieldsTest(APITestCase):
         self.assertIn("updated_at", entries[0])
         self.assertIsNotNone(entries[0]["updated_at"])
 
-    def test_stock_patch_response_includes_lot_updated_at(self):
+    def test_stock_lot_post_response_includes_updated_at(self):
+        stock = make_stock(self.user)
+        response = self.client.post(f"/api/stock/{stock.id}/lots/", {"quantity": 8, "lot_number": "L-1"})
+        self.assertEqual(response.status_code, 201)
+        self.assertIsNotNone(response.json()["updated_at"])
+
+    def test_a_lot_cannot_be_edited(self):
+        # A lot is deleted, not edited: PATCH and PUT are not offered, and the lot stays as it was.
         stock = make_stock(self.user)
         lot = make_lot(stock, quantity=10, lot_number="L-1")
-        response = self.client.patch(f"/api/stock/{stock.id}/lots/{lot.id}/", {"quantity": 8})
-        self.assertEqual(response.status_code, 200)
-        self.assertIn("updated_at", response.json())
-        self.assertIsNotNone(response.json()["updated_at"])
+        for method in (self.client.patch, self.client.put):
+            response = method(f"/api/stock/{stock.id}/lots/{lot.id}/", {"quantity": 8}, format="json")
+            self.assertEqual(response.status_code, 405)
+        lot.refresh_from_db()
+        self.assertEqual(lot.quantity, 10)
 
     def test_stock_consumption_list_includes_updated_at(self):
         stock = make_stock(self.user)
@@ -5014,18 +4983,16 @@ class OptimisticLockingIntegrationTest(APITestCase):
         self.assertTrue(Stock.objects.filter(pk=stock.pk).exists())
 
     # StockLot
-    def test_patch_stock_lot_with_stale_header_returns_412(self):
+    def test_delete_stock_lot_with_stale_header_returns_412(self):
         stock = make_stock(self.user)
         lot = make_lot(stock, quantity=10, lot_number="L-1")
-        response = self.client.patch(
+        response = self.client.delete(
             f"/api/stock/{stock.id}/lots/{lot.id}/",
-            {"quantity": 5},
             HTTP_IF_UNMODIFIED_SINCE=self.STALE_HEADER,
         )
         self.assertEqual(response.status_code, 412)
         self.assertEqual(response.json()["error"], "conflict")
-        lot.refresh_from_db()
-        self.assertEqual(lot.quantity, 10)
+        self.assertTrue(StockLot.objects.filter(pk=lot.pk).exists())
 
     # RoutineEntry (notes PATCH)
     def test_patch_routine_entry_with_stale_header_returns_412(self):
@@ -5813,11 +5780,10 @@ class SparseFieldsTests(APITestCase):
     def test_412_conflict_payload_ignores_sparse_fields(self):
         """Optimistic-locking conflict must always return the full resource.
 
-        The client's ConflictModal renders a per-field diff — handing it a
-        partial ``current`` would force a follow-up GET to reconstruct the
-        missing fields. So the mixin neutralises any ``?fields=``/``?omit=``
-        from the URL when building the 412 payload. Pinned here against
-        regression in either ``OptimisticLockingMixin`` or drf-flex-fields.
+        The mixin neutralises any ``?fields=``/``?omit=`` from the URL when
+        building the 412 payload, so ``current`` is never partial. Pinned
+        here against regression in either ``OptimisticLockingMixin`` or
+        drf-flex-fields.
         """
         # Build a stale If-Unmodified-Since header (1970) that always conflicts
         # against the freshly-saved stock's updated_at.
@@ -5914,14 +5880,8 @@ class SharedStockLotManagementTest(APITestCase):
         self.assertEqual(response.status_code, 201)
         self.assertEqual(self.stock.lots.get().serial_number, "SN-GUEST-1")
 
-    def test_guest_can_edit_and_delete_a_lot(self):
+    def test_guest_can_delete_a_lot(self):
         lot = make_lot(self.stock, quantity=10)
-        patched = self.client.patch(
-            f"/api/stock/{self.stock.id}/lots/{lot.id}/",
-            {"quantity": 3},
-            format="json",
-        )
-        self.assertEqual(patched.status_code, 200)
         deleted = self.client.delete(f"/api/stock/{self.stock.id}/lots/{lot.id}/")
         self.assertEqual(deleted.status_code, 204)
         self.assertEqual(self.stock.lots.count(), 0)

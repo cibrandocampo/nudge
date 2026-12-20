@@ -54,11 +54,10 @@ import { randomUuid } from '../utils/uuid'
  * @param {Function} [rollback] - Optional factory `(vars) => { type, args }`
  *   returning a serializable inverse descriptor. Persisted in the queue
  *   entry as `rollbackType` + `rollbackArgs`. When the user discards the
- *   entry from PendingBadge (or via the conflict modal's discard branch),
- *   `discard(id, qc)` reads the descriptor and dispatches against the
- *   registry in `frontend/src/offline/rollbacks.js` to undo the
- *   optimistic side effects. The `args` shape is hook-specific and must
- *   match what the registered inverse function expects.
+ *   entry from PendingBadge, `discard(id, qc)` reads the descriptor and
+ *   dispatches against the registry in `frontend/src/offline/rollbacks.js`
+ *   to undo the optimistic side effects. The `args` shape is hook-specific
+ *   and must match what the registered inverse function expects.
  *
  *   Example:
  *     rollback: ({ stockId, quantity }) => ({
@@ -179,7 +178,6 @@ export function useOfflineMutation({
             labelArgs: lbl?.args ?? null,
             rollbackType: rb?.type ?? null,
             rollbackArgs: rb?.args ?? null,
-            ifUnmodifiedSince: ifUnmodifiedSince ?? null,
             createdAt: new Date().toISOString(),
             status: 'pending',
           })

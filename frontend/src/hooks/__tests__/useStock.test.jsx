@@ -19,7 +19,6 @@ import { useUpdateStock } from '../mutations/useUpdateStock'
 import { useDeleteStock } from '../mutations/useDeleteStock'
 import { useConsumeStock } from '../mutations/useConsumeStock'
 import { useCreateStockLot } from '../mutations/useCreateStockLot'
-import { useUpdateStockLot } from '../mutations/useUpdateStockLot'
 import { useDeleteStockLot } from '../mutations/useDeleteStockLot'
 import { useCreateStockGroup } from '../mutations/useCreateStockGroup'
 import { useUpdateStockGroup } from '../mutations/useUpdateStockGroup'
@@ -269,17 +268,6 @@ describe('stock mutation hooks — online + offline paths', () => {
       error = await result.current.mutateAsync({ stockId: 1, quantity: 2 }).catch((err) => err)
     })
     expect(error.name).toBe('OfflineError')
-  })
-
-  it('useUpdateStockLot invalidates stock queries', async () => {
-    server.use(http.patch(`${BASE}/stock/1/lots/10/`, () => HttpResponse.json({ id: 10, quantity: 5 })))
-    const { result } = renderWith(() => useUpdateStockLot())
-
-    let returned
-    await act(async () => {
-      returned = await result.current.mutateAsync({ stockId: 1, lotId: 10, patch: { quantity: 5 } })
-    })
-    expect(returned).toEqual({ id: 10, quantity: 5 })
   })
 
   it('useDeleteStockLot refreshes the parent stock after deletion', async () => {
