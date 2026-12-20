@@ -144,6 +144,19 @@ self.addEventListener('sync', (event) => {
 
 // ── Push notifications ────────────────────────────────────────────────────────
 
+// The large image of a notification says what it is about; the app's logo is
+// already beside it. Without an `icon`, Chrome on Android shows the logo twice.
+// Rendered by scripts/notification-icons.sh.
+const TYPE_ICONS = {
+  due: 'list-checks',
+  reminder: 'list-checks',
+  daily_heads_up: 'calendar',
+  routine_shared: 'users',
+  stock_shared: 'package',
+  contact_added: 'user-plus',
+  regulatory_digest: 'alert-triangle',
+}
+
 self.addEventListener('push', (event) => {
   let data = {}
   try {
@@ -154,8 +167,7 @@ self.addEventListener('push', (event) => {
   const title = data.title ?? 'Nudge'
   const options = {
     body: data.body ?? '',
-    // No `icon`: Android already shows the installed app's icon, and an `icon`
-    // adds the same logo again as a large image on the right.
+    icon: `/icons/notifications/${TYPE_ICONS[data.type] ?? 'bell'}.png`,
     badge: '/icons/badge.svg',
     tag: data.data?.routine_id ? `${data.type}-${data.data.routine_id}` : data.type,
     renotify: true,

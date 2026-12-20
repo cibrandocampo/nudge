@@ -158,6 +158,16 @@ This produces all required sizes and formats:
 | `maskable-icon-512x512.png` | Android adaptive icon |
 | `apple-touch-icon-180x180.png` | iOS home screen |
 
+## Regenerate the notification icons
+
+The large image of a push notification (`frontend/public/icons/notifications/*.png`) is an icon
+from the app's sprite on the brand yellow, one per notification type (`TYPE_ICONS` in
+`frontend/src/sw.js`). After changing the list or the sprite:
+
+```bash
+scripts/notification-icons.sh
+```
+
 ## Rebuild images
 
 Required after changing a `requirements.txt` or any `Dockerfile`:
