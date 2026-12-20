@@ -1,5 +1,7 @@
 # Offline without conflicts
 
+**Status**: implemented on `feat/offline-without-conflicts` (T267–T274). Deviations are listed at the end.
+
 ## Context
 
 Since #258 (PR #259), only two kinds of action queue offline: completing a routine (and its undo)
@@ -219,3 +221,13 @@ Found while implementing T267–T268 and agreed with the user:
 | The backend accepts renaming an open bottle, but no screen offers it | Add the feature: rename an open bottle from the product page, online-only like every edit (T274) |
 | A device clock running ahead stores future times (consumptions, entries, opening a bottle) | The server caps every `client_created_at` at its now (`validate_client_created_at`), so no record is ever dated in the future; the bottle's own cap (`_reading_time`) folds into it (T273) |
 | Correcting an existing lot: the hook `useUpdateStockLot` and `PATCH /api/stock/{id}/lots/{lot}/` exist, no screen uses them | Removed: "a lot is deleted, not edited". The hook and its tests go, and the lot endpoint stops accepting PATCH (T270) |
+
+## Deviations from this plan
+
+- **Landing card**: `pending-actions.png` turned out to be the set-up notice («pending actions»
+  to make reminders work on the device), not the offline pending list. A new screenshot scene,
+  `offline-queue` (the pending list open after a routine is marked done offline), feeds the third
+  offline card, titled «Nothing lost in silence».
+- **Wider cleanup** (agreed with the user while implementing): 19 unused `offline.label.*` keys (not
+  only the nine hooks'), the 15 `field.*` keys only the diff used, and the discard fallback narrowed
+  to the undos' resources.

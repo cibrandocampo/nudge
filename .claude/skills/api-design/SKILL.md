@@ -89,7 +89,8 @@ rows to prove there is no N+1.
   `(user, key, body)`; a reused key with another body is 422 `{"error": "Idempotency-Key reused with a different body"}`. Errors are not stored.
 - Updates and deletes of shared resources send `If-Unmodified-Since` (an HTTP date:
   `new Date(iso).toUTCString()`, not ISO); `OptimisticLockingMixin` answers 412
-  `{"error": "conflict", "current": <resource>}` when it changed (the client opens its conflict flow),
+  `{"error": "conflict", "current": <resource>}` when it changed (the client says someone else changed
+  it and reloads the current version; edits are online-only, so the queue never meets a 412),
   and 400 `{"error": "Invalid If-Unmodified-Since header"}` for a malformed date. These four
   middleware/mixin bodies use `error`, not the `detail` + `code` shape of the domain errors.
 - A value that is a reading rather than an edit is decided by **event time**, not by a

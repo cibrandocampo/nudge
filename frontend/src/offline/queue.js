@@ -13,7 +13,7 @@ import { applyRollback, hasRollback } from './rollbacks'
  *     method: 'POST' | 'PATCH' | 'DELETE' | 'PUT',
  *     endpoint: string (API path, relative to BASE_URL),
  *     body: any | null,
- *     resourceKey: string | null ('routine:5', 'stock:3:lot:7', …),
+ *     resourceKey: string | null ('routine:5', 'stock:3', 'entry:9'),
  *     labelKey: string | null (T108 — i18n key, e.g.
  *         'offline.label.consumeStock'. PendingBadge runs `t(labelKey,
  *         labelArgs)` at render time so the description follows the
