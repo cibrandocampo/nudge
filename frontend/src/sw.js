@@ -154,7 +154,8 @@ self.addEventListener('push', (event) => {
   const title = data.title ?? 'Nudge'
   const options = {
     body: data.body ?? '',
-    icon: '/icons/pwa-192x192.png',
+    // No `icon`: Android already shows the installed app's icon, and an `icon`
+    // adds the same logo again as a large image on the right.
     badge: '/icons/badge.svg',
     tag: data.data?.routine_id ? `${data.type}-${data.data.routine_id}` : data.type,
     renotify: true,
