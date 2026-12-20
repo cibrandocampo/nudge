@@ -471,6 +471,19 @@ export const SCENES = [
     },
   },
   {
+    // Renaming an open bottle, from the pencil beside its name.
+    id: 'product__rename-bottle',
+    user: 'user1',
+    run: async ({ page, ids }) => {
+      await go(page, `/inventory/${ids.stock(S.emadine)}`)
+      await page.getByTestId('rename-container').first().click()
+      await expect(page.getByRole('dialog', { name: 'Rename the bottle' })).toBeVisible()
+      return async () => {
+        await page.keyboard.press('Escape')
+      }
+    },
+  },
+  {
     // The same dials in the sheet the inventory row opens.
     id: 'inventory__bottles-sheet',
     user: 'user1',

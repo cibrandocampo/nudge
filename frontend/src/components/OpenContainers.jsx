@@ -9,8 +9,10 @@ import ModalFrame from './ModalFrame'
 import { useToast } from './useToast'
 import { useEmptyContainer } from '../hooks/mutations/useEmptyContainer'
 import { useOpenContainer } from '../hooks/mutations/useOpenContainer'
+import { useRenameContainer } from '../hooks/mutations/useRenameContainer'
 import { useSetContainerLevel } from '../hooks/mutations/useSetContainerLevel'
 import { useUndoConsumeStock } from '../hooks/mutations/useUndoConsumeStock'
+import { useServerReachable } from '../hooks/useServerReachable'
 import { levelKey } from '../utils/containers'
 import cx from '../utils/cx'
 import { errorToastMessage } from '../utils/errors'
@@ -34,6 +36,8 @@ import s from './OpenContainers.module.css'
  *   (the same picker as consuming one unit). Online it ends in a toast with
  *   Undo, the undo of the consumption that took the sealed bottle.
  * - "Empty" finishes a bottle; with sealed ones left it asks "Open another?".
+ * - The pencil beside a bottle's name renames it (an empty name falls back to
+ *   the opening day). Renaming is an edit: it needs the server.
  */
 export default function OpenContainers({ stock }) {
   const { t } = useTranslation()
@@ -42,12 +46,16 @@ export default function OpenContainers({ stock }) {
   const setLevel = useSetContainerLevel()
   const emptyContainer = useEmptyContainer()
   const undoConsume = useUndoConsumeStock()
+  const renameContainer = useRenameContainer()
+  const reachable = useServerReachable()
   // The open flow: naming → (picking a lot) → opened.
   const [naming, setNaming] = useState(false)
   const [labelDraft, setLabelDraft] = useState('')
   const [picking, setPicking] = useState(null)
   const [askAnother, setAskAnother] = useState(false)
   const [busy, setBusy] = useState(false)
+  // The bottle being renamed and the name typed so far.
+  const [renaming, setRenaming] = useState(null)
 
   const today = expiryToday()
   const bottles = stock.open_containers ?? []
@@ -113,6 +121,24 @@ export default function OpenContainers({ stock }) {
     }
   }
 
+  const startRename = (bottle) => {
+    if (!reachable) {
+      showToast({ type: 'error', message: t('offline.actionUnavailable') })
+      return
+    }
+    setRenaming({ bottle, draft: bottle.label })
+  }
+
+  const rename = async () => {
+    const { bottle, draft } = renaming
+    setRenaming(null)
+    try {
+      await renameContainer.mutateAsync({ stockId: stock.id, containerId: bottle.id, label: draft.trim() })
+    } catch (err) {
+      fail(err)
+    }
+  }
+
   const bottleName = (bottle) => bottle.label || t('container.openedOn', { date: formatShortDate(bottle.opened_on) })
 
   return (
@@ -128,7 +154,21 @@ export default function OpenContainers({ stock }) {
             return (
               <li key={bottle.id} className={s.bottle} data-testid="open-container" data-severity={severity}>
                 <div className={s.bottleHeader}>
-                  <span className={s.bottleName}>{name}</span>
+                  <span className={s.nameGroup}>
+                    <span className={s.bottleName}>{name}</span>
+                    <button
+                      type="button"
+                      className={cx(buttons.icon, s.renameBtn, !reachable && buttons.disabled)}
+                      onClick={() => startRename(bottle)}
+                      disabled={bottle.pending}
+                      aria-disabled={!reachable || undefined}
+                      aria-label={t('container.renameNamed', { name })}
+                      title={!reachable ? t('offline.actionUnavailable') : t('container.renameNamed', { name })}
+                      data-testid="rename-container"
+                    >
+                      <Icon name="pencil" size="sm" />
+                    </button>
+                  </span>
                   {bottle.label && (
                     <span className={s.meta}>
                       {t('container.openedOn', { date: formatShortDate(bottle.opened_on) })}
@@ -211,6 +251,41 @@ export default function OpenContainers({ stock }) {
               </button>
               <button type="submit" className={cx(buttons.btn, buttons.primary)}>
                 {t('container.openConfirm')}
+              </button>
+            </FormActions>
+          </form>
+        </ModalFrame>
+      )}
+
+      {renaming && (
+        <ModalFrame
+          onClose={() => setRenaming(null)}
+          title={t('container.renameTitle')}
+          dirty={renaming.draft !== renaming.bottle.label}
+        >
+          <form
+            className={s.openForm}
+            onSubmit={(e) => {
+              e.preventDefault()
+              rename()
+            }}
+          >
+            <FormField label={t('container.labelField')} hint={t('container.renameHint')}>
+              <input
+                className={forms.input}
+                value={renaming.draft}
+                maxLength={40}
+                onChange={(e) => setRenaming((r) => ({ ...r, draft: e.target.value }))}
+                placeholder={t('container.labelPlaceholder')}
+                autoFocus={shouldAutoFocus()}
+              />
+            </FormField>
+            <FormActions>
+              <button type="button" className={cx(buttons.btn, buttons.secondary)} onClick={() => setRenaming(null)}>
+                {t('common.cancel')}
+              </button>
+              <button type="submit" className={cx(buttons.btn, buttons.primary)}>
+                {t('common.save')}
               </button>
             </FormActions>
           </form>

@@ -73,6 +73,29 @@ test.describe('Container stocks', () => {
     await expect(reserveBottle).toHaveAttribute('data-severity', 'soon')
   })
 
+  test('renaming a bottle from its pencil keeps the new name after a reload', async ({ page }) => {
+    await goToStockDetail(page, 'emadine')
+    // The pencil's box (filled on hover and offline) never covers the name.
+    const homeRow = bottles(page).filter({ has: dial(page, EMADINE.home.label) })
+    const nameBox = await homeRow.getByText(EMADINE.home.label, { exact: true }).boundingBox()
+    const pencilBox = await homeRow.getByTestId('rename-container').boundingBox()
+    expect(pencilBox.x).toBeGreaterThanOrEqual(nameBox.x + nameBox.width)
+    await page.getByRole('button', { name: `Rename ${EMADINE.home.label}` }).click()
+    const dialog = page.getByRole('dialog', { name: 'Rename the bottle' })
+    const name = dialog.getByRole('textbox', { name: /Name/ })
+    await expect(name).toHaveValue(EMADINE.home.label)
+    await name.fill('Bag')
+    const saved = page.waitForResponse(isLevelPatch)
+    await dialog.getByRole('button', { name: 'Save' }).click()
+    expect((await saved).ok()).toBe(true)
+    await expect(dial(page, 'Bag')).toBeVisible()
+
+    await page.reload()
+    await expect(dial(page, 'Bag')).toBeVisible()
+    // A rename is not a reading: the level stays as it was.
+    await expect(dial(page, 'Bag')).toHaveAttribute('aria-valuetext', '¾')
+  })
+
   test('dragging the needle to F saves Full once, on release', async ({ page }) => {
     await goToStockDetail(page, 'emadine')
     const gauge = dial(page, EMADINE.home.label)
