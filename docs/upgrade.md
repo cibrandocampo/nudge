@@ -2,7 +2,7 @@
 
 ## v2.13.x → v2.14.0 — offline without conflicts, bottles finished from their gauge
 
-Nothing to do: `docker compose pull && docker compose up -d`. The migration
+Nothing to run: `docker compose pull && docker compose up -d`. The migration
 applies on start.
 
 - **Security.** Django moves to 5.2.20, which fixes published vulnerabilities:
