@@ -193,7 +193,7 @@ pip install py-vapid && vapid --gen
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `OFFLINE_MAX_CLIENT_TIMESTAMP_SKEW_SECONDS` | _unset_ (no limit) | Maximum allowed skew between a client-reported action timestamp (`client_created_at` on routine logs, stock consumptions and open bottles) and the server's current time. When unset, arbitrary offline ages are accepted — correct for real-world offline trips of several days. Set to `86400` (24h) or similar if clients ever start drifting or misusing the field. Either way, a time later than the server's now (a device clock running ahead) is stored as now. |
+| `OFFLINE_MAX_CLIENT_TIMESTAMP_SKEW_SECONDS` | _unset_ (no limit) | Maximum allowed skew between a client-reported action timestamp (`client_created_at` on routine logs, stock consumptions, and opening, gauging or finishing a bottle) and the server's current time. When unset, arbitrary offline ages are accepted — correct for real-world offline trips of several days. Set to `86400` (24h) or similar if clients ever start drifting or misusing the field. Either way, a time later than the server's now (a device clock running ahead) is stored as now. |
 
 ## Stock severity thresholds
 

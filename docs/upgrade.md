@@ -1,5 +1,24 @@
 # Upgrading Nudge
 
+## v2.13.x → v2.14.0 — offline without conflicts, bottles finished from their gauge
+
+Nothing to do: `docker compose pull && docker compose up -d`. The migration
+applies on start.
+
+- **Security.** Django moves to 5.2.20, which fixes published vulnerabilities:
+  upgrade soon.
+- **Let pending offline changes sync first.** What the app does offline changes
+  in this version: only completing a routine and using stock (a unit, or opening,
+  gauging or finishing a bottle) wait for the connection; creating, editing and
+  deleting need the server. Before upgrading, open the app once on each device
+  that was used offline, so nothing queued by the old version is left behind.
+- **A bottle's level follows the latest reading.** Each open bottle records when
+  its level was last read (migration `0026`, filled from each bottle's last
+  change). A reading taken offline that arrives after a newer one is not applied,
+  and the app says so.
+- **New app icon.** Android picks it up on its own; on an iPhone, remove the app
+  from the home screen and add it again to see it.
+
 ## v2.12.x → v2.13.0 — guided product creation
 
 Nothing to do: `docker compose pull && docker compose up -d`. The migrations
