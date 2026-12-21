@@ -16,6 +16,10 @@ applies on start.
   its level was last read (migration `0026`, filled from each bottle's last
   change). A reading taken offline that arrives after a newer one is not applied,
   and the app says so.
+- **Sensors are consumed by serial.** A product with one unit per pack asks
+  which serial you use when consuming, so a faulty one can be traced. Existing
+  products ask only once their «units per pack» is set to 1 in the product
+  form (an empty value does not count): set it on sensors and similar packs.
 - **New app icon.** Android picks it up on its own; on an iPhone, remove the app
   from the home screen and add it again to see it.
 
