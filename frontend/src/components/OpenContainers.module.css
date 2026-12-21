@@ -63,15 +63,10 @@
   font-weight: 600;
 }
 
-/* The gauge takes the row: it is the whole control, Empty included. */
+/* The gauge is the whole control, Empty included: centred in its card. */
 .bottleControls {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem;
-}
-.bottleControls > [role='slider'] {
-  flex: 1 1 14rem;
+  justify-content: center;
 }
 
 .openBtn {

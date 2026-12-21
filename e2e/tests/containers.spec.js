@@ -171,6 +171,42 @@ test.describe('Container stocks', () => {
     await expect(reserveBottle.getByRole('slider')).toHaveAttribute('aria-valuetext', 'Reserve')
   })
 
+  test('a needle taken back up within the two seconds finishes nothing: the new level is saved', async ({ page }) => {
+    await goToStockDetail(page, 'emadine')
+    const reserveBottle = bottles(page).filter({ has: page.getByRole('slider', { name: /Opened/ }) })
+    const gauge = reserveBottle.getByRole('slider')
+    await gauge.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+    const box = await settledBox(gauge)
+    let emptied = false
+    page.on('request', (r) => {
+      if (/\/empty\/$/.test(r.url())) emptied = true
+    })
+    const top = { x: box.x + box.width / 2, y: box.y + box.height * 0.2 }
+    const end = { x: box.x + 4, y: box.y + box.height * 0.82 }
+    await drag(page, top, end)
+    await expect(gauge).toHaveAttribute('data-emptying', 'true')
+    const saved = page.waitForResponse(isLevelPatch)
+    await drag(page, end, top)
+    const response = await saved
+    expect(JSON.parse(response.request().postData()).level).toBe(2)
+    await expect(gauge).not.toHaveAttribute('data-emptying')
+    await page.waitForTimeout(2500)
+    expect(emptied).toBe(false)
+    await expect(bottles(page)).toHaveCount(2)
+  })
+
+  test('from the keyboard, one step below Reserve finishes the bottle', async ({ page }) => {
+    await goToStockDetail(page, 'emadine')
+    const reserveBottle = bottles(page).filter({ has: page.getByRole('slider', { name: /Opened/ }) })
+    const gauge = reserveBottle.getByRole('slider')
+    await gauge.focus()
+    const emptied = page.waitForResponse((r) => /\/empty\/$/.test(r.url()))
+    await page.keyboard.press('ArrowLeft')
+    await expect(gauge).toHaveAttribute('aria-valuetext', 'Empty')
+    expect((await emptied).ok()).toBe(true)
+    await expect(bottles(page)).toHaveCount(1)
+  })
+
   test('opening with a name, then Undo, gives the sealed bottle back', async ({ page }) => {
     await goToStockDetail(page, 'emadine')
     await page.getByTestId('open-container-button').click()

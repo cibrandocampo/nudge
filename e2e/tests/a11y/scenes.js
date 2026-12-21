@@ -470,6 +470,39 @@ export const SCENES = [
     },
   },
   {
+    // A bottle's needle held on Empty, below Reserve: the reserve zone in red.
+    // Held, not released, so the bottle is never finished; the cleanup brings
+    // it back to Reserve, where it was, and lets go there: nothing is saved.
+    id: 'product__bottle-emptying',
+    user: 'user1',
+    run: async ({ page, ids }) => {
+      await go(page, `/inventory/${ids.stock(S.emadine)}`)
+      const gauge = page.getByRole('slider', { name: /Opened/ })
+      await gauge.scrollIntoViewIfNeeded()
+      let writes = 0
+      page.on('request', (r) => {
+        if (/\/containers\//.test(r.url()) && r.method() !== 'GET') writes += 1
+      })
+      // Reserve sits in the centre of the reserve zone; Empty at the dial's end.
+      const at = async (fx, fy) => {
+        const box = await gauge.boundingBox()
+        return [box.x + box.width * fx, box.y + box.height * fy]
+      }
+      await page.mouse.move(...(await at(0.15, 0.72)))
+      await page.mouse.down()
+      await expect(gauge).toHaveAttribute('aria-valuetext', 'Reserve')
+      await page.mouse.move(...(await at(0.01, 0.95)), { steps: 4 })
+      await expect(gauge).toHaveAttribute('aria-valuetext', 'Empty')
+      return async () => {
+        await page.mouse.move(...(await at(0.15, 0.72)), { steps: 4 })
+        await expect(gauge).toHaveAttribute('aria-valuetext', 'Reserve')
+        await page.mouse.up()
+        await expect(gauge).not.toHaveAttribute('data-emptying')
+        expect(writes).toBe(0)
+      }
+    },
+  },
+  {
     // Renaming an open bottle, from the pencil beside its name.
     id: 'product__rename-bottle',
     user: 'user1',
