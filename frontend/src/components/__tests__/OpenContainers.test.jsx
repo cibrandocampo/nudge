@@ -1,8 +1,8 @@
 import 'fake-indexeddb/auto'
 import { QueryClient } from '@tanstack/react-query'
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { server } from '../../test/mocks/server'
 import { mockNetworkError } from '../../test/mocks/handlers'
 import { renderWithProviders } from '../../test/helpers'
@@ -227,51 +227,6 @@ describe('OpenContainers', () => {
     expect(await screen.findByTestId('toast-error')).toBeInTheDocument()
   })
 
-  it('emptying with sealed bottles left asks to open another', async () => {
-    let opened = false
-    server.use(
-      http.post(`${BASE}/stock/7/containers/11/empty/`, () => HttpResponse.json(baseStock({ open_containers: [] }))),
-      http.post(`${BASE}/stock/7/containers/`, () => {
-        opened = true
-        return HttpResponse.json({ ...baseStock(), consumption_id: 5 }, { status: 201 })
-      }),
-    )
-    const { user } = renderList()
-    await user.click(screen.getByRole('button', { name: 'Home is empty' }))
-    expect(await screen.findByText('A bottle of Eye drops is finished')).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Yes, today' }))
-    await waitFor(() => expect(opened).toBe(true))
-  })
-
-  it('"Not yet" leaves the sealed bottles closed', async () => {
-    server.use(
-      http.post(`${BASE}/stock/7/containers/11/empty/`, () => HttpResponse.json(baseStock({ open_containers: [] }))),
-    )
-    const { user } = renderList()
-    await user.click(screen.getByRole('button', { name: 'Home is empty' }))
-    await user.click(await screen.findByRole('button', { name: 'Not yet' }))
-    expect(screen.queryByText('A bottle of Eye drops is finished')).not.toBeInTheDocument()
-  })
-
-  it('emptying the last bottle with nothing sealed asks nothing', async () => {
-    server.use(
-      http.post(`${BASE}/stock/7/containers/11/empty/`, () =>
-        HttpResponse.json(baseStock({ open_containers: [], quantity: 0, quantity_available: 0 })),
-      ),
-    )
-    const { user } = renderList(baseStock({ quantity: 0, quantity_available: 0, lots: [] }))
-    await user.click(screen.getByRole('button', { name: 'Home is empty' }))
-    await waitFor(() => expect(screen.getByText('No bottle open.')).toBeInTheDocument())
-    expect(screen.queryByText('A bottle of Eye drops is finished')).not.toBeInTheDocument()
-  })
-
-  it('a refused "empty" shows an error', async () => {
-    server.use(http.post(`${BASE}/stock/7/containers/11/empty/`, () => HttpResponse.json({}, { status: 404 })))
-    const { user } = renderList()
-    await user.click(screen.getByRole('button', { name: 'Home is empty' }))
-    expect(await screen.findByTestId('toast-error')).toBeInTheDocument()
-  })
-
   it('with nothing open, offers to open one, counting from `quantity` when that is all it has', () => {
     renderList({ id: 7, name: 'Syrup', kind: 'container', quantity: 2, lots: [] })
     expect(screen.getByText('No bottle open.')).toBeInTheDocument()
@@ -279,18 +234,11 @@ describe('OpenContainers', () => {
     expect(screen.getByTestId('open-container-button')).toHaveTextContent('2 sealed')
   })
 
-  it('Escape closes the naming form and the "open another?" question', async () => {
-    server.use(
-      http.post(`${BASE}/stock/7/containers/11/empty/`, () => HttpResponse.json(baseStock({ open_containers: [] }))),
-    )
+  it('Escape closes the naming form', async () => {
     const { user } = renderList()
     await user.click(screen.getByTestId('open-container-button'))
     await user.keyboard('{Escape}')
     expect(screen.queryByRole('textbox', { name: /Name/ })).not.toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Home is empty' }))
-    await screen.findByText('A bottle of Eye drops is finished')
-    await user.keyboard('{Escape}')
-    await waitFor(() => expect(screen.queryByText('A bottle of Eye drops is finished')).not.toBeInTheDocument())
   })
 
   it('a stock that knows no count has nothing sealed', () => {
@@ -325,11 +273,92 @@ describe('OpenContainers', () => {
     await user.keyboard('{Escape}')
     expect(screen.getByText('Which bottle?')).toBeInTheDocument()
   })
+})
 
-  it('a pending bottle cannot be set or emptied yet', () => {
-    renderList(baseStock({ open_containers: [bottle('pending-1', { pending: true, level: 4 })] }))
-    expect(screen.getByRole('slider', { name: /How much is left/ })).toHaveAttribute('aria-disabled', 'true')
-    expect(screen.getByRole('button', { name: /is empty/ })).toBeDisabled()
+describe('OpenContainers — finishing a bottle from its gauge', () => {
+  // A bottle on Reserve: one step down is Empty. The gauge waits two seconds
+  // there before the bottle is finished.
+  const onReserve = (extra = {}) => baseStock({ open_containers: [bottle(11, { label: 'Home', level: 0 })], ...extra })
+  const gauge = () => screen.getByRole('slider', { name: 'How much is left in Home' })
+  const emptyFromGauge = async () => {
+    fireEvent.keyDown(gauge(), { key: 'ArrowLeft' })
+    await act(() => vi.advanceTimersByTimeAsync(2000))
+  }
+
+  beforeEach(() => vi.useFakeTimers({ shouldAdvanceTime: true }))
+  afterEach(() => vi.useRealTimers())
+
+  it('finishes it with a toast whose Undo reopens it', async () => {
+    let emptied = false
+    let reopened = false
+    server.use(
+      http.post(`${BASE}/stock/7/containers/11/empty/`, () => {
+        emptied = true
+        return HttpResponse.json(onReserve({ open_containers: [] }))
+      }),
+      http.post(`${BASE}/stock/7/containers/11/reopen/`, () => {
+        reopened = true
+        return HttpResponse.json(onReserve())
+      }),
+    )
+    const { user } = renderList(onReserve())
+    await emptyFromGauge()
+    expect(await screen.findByText('Bottle of Eye drops finished')).toBeInTheDocument()
+    expect(emptied).toBe(true)
+    expect(screen.queryByTestId('open-container')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(reopened).toBe(true))
+    expect(gauge()).toHaveAttribute('aria-valuetext', 'Reserve')
+  })
+
+  it('asks nothing more, even with sealed bottles left: "Open a bottle" is right there', async () => {
+    server.use(
+      http.post(`${BASE}/stock/7/containers/11/empty/`, () =>
+        HttpResponse.json(onReserve({ open_containers: [], quantity: 3, quantity_available: 3 })),
+      ),
+    )
+    renderList(onReserve({ quantity: 3, quantity_available: 3 }))
+    await emptyFromGauge()
+    await screen.findByText('Bottle of Eye drops finished')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.getByTestId('open-container-button')).toHaveTextContent('3 sealed')
+    expect(screen.queryByRole('button', { name: /is empty|^Empty$/ })).not.toBeInTheDocument()
+  })
+
+  it('queued offline, it says when it will happen and offers no Undo', async () => {
+    server.use(mockNetworkError('post', '/stock/7/containers/11/empty/'))
+    renderList(onReserve())
+    await emptyFromGauge()
+    expect(await screen.findByText(/will be finished when you are back online/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument()
+  })
+
+  it('a refused "empty" shows an error and the bottle stays', async () => {
+    server.use(http.post(`${BASE}/stock/7/containers/11/empty/`, () => HttpResponse.json({}, { status: 404 })))
+    renderList(onReserve())
+    await emptyFromGauge()
+    expect(await screen.findByTestId('toast-error')).toBeInTheDocument()
+    await waitFor(() => expect(gauge()).toHaveAttribute('aria-valuetext', 'Reserve'))
+  })
+
+  it('a refused Undo shows an error', async () => {
+    server.use(
+      http.post(`${BASE}/stock/7/containers/11/empty/`, () => HttpResponse.json(onReserve({ open_containers: [] }))),
+      http.post(`${BASE}/stock/7/containers/11/reopen/`, () => HttpResponse.json({}, { status: 404 })),
+    )
+    const { user } = renderList(onReserve())
+    await emptyFromGauge()
+    await user.click(await screen.findByRole('button', { name: 'Undo' }))
+    expect(await screen.findByTestId('toast-error')).toBeInTheDocument()
+  })
+
+  it('a pending bottle cannot be set or emptied yet', async () => {
+    renderList(baseStock({ open_containers: [bottle('pending-1', { pending: true, level: 0 })] }))
+    const slider = screen.getByRole('slider', { name: /How much is left/ })
+    expect(slider).toHaveAttribute('aria-disabled', 'true')
+    expect(slider).toHaveAttribute('aria-valuemin', '0')
+    fireEvent.keyDown(slider, { key: 'ArrowLeft' })
+    expect(slider).toHaveAttribute('aria-valuetext', 'Reserve')
   })
 })
 

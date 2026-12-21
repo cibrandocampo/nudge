@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import FuelGauge from '../FuelGauge'
@@ -207,5 +207,122 @@ describe('FuelGauge — dial', () => {
   it('levels run from Reserve to Full, each named by its translation key', () => {
     expect(LEVELS).toEqual([RESERVE, 1, 2, 3, FULL])
     expect(LEVELS.map(levelKey)).toEqual([0, 1, 2, 3, 4].map((n) => `container.level.${n}`))
+  })
+})
+
+// With `onEmpty` the reserve zone holds two stops: Reserve in its centre and
+// Empty at the dial's very end.
+const EMPTY_AT = { clientX: 20, clientY: 104 }
+const RESERVE_AT = { clientX: 34, clientY: 89 }
+
+describe('FuelGauge — the Empty stop', () => {
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => vi.useRealTimers())
+
+  function renderEmptiable(props = {}) {
+    const onEmpty = vi.fn()
+    const result = renderDial({ value: 0, onEmpty, ...props })
+    return { ...result, onEmpty }
+  }
+  const redZone = () => document.querySelector('[class*="emptyLit"]')
+
+  it('released on Empty, the zone turns red and the bottle is finished two seconds later', () => {
+    const { slider, onChange, onEmpty } = renderEmptiable({ value: 2 })
+    fireEvent.pointerDown(slider, { pointerId: 1, ...AT[2] })
+    fireEvent.pointerMove(slider, { pointerId: 1, ...EMPTY_AT })
+    expect(redZone()).not.toBeNull()
+    expect(slider).toHaveAttribute('aria-valuetext', 'Empty')
+    expect(slider).not.toHaveAttribute('data-emptying')
+    fireEvent.pointerUp(slider, { pointerId: 1, ...EMPTY_AT })
+    expect(slider).toHaveAttribute('data-emptying', 'true')
+    expect(document.querySelector('[class*="pulse"]')).not.toBeNull()
+    act(() => vi.advanceTimersByTime(1999))
+    expect(onEmpty).not.toHaveBeenCalled()
+    act(() => vi.advanceTimersByTime(1))
+    expect(onEmpty).toHaveBeenCalledTimes(1)
+    expect(onChange).not.toHaveBeenCalled()
+  })
+
+  it('the step onto Empty is felt like any other', () => {
+    const { slider } = renderEmptiable()
+    fireEvent.pointerDown(slider, { pointerId: 1, ...RESERVE_AT })
+    expect(vibrate).not.toHaveBeenCalled()
+    fireEvent.pointerMove(slider, { pointerId: 1, ...EMPTY_AT })
+    expect(vibrate).toHaveBeenCalledTimes(1)
+    expect(vibrate).toHaveBeenCalledWith(40)
+  })
+
+  it('without onEmpty the dial’s end is Reserve', () => {
+    const { slider, onChange } = renderDial({ value: 2 })
+    fireEvent.pointerDown(slider, { pointerId: 1, ...EMPTY_AT })
+    fireEvent.pointerUp(slider, { pointerId: 1 })
+    expect(onChange).toHaveBeenCalledWith(0)
+    expect(redZone()).toBeNull()
+  })
+
+  it('Reserve sits in the centre of the reserve zone', () => {
+    const { slider, onChange, onEmpty } = renderEmptiable({ value: 2 })
+    fireEvent.pointerDown(slider, { pointerId: 1, ...RESERVE_AT })
+    fireEvent.pointerUp(slider, { pointerId: 1 })
+    expect(onChange).toHaveBeenCalledWith(0)
+    act(() => vi.advanceTimersByTime(2000))
+    expect(onEmpty).not.toHaveBeenCalled()
+  })
+
+  it('moving the needle within the two seconds cancels: the new level is reported, nothing is finished', () => {
+    const { slider, onChange, onEmpty } = renderEmptiable({ value: 1 })
+    fireEvent.pointerDown(slider, { pointerId: 1, ...EMPTY_AT })
+    fireEvent.pointerUp(slider, { pointerId: 1 })
+    act(() => vi.advanceTimersByTime(1500))
+    fireEvent.pointerDown(slider, { pointerId: 2, ...EMPTY_AT })
+    expect(slider).not.toHaveAttribute('data-emptying')
+    fireEvent.pointerMove(slider, { pointerId: 2, ...AT[2] })
+    fireEvent.pointerUp(slider, { pointerId: 2 })
+    act(() => vi.advanceTimersByTime(5000))
+    expect(onEmpty).not.toHaveBeenCalled()
+    expect(onChange).toHaveBeenCalledWith(2)
+  })
+
+  it('leaving the page within the two seconds finishes nothing', () => {
+    const { slider, onEmpty } = renderEmptiable()
+    fireEvent.pointerDown(slider, { pointerId: 1, ...EMPTY_AT })
+    fireEvent.pointerUp(slider, { pointerId: 1 })
+    cleanup()
+    act(() => vi.advanceTimersByTime(5000))
+    expect(onEmpty).not.toHaveBeenCalled()
+  })
+
+  it('from the keyboard: one step below Reserve is Empty, one step back cancels, Home never empties', () => {
+    const { slider, onChange, onEmpty } = renderEmptiable()
+    fireEvent.keyDown(slider, { key: 'ArrowLeft' })
+    expect(slider).toHaveAttribute('aria-valuetext', 'Empty')
+    expect(slider).toHaveAttribute('aria-valuenow', '-1')
+    fireEvent.keyDown(slider, { key: 'ArrowDown' })
+    act(() => vi.advanceTimersByTime(1000))
+    fireEvent.keyDown(slider, { key: 'ArrowRight' })
+    expect(slider).toHaveAttribute('aria-valuetext', 'Reserve')
+    act(() => vi.advanceTimersByTime(5000))
+    expect(onEmpty).not.toHaveBeenCalled()
+    // Back on Reserve, where it already was: nothing to report.
+    expect(onChange).not.toHaveBeenCalled()
+    fireEvent.keyDown(slider, { key: 'Home' })
+    act(() => vi.advanceTimersByTime(5000))
+    expect(onEmpty).not.toHaveBeenCalled()
+    fireEvent.keyDown(slider, { key: 'PageDown' })
+    act(() => vi.advanceTimersByTime(2000))
+    expect(onEmpty).toHaveBeenCalledTimes(1)
+  })
+
+  it('Home from a level goes to Reserve', () => {
+    const { slider, onChange } = renderEmptiable({ value: 2 })
+    fireEvent.keyDown(slider, { key: 'Home' })
+    expect(onChange).toHaveBeenCalledWith(0)
+  })
+
+  it('its range starts at Empty only with onEmpty', () => {
+    const { slider } = renderEmptiable()
+    expect(slider).toHaveAttribute('aria-valuemin', '-1')
+    cleanup()
+    expect(renderDial().slider).toHaveAttribute('aria-valuemin', '0')
   })
 })

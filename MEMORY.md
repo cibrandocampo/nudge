@@ -137,6 +137,9 @@ them.
 
 ### Frontend
 
+- **Every CSS `animation` needs `animation: none` in a `@media (prefers-reduced-motion: reduce)`
+  block of the same file, same selector** (`src/test/reducedMotion.test.js`, #168). The opt-in form
+  (`no-preference`) that web guides suggest fails that check: follow the project's form.
 - **Session since v2.10 (T081–T083)**: the access token lives only in the client's memory; the
   refresh token is the httpOnly `nudge_refresh` cookie. E2E specs get a token with `apiToken(page)` /
   `await window.e2eToken()` (`helpers/session.js`), never from storage. Every refresh token of a
@@ -234,6 +237,10 @@ them.
 
 ### E2E
 
+- **An a11y scene must not leave a timer running** (T278): the scenes share one seed per pass, and
+  a bottle's gauge released on Empty finishes it 2 s later, changing what the next scenes read.
+  `product__bottle-emptying` holds the needle with `page.mouse.down()` and lets go back on Reserve in
+  its cleanup.
 - **Server down, network up** (#244, T266): `serverDown` / `serverUp` (`helpers/offline.js`) refuse
   the absolute `/api/` URLs, so the service worker answers from its cache and `navigator.onLine`
   stays true; `goOffline` (`setOffline`) is the other case and cannot reproduce #244. Wait for

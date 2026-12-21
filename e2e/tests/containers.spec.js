@@ -137,17 +137,74 @@ test.describe('Container stocks', () => {
     expect(patches).toBe(1)
   })
 
-  test('emptying the bottle on Reserve asks to open another, which opens a full one', async ({ page }) => {
+  test('dragging the Reserve needle to the dial’s end finishes the bottle after two seconds, and Undo reopens it', async ({
+    page,
+  }) => {
     await goToStockDetail(page, 'emadine')
     const reserveBottle = bottles(page).filter({ has: page.getByRole('slider', { name: /Opened/ }) })
-    await reserveBottle.getByRole('button', { name: /is empty/ }).click()
-    await expect(page.getByRole('dialog', { name: `A bottle of ${SEED.stocks.emadine} is finished` })).toBeVisible()
-    const opened = page.waitForResponse((r) => /\/containers\/$/.test(r.url()) && r.request().method() === 'POST')
-    await page.getByRole('button', { name: 'Yes, today' }).click()
-    expect((await opened).ok()).toBe(true)
+    const gauge = reserveBottle.getByRole('slider')
+    await gauge.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+    const box = await settledBox(gauge)
+    let emptiedAt = null
+    page.on('request', (r) => {
+      if (/\/empty\/$/.test(r.url())) emptiedAt = Date.now()
+    })
+    // From the top of the dial (½) to its left end, past Reserve.
+    await drag(
+      page,
+      { x: box.x + box.width / 2, y: box.y + box.height * 0.2 },
+      { x: box.x + 4, y: box.y + box.height * 0.82 },
+    )
+    const releasedAt = Date.now()
+    await expect(gauge).toHaveAttribute('data-emptying', 'true')
+    await expect(gauge).toHaveAttribute('aria-valuetext', 'Empty')
+    const toast = page.getByTestId('toast-success')
+    await expect(toast).toContainText(`Bottle of ${SEED.stocks.emadine} finished`, { timeout: 5000 })
+    expect(emptiedAt - releasedAt).toBeGreaterThanOrEqual(1500)
+    await expect(bottles(page)).toHaveCount(1)
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+
+    const reopened = page.waitForResponse((r) => /\/reopen\/$/.test(r.url()))
+    await toast.getByRole('button', { name: 'Undo' }).click()
+    expect((await reopened).ok()).toBe(true)
     await expect(bottles(page)).toHaveCount(2)
-    await expect(page.getByText('No sealed bottle left.')).toBeVisible()
-    await expect(page.getByTestId('toast-success').getByRole('button', { name: 'Undo' })).toBeVisible()
+    await expect(reserveBottle.getByRole('slider')).toHaveAttribute('aria-valuetext', 'Reserve')
+  })
+
+  test('a needle taken back up within the two seconds finishes nothing: the new level is saved', async ({ page }) => {
+    await goToStockDetail(page, 'emadine')
+    const reserveBottle = bottles(page).filter({ has: page.getByRole('slider', { name: /Opened/ }) })
+    const gauge = reserveBottle.getByRole('slider')
+    await gauge.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+    const box = await settledBox(gauge)
+    let emptied = false
+    page.on('request', (r) => {
+      if (/\/empty\/$/.test(r.url())) emptied = true
+    })
+    const top = { x: box.x + box.width / 2, y: box.y + box.height * 0.2 }
+    const end = { x: box.x + 4, y: box.y + box.height * 0.82 }
+    await drag(page, top, end)
+    await expect(gauge).toHaveAttribute('data-emptying', 'true')
+    const saved = page.waitForResponse(isLevelPatch)
+    await drag(page, end, top)
+    const response = await saved
+    expect(JSON.parse(response.request().postData()).level).toBe(2)
+    await expect(gauge).not.toHaveAttribute('data-emptying')
+    await page.waitForTimeout(2500)
+    expect(emptied).toBe(false)
+    await expect(bottles(page)).toHaveCount(2)
+  })
+
+  test('from the keyboard, one step below Reserve finishes the bottle', async ({ page }) => {
+    await goToStockDetail(page, 'emadine')
+    const reserveBottle = bottles(page).filter({ has: page.getByRole('slider', { name: /Opened/ }) })
+    const gauge = reserveBottle.getByRole('slider')
+    await gauge.focus()
+    const emptied = page.waitForResponse((r) => /\/empty\/$/.test(r.url()))
+    await page.keyboard.press('ArrowLeft')
+    await expect(gauge).toHaveAttribute('aria-valuetext', 'Empty')
+    expect((await emptied).ok()).toBe(true)
+    await expect(bottles(page)).toHaveCount(1)
   })
 
   test('opening with a name, then Undo, gives the sealed bottle back', async ({ page }) => {

@@ -120,7 +120,7 @@ OpenContainer                               (one open bottle of a container stoc
  ├── label, opened_on, level (0 Reserve … 4 Full)
  ├── lot_number, expiry_date               (snapshot of the lot it came from)
  ├── consumption → StockConsumption         (the opening; its Undo removes the bottle)
- ├── finished_at                            (set by "Empty")
+ ├── finished_at                            (set by emptying from the gauge, cleared by its Undo)
  └── discard_by                             (property: opened_on + use within, or the expiry if earlier)
 
 LevelReading                                (what was left, for the run-out estimate)
@@ -326,7 +326,8 @@ The legacy endpoint `POST /api/auth/token/` (username + password) is kept operat
 | POST | `/api/stock/{id}/regulatory/name-offer/` | Owner: `{accept}` — adopt or decline the official name |
 | POST | `/api/stock/{id}/containers/` | Open a bottle of a container stock: one sealed unit through `consume_lots`, a Full `OpenContainer`, `consumption_id` for Undo (owner and guests) |
 | PATCH | `/api/stock/{id}/containers/{cid}/` | Level and/or label. A level carries `client_created_at` (when it was read); one older than the bottle's `level_set_at` answers `409 level_outdated`; a finished bottle `409 container_finished` |
-| POST | `/api/stock/{id}/containers/{cid}/empty/` | Finish a bottle (idempotent). Every container write records a `LevelReading` |
+| POST | `/api/stock/{id}/containers/{cid}/empty/` | Finish a bottle (idempotent). Opening, a level and a finish each record a `LevelReading`; reopening removes the finish's |
+| POST | `/api/stock/{id}/containers/{cid}/reopen/` | Undo a finish (idempotent): clears `finished_at` and deletes the `LevelReading` the finish wrote, so the run-out estimate counts no drop that never happened |
 | POST | `/api/stock/{id}/container-offer/` | Owner: `{accept, kind?, use_within_days?, no_limit?}` — the answer to the CIMA suggestion |
 | GET | `/api/stock/{id}/leaflet/` | Sanitised leaflet sections, `source_url`, `language`; `404` `leaflet_pending` / `no_national_code` |
 | POST | `/api/push/subscribe/` | Register push endpoint |
@@ -424,7 +425,7 @@ Any request can fail because the network is missing, captive, or in a weird prox
 
 `useOfflineMutation` is the only producer. Consumers (`useQueueEntries`, `PendingBadge`, `SyncStatusBadge`) subscribe to a native `EventTarget` that emits `change` on every write, so the UI reacts without polling. Cross-tab synchronisation is out of scope — we assume one active tab per user.
 
-**Only two kinds of action queue** (#258): completing a routine (and undoing it) and consuming stock (a consumption, its undo, opening, emptying or gauging a bottle). Creating, editing and deleting are online-only (`queueable: false`): routines, products, lots (added or deleted, never edited), a bottle's name, history entries and consumptions, as well as settings, password, contacts, categories and push. On `OfflineError` they re-throw, the optimistic update is undone and the caller shows *Action not available offline* (only the product update after a lot's reconciliation stays silent: the lot is in, the product just does not learn). No queued action sends a precondition: completions and consumptions add up whatever order they land in, and a bottle's level is decided by when each reading was taken (see *Bottle level: the latest reading wins* below), so a replay never meets a 412.
+**Only two kinds of action queue** (#258): completing a routine (and undoing it) and consuming stock (a consumption, its undo, opening, emptying, reopening or gauging a bottle). Creating, editing and deleting are online-only (`queueable: false`): routines, products, lots (added or deleted, never edited), a bottle's name, history entries and consumptions, as well as settings, password, contacts, categories and push. On `OfflineError` they re-throw, the optimistic update is undone and the caller shows *Action not available offline* (only the product update after a lot's reconciliation stays silent: the lot is in, the product just does not learn). No queued action sends a precondition: completions and consumptions add up whatever order they land in, and a bottle's level is decided by when each reading was taken (see *Bottle level: the latest reading wins* below), so a replay never meets a 412.
 
 A write that goes to the queue also flips reachability to unreachable at once (`useOfflineMutation`, #254), although a 502/503/504 otherwise counts only after `SERVER_ERROR_THRESHOLD` (2) in a row: its `onSuccess` invalidations would refetch, and the service worker would answer with its copy from before the write.
 

@@ -10,6 +10,7 @@ import { useToast } from './useToast'
 import { useEmptyContainer } from '../hooks/mutations/useEmptyContainer'
 import { useOpenContainer } from '../hooks/mutations/useOpenContainer'
 import { useRenameContainer } from '../hooks/mutations/useRenameContainer'
+import { useReopenContainer } from '../hooks/mutations/useReopenContainer'
 import { useSetContainerLevel } from '../hooks/mutations/useSetContainerLevel'
 import { useUndoConsumeStock } from '../hooks/mutations/useUndoConsumeStock'
 import { useServerReachable } from '../hooks/useServerReachable'
@@ -35,7 +36,10 @@ import s from './OpenContainers.module.css'
  * - Opening asks for an optional label, and for the lot when there is a choice
  *   (the same picker as consuming one unit). Online it ends in a toast with
  *   Undo, the undo of the consumption that took the sealed bottle.
- * - "Empty" finishes a bottle; with sealed ones left it asks "Open another?".
+ * - The gauge finishes a bottle: its needle left on Empty (below Reserve) for
+ *   two seconds. Online it ends in a toast with Undo, which reopens the bottle;
+ *   queued offline, the toast says it will happen. No "Open another?" question:
+ *   it would cover the Undo, and "Open a bottle" is right there.
  * - The pencil beside a bottle's name renames it (an empty name falls back to
  *   the opening day). Renaming is an edit: it needs the server.
  */
@@ -45,6 +49,7 @@ export default function OpenContainers({ stock }) {
   const openContainer = useOpenContainer()
   const setLevel = useSetContainerLevel()
   const emptyContainer = useEmptyContainer()
+  const reopenContainer = useReopenContainer()
   const undoConsume = useUndoConsumeStock()
   const renameContainer = useRenameContainer()
   const reachable = useServerReachable()
@@ -52,7 +57,6 @@ export default function OpenContainers({ stock }) {
   const [naming, setNaming] = useState(false)
   const [labelDraft, setLabelDraft] = useState('')
   const [picking, setPicking] = useState(null)
-  const [askAnother, setAskAnother] = useState(false)
   const [busy, setBusy] = useState(false)
   // The bottle being renamed and the name typed so far.
   const [renaming, setRenaming] = useState(null)
@@ -96,7 +100,6 @@ export default function OpenContainers({ stock }) {
 
   const startOpen = (label) => {
     setNaming(false)
-    setAskAnother(false)
     if (needsLotChoice(groups)) setPicking({ label })
     else open(label)
   }
@@ -114,8 +117,27 @@ export default function OpenContainers({ stock }) {
 
   const finish = async (bottle) => {
     try {
-      await emptyContainer.mutateAsync({ stockId: stock.id, stockName: stock.name, containerId: bottle.id })
-      if (sealed > 0) setAskAnother(true)
+      const result = await emptyContainer.mutateAsync({
+        stockId: stock.id,
+        stockName: stock.name,
+        containerId: bottle.id,
+      })
+      if (result?.__queued) {
+        showToast({ type: 'info', message: t('container.finishedQueued', { name: stock.name }) })
+        return
+      }
+      showToast({
+        type: 'success',
+        message: t('container.finishedToast', { name: stock.name }),
+        duration: 5000,
+        action: {
+          label: t('card.undo'),
+          onClick: () =>
+            reopenContainer
+              .mutateAsync({ stockId: stock.id, stockName: stock.name, containerId: bottle.id, bottle })
+              .catch(fail),
+        },
+      })
     } catch (err) {
       fail(err)
     }
@@ -185,17 +207,9 @@ export default function OpenContainers({ stock }) {
                     value={bottle.level}
                     legend={t('container.levelLegendNamed', { name })}
                     onChange={(level) => changeLevel(bottle, level)}
+                    onEmpty={bottle.pending ? undefined : () => finish(bottle)}
                     disabled={bottle.pending}
                   />
-                  <button
-                    type="button"
-                    className={cx(buttons.btn, buttons.text, s.emptyBtn)}
-                    onClick={() => finish(bottle)}
-                    disabled={bottle.pending}
-                    aria-label={t('container.emptyNamed', { name })}
-                  >
-                    {t('container.empty')}
-                  </button>
                 </div>
               </li>
             )
@@ -305,29 +319,6 @@ export default function OpenContainers({ stock }) {
           onConfirm={(lotSelections) => open(picking.label, lotSelections)}
           onCancel={busy ? () => {} : () => setPicking(null)}
         />
-      )}
-
-      {askAnother && (
-        <ModalFrame
-          onClose={() => setAskAnother(false)}
-          title={t('container.askAnotherTitle', { name: stock.name })}
-          showClose={false}
-        >
-          <p className={s.askBody}>{t('container.askAnotherBody', { count: sealed })}</p>
-          <FormActions>
-            <button
-              type="button"
-              className={cx(buttons.btn, buttons.secondary)}
-              onClick={() => setAskAnother(false)}
-              autoFocus={shouldAutoFocus()}
-            >
-              {t('container.notYet')}
-            </button>
-            <button type="button" className={cx(buttons.btn, buttons.primary)} onClick={() => startOpen('')}>
-              {t('container.openToday')}
-            </button>
-          </FormActions>
-        </ModalFrame>
       )}
     </div>
   )

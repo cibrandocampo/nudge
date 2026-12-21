@@ -63,19 +63,10 @@
   font-weight: 600;
 }
 
-/* The gauge takes the row; "Empty" sits after it, or under it when the row
-   is too narrow for both. */
+/* The gauge is the whole control, Empty included: centred in its card. */
 .bottleControls {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem;
-}
-.bottleControls > [role='slider'] {
-  flex: 1 1 14rem;
-}
-.emptyBtn {
-  flex: 0 0 auto;
+  justify-content: center;
 }
 
 .openBtn {
@@ -91,11 +82,6 @@
 .none {
   margin: 0;
   font-size: var(--fs-sm);
-  color: var(--c-text-2);
-}
-
-.askBody {
-  margin: 0 0 1rem;
   color: var(--c-text-2);
 }
 
