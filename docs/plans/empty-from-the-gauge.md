@@ -1,5 +1,11 @@
 # Empty a bottle from its gauge
 
+**Status**: implemented on `feat/empty-from-the-gauge` (T275–T279, 2026-12-21). Deviations: the
+E2E rewrite of the emptying test moved into T277 (the button it clicked was removed there); the gauge
+is centred in its card (seen on the phone once the button was gone); the cancel-on-`disabled` guard
+was not built (only a bottle still being opened offline is disabled, and it cannot start emptying);
+the narrow cases where a reopen leaves a reading without the bottle are #269.
+
 ## Context
 
 An open bottle (a container stock: eye drops, a cream) shows a fuel-gauge dial (`FuelGauge`) from R

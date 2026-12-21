@@ -54,11 +54,12 @@ What makes it more than a checklist:
 - **Bottles, not just pills.** A syrup, eye drops, a nasal spray or a cream is
   tracked by bottle: drag the needle of a fuel gauge to say how much is left —
   Reserve, ¼, ½, ¾, Full — on each open bottle, as many as you keep open (one at
-  home, one in the bag). Nothing is counted for you, because priming sprays and
-  spills make any count wrong. Nudge estimates when it runs out from those
-  readings, lights the reserve, and warns when an open bottle must be thrown
-  away: the period after opening is read from the medicine's official
-  documents and shown for you to confirm.
+  home, one in the bag); past Reserve, the needle finishes the bottle, with a
+  moment to change your mind and an Undo. Nothing is counted for you, because
+  priming sprays and spills make any count wrong. Nudge estimates when it runs
+  out from those readings, lights the reserve, and warns when an open bottle
+  must be thrown away: the period after opening is read from the medicine's
+  official documents and shown for you to confirm.
 - **Findable at twenty items.** The inventory is one compact row per product —
   what is left, how fast it goes, when it runs out — with a search that matches
   names, categories and batch numbers, filters per category, and up to four
