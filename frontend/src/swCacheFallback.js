@@ -32,3 +32,37 @@ export const offlineFallbackMarkerPlugin = {
   cachedResponseWillBeUsed: async ({ cachedResponse }) =>
     cachedResponse ? markFromCache(cachedResponse, FROM_CACHE_OFFLINE) : cachedResponse,
 }
+
+/** The service worker's copies of the API's answers: the signed-in user's data. */
+export const API_CACHE = 'nudge-api-cache'
+export const CLEAR_API_CACHE = 'CLEAR_API_CACHE'
+
+/**
+ * Page side: drops those copies when the session ends. The page deletes them itself, so it works
+ * without a controlling worker, and tells the worker, which also discards the answers still on
+ * their way (`createSessionGuard`).
+ */
+export async function clearApiCache() {
+  navigator.serviceWorker?.controller?.postMessage({ type: CLEAR_API_CACHE })
+  await globalThis.caches?.delete(API_CACHE).catch(() => {})
+}
+
+/**
+ * Worker side: `clear` drops the copies, and `plugin` (Workbox) refuses to store an answer whose
+ * request started before the last `clear`: it belongs to the session that ended.
+ */
+export function createSessionGuard() {
+  let session = 0
+  return {
+    clear() {
+      session += 1
+      return caches.delete(API_CACHE)
+    },
+    plugin: {
+      handlerWillStart: async ({ state }) => {
+        state.session = session
+      },
+      cacheWillUpdate: async ({ response, state }) => (state.session === session ? response : null),
+    },
+  }
+}

@@ -7,7 +7,7 @@ import { enqueue, list } from '../../offline/queue'
 import { persister } from '../../query/queryClient'
 import { server } from '../../test/mocks/server'
 import { mockUser } from '../../test/mocks/handlers'
-import { api, getAccessToken, setAccessToken } from '../../api/client'
+import { api, ENDED_USER_KEY, getAccessToken, setAccessToken, SIGNED_OUT_KEY } from '../../api/client'
 import { AuthProvider, useAuth } from '../AuthContext'
 
 const BASE = 'http://localhost/api'
@@ -592,6 +592,147 @@ describe('AuthContext', () => {
     })
 
     expect(await list()).toEqual([])
+  })
+
+  // The service worker's copies of the API's answers go with the session.
+  describe('API copies of the service worker', () => {
+    const copies = { delete: vi.fn() }
+    beforeEach(() => {
+      copies.delete.mockReset().mockResolvedValue(true)
+      vi.stubGlobal('caches', copies)
+    })
+    afterEach(() => {
+      vi.unstubAllGlobals()
+      localStorage.removeItem(SIGNED_OUT_KEY)
+    })
+
+    const signedIn = async () => {
+      const { result } = renderHook(() => useAuth(), { wrapper })
+      await waitFor(() => expect(result.current.user).not.toBeNull())
+      expect(copies.delete).not.toHaveBeenCalled()
+      return result
+    }
+
+    it('are dropped by signing out', async () => {
+      const result = await signedIn()
+      await act(() => result.current.logout())
+      expect(copies.delete).toHaveBeenCalledWith('nudge-api-cache')
+    })
+
+    it('are dropped when the server ends the session', async () => {
+      const result = await signedIn()
+      noSession()
+      server.use(http.get(`${BASE}/dashboard/`, () => new HttpResponse(null, { status: 401 })))
+      await act(() => api.get('/dashboard/'))
+      await waitFor(() => expect(result.current.user).toBeNull())
+      expect(copies.delete).toHaveBeenCalledWith('nudge-api-cache')
+    })
+
+    it('are dropped when another tab signs out', async () => {
+      await signedIn()
+      act(() => {
+        window.dispatchEvent(new StorageEvent('storage', { key: SIGNED_OUT_KEY, newValue: '1' }))
+      })
+      expect(copies.delete).toHaveBeenCalledWith('nudge-api-cache')
+    })
+
+    it('are dropped at start when the last sign-out was left halfway', async () => {
+      localStorage.setItem(SIGNED_OUT_KEY, '1')
+      const { result } = renderHook(() => useAuth(), { wrapper })
+      await waitFor(() => expect(result.current.loading).toBe(false))
+      expect(copies.delete).toHaveBeenCalledWith('nudge-api-cache')
+    })
+  })
+
+  // The server ends the session while the app is open: the next person to sign in on this device
+  // finds nothing of the previous one.
+  describe('session ended by the server', () => {
+    afterEach(() => localStorage.removeItem(ENDED_USER_KEY))
+
+    const endedSession = async () => {
+      const { result } = renderHook(() => useAuth(), { wrapper })
+      await waitFor(() => expect(result.current.user).not.toBeNull())
+      qc.setQueryData(['routines'], [{ id: 7, name: 'Private routine' }])
+      await enqueue(queueEntry('mine'))
+      noSession()
+      server.use(http.get(`${BASE}/dashboard/`, () => new HttpResponse(null, { status: 401 })))
+      setAccessToken('expired')
+      await act(() => api.get('/dashboard/'))
+      await waitFor(() => expect(result.current.user).toBeNull())
+      return result
+    }
+
+    const signInAs = async (result, me) => {
+      server.use(
+        http.post(`${BASE}/auth/login/verify/`, () => HttpResponse.json({ access: 'next', is_new: false })),
+        http.get(`${BASE}/auth/me/`, () => HttpResponse.json(me)),
+      )
+      await act(() => result.current.loginVerify('someone@example.com', { password: 'x' }))
+      await waitFor(() => expect(result.current.user?.id).toBe(me.id))
+    }
+
+    it('drops the cached data and keeps the sign-in options', async () => {
+      const result = await endedSession()
+      expect(qc.getQueryData(['routines'])).toBeUndefined()
+      expect(result.current.allowSelfSignup).not.toBeNull()
+    })
+
+    it('drops at sign-in what was written back after the end', async () => {
+      const result = await endedSession()
+      qc.setQueryData(['routines'], [{ id: 7, name: 'Private routine' }])
+      await signInAs(result, { ...mockUser, id: mockUser.id + 1 })
+      expect(qc.getQueryData(['routines'])).toBeUndefined()
+    })
+
+    // Writes the server receives from the queue.
+    const received = () => {
+      const paths = []
+      server.use(
+        http.post(`${BASE}/routines/5/log/`, () => {
+          paths.push('log')
+          return HttpResponse.json({}, { status: 201 })
+        }),
+      )
+      return paths
+    }
+
+    it('sends the queued writes when the same user signs in again', async () => {
+      const sent = received()
+      const result = await endedSession()
+      await signInAs(result, mockUser)
+      await waitFor(async () => expect(await list()).toEqual([]))
+      expect(sent).toEqual(['log'])
+      expect(localStorage.getItem(ENDED_USER_KEY)).toBeNull()
+    })
+
+    it('drops the queued writes when someone else signs in', async () => {
+      const sent = received()
+      const result = await endedSession()
+      await signInAs(result, { ...mockUser, id: mockUser.id + 1 })
+      await waitFor(() => expect(localStorage.getItem(ENDED_USER_KEY)).toBeNull())
+      expect(await list()).toEqual([])
+      expect(sent).toEqual([])
+    })
+
+    it('drops them too when someone else is found signed in at a start', async () => {
+      const sent = received()
+      localStorage.setItem(ENDED_USER_KEY, String(mockUser.id + 1))
+      await enqueue(queueEntry('theirs'))
+      renderHook(() => useAuth(), { wrapper })
+      await waitFor(() => expect(localStorage.getItem(ENDED_USER_KEY)).toBeNull())
+      expect(await list()).toEqual([])
+      expect(sent).toEqual([])
+    })
+
+    it('ends the session in the other tabs', async () => {
+      const { result } = renderHook(() => useAuth(), { wrapper })
+      await waitFor(() => expect(result.current.user).not.toBeNull())
+      act(() => {
+        window.dispatchEvent(new StorageEvent('storage', { key: ENDED_USER_KEY, newValue: '1' }))
+      })
+      await waitFor(() => expect(result.current.user).toBeNull())
+      expect(getAccessToken()).toBeNull()
+    })
   })
 
   it('logout leaves no snapshot of the user in the persisted cache', async () => {

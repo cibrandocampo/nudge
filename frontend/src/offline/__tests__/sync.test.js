@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto'
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { api, setAccessToken } from '../../api/client'
+import { api, ENDED_USER_KEY, setAccessToken } from '../../api/client'
 import { mockNetworkError } from '../../test/mocks/handlers'
 import { server } from '../../test/mocks/server'
 import { clear, enqueue, list, remove } from '../queue'
@@ -1146,5 +1146,26 @@ describe('offline sync worker', () => {
     } finally {
       delete window.__NUDGE_SYNC_RETRY_DELAYS_MS__
     }
+  })
+})
+
+describe('after the server ended the session', () => {
+  it('sends nothing until someone is known to have signed in', async () => {
+    let calls = 0
+    server.use(
+      http.post(`${BASE}/routines/1/log/`, () => {
+        calls += 1
+        return HttpResponse.json({}, { status: 201 })
+      }),
+    )
+    localStorage.setItem(ENDED_USER_KEY, '1')
+    await enqueue(pendingEntry())
+    await processQueue()
+    expect(calls).toBe(0)
+    expect((await list()).map((entry) => entry.status)).toEqual(['pending'])
+
+    localStorage.removeItem(ENDED_USER_KEY)
+    await processQueue()
+    expect(calls).toBe(1)
   })
 })

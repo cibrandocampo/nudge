@@ -4,6 +4,7 @@ import {
   api,
   BASE_URL,
   dropLegacySession,
+  ENDED_USER_KEY,
   endLocalSession,
   onSessionEnd,
   refreshSession,
@@ -16,7 +17,9 @@ import {
 } from '../api/client'
 import { FROM_CACHE_HEADER } from '../swCacheFallback'
 import { clear as clearQueue, list as listQueue } from '../offline/queue'
+import { forceSync } from '../offline/sync'
 import { persister } from '../query/queryClient'
+import { clearApiCache } from '../swCacheFallback'
 import { unsubscribeFromPush } from '../utils/push'
 
 export const AuthContext = createContext(null)
@@ -49,6 +52,16 @@ function revokeOnServer() {
   ).catch(() => {})
 }
 
+// Drops the user's data from memory and from the persisted snapshot. The two
+// queries this provider observes stay: removing one would strand its observer.
+const KEPT_QUERIES = new Set(['me', 'auth-config'])
+function dropUserQueries(queryClient) {
+  // First: it cancels a save still waiting, and the removal asks for a new one.
+  const removed = persister.removeClient()
+  queryClient.removeQueries({ predicate: (query) => !KEPT_QUERIES.has(query.queryKey[0]) })
+  return removed
+}
+
 // Source of truth for the authenticated user. Reads from the TanStack
 // Query cache key ['me']; any mutation that writes or invalidates that
 // key is automatically reflected here — do not recreate a standalone
@@ -60,22 +73,29 @@ export function AuthProvider({ children }) {
   const [session, setSession] = useState('checking')
   const restoring = useIsRestoring()
 
-  // The server ended the session (refresh refused with 401): drop the user;
-  // ProtectedRoute sends them to the login screen.
+  // The server ended the session (refresh refused with 401): drop the user and
+  // their data; ProtectedRoute sends them to the login screen. The queued writes
+  // stay, for the same user signing in again (below).
   useEffect(() => {
     onSessionEnd(() => {
+      const me = queryClient.getQueryData(['me'])
+      if (me) localStorage.setItem(ENDED_USER_KEY, String(me.id))
+      clearApiCache()
       queryClient.setQueryData(['me'], null)
       setSession('none')
+      dropUserQueries(queryClient)
     })
   }, [queryClient])
 
-  // Signed out in another tab: end the session here too, and drop what this
-  // tab holds in memory (the other tab already emptied the queue and the
-  // persisted snapshot; this one must not write the user's data back).
+  // The session ended in another tab, by signing out or by the server: end it
+  // here too, and drop what this tab holds in memory (the other tab already
+  // emptied the persisted snapshot; this one must not write the user's data
+  // back).
   useEffect(() => {
     const onStorage = (event) => {
-      if (event.key !== SIGNED_OUT_KEY || !event.newValue) return
+      if (![SIGNED_OUT_KEY, ENDED_USER_KEY].includes(event.key) || !event.newValue) return
       endLocalSession()
+      clearApiCache()
       queryClient.setQueryData(['me'], null)
       setSession('none')
       queryClient.clear()
@@ -92,6 +112,7 @@ export function AuthProvider({ children }) {
     // The persisted user first: `fetchMe` needs to know whether there is one.
     if (restoring) return
     if (localStorage.getItem(SIGNED_OUT_KEY)) {
+      clearApiCache()
       revokeOnServer()
       setSession('none')
       return
@@ -161,6 +182,21 @@ export function AuthProvider({ children }) {
   // what it applied last (#212).
   const userIsLive = Boolean(user) && query.dataUpdatedAt >= performance.timeOrigin
 
+  // The first user known after the server ended a session, by signing in or at
+  // a start: the queued writes go out if they are theirs and are dropped if
+  // not. Until then the queue sends nothing (offline/sync.js).
+  const userId = session === 'active' ? user?.id : undefined
+  useEffect(() => {
+    const endedUser = localStorage.getItem(ENDED_USER_KEY)
+    if (userId === undefined || !endedUser) return
+    const claimQueue = async () => {
+      if (endedUser !== String(userId)) await clearQueue()
+      localStorage.removeItem(ENDED_USER_KEY)
+      await forceSync()
+    }
+    claimQueue().catch(() => {})
+  }, [userId])
+
   // Step 1 of the email-OTP flow. Returns `{ method: 'otp' | 'password' }`.
   // Throws `Error('user_not_found')` on 404 (self-signup disabled), or
   // `Error('disposable_email')` when self-signup tried to register from a
@@ -205,6 +241,8 @@ export function AuthProvider({ children }) {
     // The refresh token arrives as an httpOnly cookie; the body's copy (kept
     // for installed PWAs a version behind) is ignored.
     const { access, is_new } = await res.json()
+    // Whatever a session the server ended left or wrote back late (a rollback).
+    await dropUserQueries(queryClient)
     setAccessToken(access)
     localStorage.removeItem(SIGNED_OUT_KEY)
     dropLegacySession() // a pre-cookie session left behind must not linger
@@ -228,9 +266,10 @@ export function AuthProvider({ children }) {
   const pendingChangesCount = async () => (await listQueue()).length
 
   // Leaves the device without the user's data: tokens, offline queue, and
-  // the query cache both in memory and in IndexedDB. Device preferences
-  // (scanner camera, collapsed inventory groups) live in localStorage under
-  // their own keys and stay. Callers navigate to /login afterwards.
+  // the query cache both in memory and in IndexedDB, and the service worker's
+  // copies of the API's answers. Device preferences (scanner camera, collapsed
+  // inventory groups) live in localStorage under their own keys and stay.
+  // Callers navigate to /login afterwards.
   const logout = async () => {
     // Still authenticated: the backend call needs the token.
     await unsubscribeFromPush().catch(() => {})
@@ -240,6 +279,8 @@ export function AuthProvider({ children }) {
     localStorage.setItem(SIGNED_OUT_KEY, '1')
     endLocalSession()
     setSession('none')
+    // Before anything that may wait: closing the app halfway must not leave them.
+    await clearApiCache()
     // A refresh in flight rotates the cookie: wait for it, so the revocation
     // carries the newest cookie and the rotated one does not outlive the
     // sign-out. Then revoke on the server, which also clears the cookie. A plain
@@ -258,6 +299,7 @@ export function AuthProvider({ children }) {
     // Otherwise the next user on this device would replay these writes
     // with their own token.
     await clearQueue()
+    localStorage.removeItem(ENDED_USER_KEY)
     // Memory first, then the persisted snapshot: the persister writes on
     // every cache change, so removing the snapshot before clearing would
     // let that write bring it back with the old data. `removeClient` also
