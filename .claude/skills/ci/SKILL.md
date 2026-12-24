@@ -56,7 +56,7 @@ Codecov (`codecov.yml`): the patch must reach 95 % (threshold 1 %), the project 
 - `sync-disposable-email-domains.yml` (Sundays 06:30 UTC): refreshes the blocked-domain list and
   opens a PR when it changed.
 - `dependabot.yml`: monthly, stable minor and patch updates for pip (`/backend`, `/dev`) and npm
-  (`/frontend`, `/site`, `/e2e`), grouped. Majors are separate, deliberate tasks. A pip bump must
+  (`/frontend`, `/site`, `/e2e`), all in one PR. Majors are separate, deliberate tasks. A pip bump must
   regenerate the hashed lockfile. Bump the Playwright base image in `e2e/Dockerfile` together with
   `@playwright/test`.
 
