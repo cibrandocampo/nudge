@@ -649,6 +649,8 @@ describe('HistoryPage — note editing edge cases', () => {
     await user.click(screen.getByTestId('save-note'))
     await waitFor(() => expect(fail).toBeDefined())
     expect(screen.getByTestId('save-note')).toBeDisabled()
+    // Nor by opening the note of another entry.
+    for (const add of screen.getAllByTestId('add-note')) expect(add).toBeDisabled()
 
     await user.keyboard('{Escape}')
     await user.click(screen.getByText('History'))

@@ -25,6 +25,8 @@ import s from './HistoryEntryCard.module.css'
  *                  resource.
  *   onStartEdit  — opens the notes editor. Omit (along with onSave) to
  *                  render the notes read-only.
+ *   isSaving     — a note is being saved, here or in another card: the open
+ *                  editor stays and no other one can open.
  *   onCancelEdit / onSave / isEditing — notes-editor state
  *                  (HistoryPage wires these to its mutations; the
  *                  save-confirmation is surfaced via the toast system,
@@ -38,6 +40,7 @@ export default function HistoryEntryCard({
   onCancelEdit,
   onSave,
   isEditing,
+  isSaving = false,
 }) {
   const { t } = useTranslation()
   const { user } = useAuth()
@@ -47,7 +50,6 @@ export default function HistoryEntryCard({
   // cannot offer without a ref, and the dirty check needs it on every change.
   const [draft, setDraft] = useState(entry.notes || '')
   const [confirmDiscard, setConfirmDiscard] = useState(false)
-  const [saving, setSaving] = useState(false)
   const editorRef = useRef(null)
 
   // Reset when the editor opens, so reopening after a discard starts from what is
@@ -56,15 +58,6 @@ export default function HistoryEntryCard({
   const startEdit = () => {
     setDraft(entry.notes || '')
     onStartEdit()
-  }
-
-  // The editor cannot be left while the save is on its way: if it fails, the text must
-  // still be here.
-  const save = async () => {
-    if (saving) return
-    setSaving(true)
-    await onSave(draft)
-    setSaving(false)
   }
 
   const isDirty = draft !== (entry.notes || '')
@@ -82,7 +75,8 @@ export default function HistoryEntryCard({
   // of the two to hit by accident, so protecting only the click would be
   // theatre. The ref wraps the input *and* the save button, so pressing save
   // never counts as clicking outside.
-  const canLeave = Boolean(isEditing) && !confirmDiscard && !saving
+  // Not while a save is on its way: if it fails, the text must still be here (#260).
+  const canLeave = Boolean(isEditing) && !confirmDiscard && !isSaving
   useClickOutside(editorRef, requestClose, canLeave)
   useEscapeKey(requestClose, canLeave)
 
@@ -261,6 +255,7 @@ export default function HistoryEntryCard({
               type="button"
               className={buttons.icon}
               onClick={startEdit}
+              disabled={isSaving}
               aria-label={t('history.addNote')}
               title={t('history.addNote')}
               data-testid="add-note"
@@ -286,18 +281,19 @@ export default function HistoryEntryCard({
                 className={cx(forms.input, s.notesInput)}
                 autoFocus
                 value={draft}
+                readOnly={isSaving}
                 onChange={(ev) => setDraft(ev.target.value)}
                 placeholder={t('history.notesPlaceholder')}
                 onKeyDown={(ev) => {
-                  if (ev.key === 'Enter') save()
+                  if (ev.key === 'Enter' && !isSaving) onSave(draft)
                 }}
                 data-testid="note-input"
               />
               <button
                 type="button"
                 className={cx(buttons.icon, s.notesEdit)}
-                onClick={save}
-                disabled={saving}
+                onClick={() => onSave(draft)}
+                disabled={isSaving}
                 aria-label={t('common.save')}
                 title={t('common.save')}
                 data-testid="save-note"
@@ -318,6 +314,7 @@ export default function HistoryEntryCard({
                   type="button"
                   className={cx(buttons.icon, s.notesEdit)}
                   onClick={startEdit}
+                  disabled={isSaving}
                   aria-label={t('history.editNotes')}
                   title={t('history.editNotes')}
                   data-testid="edit-note"

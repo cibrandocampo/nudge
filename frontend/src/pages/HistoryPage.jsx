@@ -253,6 +253,7 @@ export default function HistoryPage() {
                       key={key}
                       entry={e}
                       isEditing={isEditing}
+                      isSaving={updateEntry.isPending || updateConsumption.isPending}
                       onStartEdit={
                         readOnly ? undefined : () => setEditingNote({ type: e._type, id: e.id, notes: e.notes || '' })
                       }

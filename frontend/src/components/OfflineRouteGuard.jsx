@@ -14,7 +14,7 @@ import OfflineLockedPlaceholder from './OfflineLockedPlaceholder'
  * A page that was already open is hidden, not unmounted: what the user was
  * typing is there when the server answers again (#260). ``Activity`` stops
  * its effects (listeners, queries) meanwhile. A page opened with the server
- * down is never mounted.
+ * down is never mounted (so each route gives its guard a `key`).
  */
 export default function OfflineRouteGuard({ children }) {
   const reachable = useServerReachable()
