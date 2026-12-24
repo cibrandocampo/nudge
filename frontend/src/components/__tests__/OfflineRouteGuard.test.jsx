@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -47,5 +48,29 @@ describe('OfflineRouteGuard', () => {
     }
     renderGuard(<Throwing />)
     expect(screen.getByTestId('offline-locked-placeholder')).toBeInTheDocument()
+  })
+
+  it('hides a page that was open and shows it again as it was (#260)', async () => {
+    const user = userEvent.setup()
+    const page = () => (
+      <MemoryRouter>
+        <OfflineRouteGuard>
+          <input aria-label="draft" />
+        </OfflineRouteGuard>
+      </MemoryRouter>
+    )
+    const { rerender } = render(page())
+    await user.type(screen.getByLabelText('draft'), 'half typed')
+
+    reachableRef.current = false
+    rerender(page())
+    expect(screen.getByTestId('offline-locked-placeholder')).toBeInTheDocument()
+    expect(screen.getByLabelText('draft')).not.toBeVisible()
+
+    reachableRef.current = true
+    rerender(page())
+    expect(screen.queryByTestId('offline-locked-placeholder')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('draft')).toBeVisible()
+    expect(screen.getByLabelText('draft')).toHaveValue('half typed')
   })
 })

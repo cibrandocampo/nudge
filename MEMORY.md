@@ -260,7 +260,7 @@ them.
   only when it starts: `make test-e2e` recreates it so it serves the working tree.
 - **`e2e/.dockerignore` must exclude `node_modules`**, or `COPY . .` overwrites the image's
   Playwright. `@playwright/test` must match the `mcr.microsoft.com/playwright:v<X>-jammy` base tag
-  (1.64.1 on 2026-11-28). The image copies `tests/`: mount `-v "$PWD/e2e/tests":/e2e/tests` to run
+  (1.66.1 on 2026-12-24). The image copies `tests/`: mount `-v "$PWD/e2e/tests":/e2e/tests` to run
   current edits without rebuilding.
 - **A backend file edit during an E2E run fails it**: Django's dev server autoreloads and drops
   requests for ~30 s. Before calling a spec flaky, compare `grep -c "changed, reloading"` in the

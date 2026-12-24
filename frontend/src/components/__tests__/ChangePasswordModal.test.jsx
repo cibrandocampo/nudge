@@ -43,6 +43,15 @@ describe('ChangePasswordModal', () => {
     await waitFor(() => expect(screen.getByLabelText('New password')).toHaveFocus())
   })
 
+  it('says so and can be sent again when the server cannot be reached (#260)', async () => {
+    server.use(http.post(`${BASE}/auth/change-password/`, () => HttpResponse.error()))
+    const { user } = renderWithProviders(<ChangePasswordModal onClose={vi.fn()} />)
+    await fill(user, 'old', 'aaa', 'aaa')
+    expect(await screen.findByText('Action not available offline')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Change password' })).toBeEnabled()
+    expect(screen.getByLabelText('New password')).toHaveValue('aaa')
+  })
+
   it('does not open the keyboard by itself on a touch screen', () => {
     renderWithProviders(<ChangePasswordModal onClose={vi.fn()} />)
     expect(screen.getByLabelText('Current password')).not.toHaveFocus()

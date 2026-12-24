@@ -126,4 +126,25 @@ test.describe('History', () => {
     await page.reload()
     await expect(page.getByTestId('history-entry').filter({ hasText: 'updated via e2e' }).first()).toBeVisible()
   })
+
+  test('a note that could not be saved is still in the editor when the server is back (#260)', async ({
+    page,
+    context,
+  }) => {
+    await page.getByTestId('history-entry').filter({ hasText: 'morning dose' }).first().getByTestId('edit-note').click()
+    const input = page.getByTestId('note-input')
+    await input.fill('typed with the server down')
+
+    const refuse = (route) => route.abort('connectionrefused')
+    await context.route(/\/api\//, refuse)
+    await input.press('Enter')
+    await expect(page.getByTestId('offline-locked-placeholder')).toBeVisible()
+
+    await context.unroute(/\/api\//, refuse)
+    await page.evaluate(() => window.dispatchEvent(new Event('online')))
+    await expect(input).toBeVisible({ timeout: 15_000 })
+    await expect(input).toHaveValue('typed with the server down')
+    await input.press('Enter')
+    await expect(page.getByText('Saved').first()).toBeVisible()
+  })
 })
