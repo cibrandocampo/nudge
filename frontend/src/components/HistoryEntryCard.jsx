@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import cx from '../utils/cx'
 import { formatEntryTime } from '../utils/historyGroups'
@@ -49,11 +49,13 @@ export default function HistoryEntryCard({
   const [confirmDiscard, setConfirmDiscard] = useState(false)
   const editorRef = useRef(null)
 
-  // Reset whenever the editor opens, so reopening after a discard starts from
-  // what is stored rather than from the abandoned text.
-  useEffect(() => {
-    if (isEditing) setDraft(entry.notes || '')
-  }, [isEditing, entry.notes])
+  // Reset when the editor opens, so reopening after a discard starts from what is
+  // stored. Never on a change of `entry.notes`: a failed save undoes its optimistic
+  // edit, and following it would throw away the typed text (#260).
+  const startEdit = () => {
+    setDraft(entry.notes || '')
+    onStartEdit()
+  }
 
   const isDirty = draft !== (entry.notes || '')
 
@@ -247,7 +249,7 @@ export default function HistoryEntryCard({
             <button
               type="button"
               className={buttons.icon}
-              onClick={onStartEdit}
+              onClick={startEdit}
               aria-label={t('history.addNote')}
               title={t('history.addNote')}
               data-testid="add-note"
@@ -303,7 +305,7 @@ export default function HistoryEntryCard({
                 <button
                   type="button"
                   className={cx(buttons.icon, s.notesEdit)}
-                  onClick={onStartEdit}
+                  onClick={startEdit}
                   aria-label={t('history.editNotes')}
                   title={t('history.editNotes')}
                   data-testid="edit-note"

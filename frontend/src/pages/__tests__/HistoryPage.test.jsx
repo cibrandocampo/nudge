@@ -573,7 +573,7 @@ describe('HistoryPage — note editing edge cases', () => {
     expect(screen.getByText('morning dose')).toBeInTheDocument()
   })
 
-  it('does not save the note offline: says so and keeps the old note (#258)', async () => {
+  it('does not save the note offline: says so and keeps the typed text (#258, #260)', async () => {
     // Editing is online-only: the note is not queued, the optimistic edit is undone.
     server.use(http.patch(`${BASE}/entries/:id/`, () => HttpResponse.error()))
     setupHandlers()
@@ -589,26 +589,68 @@ describe('HistoryPage — note editing edge cases', () => {
     await user.click(screen.getByTestId('save-note'))
 
     expect(await screen.findByText('Action not available offline')).toBeInTheDocument()
-    expect(screen.getByText('morning dose')).toBeInTheDocument()
+    // The typed text stays in the editor, to save again once the server is back (#260).
+    expect(screen.getByTestId('note-input')).toHaveValue('offline note')
     expect(await list()).toHaveLength(0)
   })
 
-  it('does not save when API returns error', async () => {
-    server.use(http.patch(`${BASE}/entries/:id/`, () => new HttpResponse(null, { status: 500 })))
+  it('keeps the typed note after a failed save, and saves it on the next try (#260)', async () => {
+    const saved = []
+    server.use(
+      http.patch(`${BASE}/entries/:id/`, async ({ request }) => {
+        const { notes } = await request.json()
+        saved.push(notes)
+        if (saved.length === 1) return new HttpResponse(null, { status: 500 })
+        return HttpResponse.json({ ...mockEntries[0], notes })
+      }),
+    )
     setupHandlers()
     const { user } = renderWithProviders(<HistoryPage />)
-    await waitFor(() => expect(screen.getByText('morning dose')).toBeInTheDocument())
-
-    // The note is plain text now; editing starts from the pencil beside it.
-    await user.click(screen.getByTestId('edit-note'))
-    const input = screen.getByDisplayValue('morning dose')
+    await user.click(await screen.findByTestId('edit-note'))
+    const input = screen.getByTestId('note-input')
     await user.clear(input)
     await user.type(input, 'fail note')
-    // Saving is explicit now: the check button, not blur.
     await user.click(screen.getByTestId('save-note'))
 
-    // "Saved" should NOT appear since API returned 500
-    await waitFor(() => expect(screen.queryByText('Saved')).not.toBeInTheDocument())
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    expect(screen.getByTestId('note-input')).toHaveValue('fail note')
+
+    await user.click(screen.getByTestId('save-note'))
+    await waitFor(() => expect(screen.queryByTestId('note-input')).not.toBeInTheDocument())
+    expect(screen.getByText('fail note')).toBeInTheDocument()
+    expect(saved).toEqual(['fail note', 'fail note'])
+  })
+
+  it('keeps the typed note when someone else changed it, and the next save goes through (#260)', async () => {
+    const theirs = { ...mockEntries[0], notes: 'their note', updated_at: '2026-03-02T10:00:00Z' }
+    const seen = []
+    let current = { ...mockEntries[0], updated_at: '2026-03-01T09:00:00Z' }
+    setupHandlers()
+    server.use(
+      http.get(`${BASE}/entries/`, () => HttpResponse.json({ results: [current], next: null })),
+      http.patch(`${BASE}/entries/:id/`, async ({ request }) => {
+        seen.push(request.headers.get('If-Unmodified-Since'))
+        if (seen.length === 1) {
+          current = theirs
+          return HttpResponse.json({ error: 'conflict', current: theirs }, { status: 412 })
+        }
+        current = { ...theirs, notes: (await request.json()).notes }
+        return HttpResponse.json(current)
+      }),
+    )
+    const { user } = renderWithProviders(<HistoryPage />)
+    await user.click(await screen.findByTestId('edit-note'))
+    await user.clear(screen.getByTestId('note-input'))
+    await user.type(screen.getByTestId('note-input'), 'my note')
+    await user.click(screen.getByTestId('save-note'))
+
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    expect(screen.getByTestId('note-input')).toHaveValue('my note')
+
+    await user.click(screen.getByTestId('save-note'))
+    expect(await screen.findByText('my note')).toBeInTheDocument()
+    expect(screen.queryByTestId('note-input')).not.toBeInTheDocument()
+    expect(seen[1]).not.toBe(seen[0])
   })
 
   it('filters stock consumptions by stock', async () => {
