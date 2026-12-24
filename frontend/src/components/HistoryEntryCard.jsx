@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import cx from '../utils/cx'
 import { formatEntryTime } from '../utils/historyGroups'
@@ -25,6 +25,8 @@ import s from './HistoryEntryCard.module.css'
  *                  resource.
  *   onStartEdit  — opens the notes editor. Omit (along with onSave) to
  *                  render the notes read-only.
+ *   isSaving     — a note is being saved, here or in another card: the open
+ *                  editor stays and no other one can open.
  *   onCancelEdit / onSave / isEditing — notes-editor state
  *                  (HistoryPage wires these to its mutations; the
  *                  save-confirmation is surfaced via the toast system,
@@ -38,6 +40,7 @@ export default function HistoryEntryCard({
   onCancelEdit,
   onSave,
   isEditing,
+  isSaving = false,
 }) {
   const { t } = useTranslation()
   const { user } = useAuth()
@@ -49,11 +52,13 @@ export default function HistoryEntryCard({
   const [confirmDiscard, setConfirmDiscard] = useState(false)
   const editorRef = useRef(null)
 
-  // Reset whenever the editor opens, so reopening after a discard starts from
-  // what is stored rather than from the abandoned text.
-  useEffect(() => {
-    if (isEditing) setDraft(entry.notes || '')
-  }, [isEditing, entry.notes])
+  // Reset when the editor opens, so reopening after a discard starts from what is
+  // stored. Never on a change of `entry.notes`: a failed save undoes its optimistic
+  // edit, and following it would throw away the typed text (#260).
+  const startEdit = () => {
+    setDraft(entry.notes || '')
+    onStartEdit()
+  }
 
   const isDirty = draft !== (entry.notes || '')
 
@@ -70,8 +75,10 @@ export default function HistoryEntryCard({
   // of the two to hit by accident, so protecting only the click would be
   // theatre. The ref wraps the input *and* the save button, so pressing save
   // never counts as clicking outside.
-  useClickOutside(editorRef, requestClose, Boolean(isEditing) && !confirmDiscard)
-  useEscapeKey(requestClose, Boolean(isEditing) && !confirmDiscard)
+  // Not while a save is on its way: if it fails, the text must still be here (#260).
+  const canLeave = Boolean(isEditing) && !confirmDiscard && !isSaving
+  useClickOutside(editorRef, requestClose, canLeave)
+  useEscapeKey(requestClose, canLeave)
 
   const isRoutine = entry._type === 'routine'
   const title = isRoutine ? entry.routine_name : entry.stock_name
@@ -247,7 +254,8 @@ export default function HistoryEntryCard({
             <button
               type="button"
               className={buttons.icon}
-              onClick={onStartEdit}
+              onClick={startEdit}
+              disabled={isSaving}
               aria-label={t('history.addNote')}
               title={t('history.addNote')}
               data-testid="add-note"
@@ -273,10 +281,11 @@ export default function HistoryEntryCard({
                 className={cx(forms.input, s.notesInput)}
                 autoFocus
                 value={draft}
+                readOnly={isSaving}
                 onChange={(ev) => setDraft(ev.target.value)}
                 placeholder={t('history.notesPlaceholder')}
                 onKeyDown={(ev) => {
-                  if (ev.key === 'Enter') onSave(draft)
+                  if (ev.key === 'Enter' && !isSaving) onSave(draft)
                 }}
                 data-testid="note-input"
               />
@@ -284,6 +293,7 @@ export default function HistoryEntryCard({
                 type="button"
                 className={cx(buttons.icon, s.notesEdit)}
                 onClick={() => onSave(draft)}
+                disabled={isSaving}
                 aria-label={t('common.save')}
                 title={t('common.save')}
                 data-testid="save-note"
@@ -303,7 +313,8 @@ export default function HistoryEntryCard({
                 <button
                   type="button"
                   className={cx(buttons.icon, s.notesEdit)}
-                  onClick={onStartEdit}
+                  onClick={startEdit}
+                  disabled={isSaving}
                   aria-label={t('history.editNotes')}
                   title={t('history.editNotes')}
                   data-testid="edit-note"
