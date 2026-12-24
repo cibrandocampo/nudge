@@ -7,6 +7,7 @@ import ModalFrame from './ModalFrame'
 import PasswordInput from './PasswordInput'
 import buttons from '../styles/buttons.module.css'
 import cx from '../utils/cx'
+import { errorToastMessage } from '../utils/errors'
 import { shouldAutoFocus, showInvalid } from '../utils/forms'
 import forms from '../styles/forms.module.css'
 import s from './ChangePasswordModal.module.css'
@@ -38,11 +39,19 @@ export default function ChangePasswordModal({ onClose }) {
     }
     setSaving(true)
     setError(null)
-    const res = await api.post('/auth/change-password/', {
-      current_password: form.current,
-      new_password: form.next,
-    })
-    setSaving(false)
+    let res
+    try {
+      res = await api.post('/auth/change-password/', {
+        current_password: form.current,
+        new_password: form.next,
+      })
+    } catch (err) {
+      // The dialog outlives an outage (OfflineRouteGuard hides it): it must be usable after.
+      setError({ field: null, message: errorToastMessage(err, t) })
+      return
+    } finally {
+      setSaving(false)
+    }
     if (res.ok) {
       setSaved(true)
       setTimeout(onClose, 1500)

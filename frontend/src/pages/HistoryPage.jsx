@@ -138,8 +138,8 @@ export default function HistoryPage() {
       setEditingNote(null)
       showToast({ type: 'success', message: t('history.savedNote') })
     } catch (err) {
-      setEditingNote(null)
-      // Online-only (#258): with the server down the note is not saved, so say so.
+      // Online-only (#258): with the server down the note is not saved, so say so. The editor
+      // stays open with the typed text, to save again (#260).
       showToast({ type: 'error', message: errorToastMessage(err, t) })
     }
   }
@@ -253,6 +253,7 @@ export default function HistoryPage() {
                       key={key}
                       entry={e}
                       isEditing={isEditing}
+                      isSaving={updateEntry.isPending || updateConsumption.isPending}
                       onStartEdit={
                         readOnly ? undefined : () => setEditingNote({ type: e._type, id: e.id, notes: e.notes || '' })
                       }

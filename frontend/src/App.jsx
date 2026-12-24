@@ -60,7 +60,7 @@ export default function App() {
                       <Route
                         path="/history"
                         element={
-                          <OfflineRouteGuard>
+                          <OfflineRouteGuard key="history">
                             <HistoryPage />
                           </OfflineRouteGuard>
                         }
@@ -73,7 +73,7 @@ export default function App() {
                       <Route
                         path="/settings"
                         element={
-                          <OfflineRouteGuard>
+                          <OfflineRouteGuard key="settings">
                             <SettingsPage />
                           </OfflineRouteGuard>
                         }
