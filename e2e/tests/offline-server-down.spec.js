@@ -165,11 +165,20 @@ test.describe('offline-server-down', () => {
     await goToDashboard(page)
     await serverDown(page, context)
 
-    const copy = page.waitForResponse((r) => r.url().endsWith('/api/auth/me/'))
-    await page.reload()
-    expect((await copy).headers()['x-from-cache']).toBe('offline')
-    await expectOfflineBanner(page, { visible: true })
-    await expect(routineCard(page, 'iplHairRemoval')).toBeVisible()
+    // More than once: the first reopen rewrites what the device has saved.
+    for (let reopen = 1; reopen <= 3; reopen += 1) {
+      const copy = page.waitForResponse((r) => r.url().endsWith('/api/auth/me/'))
+      await page.reload()
+      expect((await copy).headers()['x-from-cache']).toBe('offline')
+      await expectOfflineBanner(page, { visible: true })
+      await expect(routineCard(page, 'iplHairRemoval')).toBeVisible()
+      await page.waitForTimeout(1_500) // the persister writes up to 1 s late
+      expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe('dark')
+    }
+
+    const live = page.waitForResponse((r) => r.url().endsWith('/api/auth/me/') && !r.headers()['x-from-cache'])
+    await serverUp(page, context)
+    expect((await live).ok()).toBe(true)
     expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe('dark')
   })
 
