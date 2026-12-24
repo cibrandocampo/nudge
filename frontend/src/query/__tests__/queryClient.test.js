@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto'
-import { QueryClient, QueryObserver, onlineManager } from '@tanstack/react-query'
+import { QueryClient, QueryObserver, dehydrate, hydrate, onlineManager } from '@tanstack/react-query'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPersistedCache, persistOptions, queryClient, refreshRestoredCache } from '../queryClient'
 
@@ -26,6 +26,31 @@ describe('queryClient', () => {
     // Mutations are never paused by reachability: they queue or fail.
     expect(defaults.mutations.networkMode).toBe('always')
     expect(defaults.queries.refetchOnReconnect).toBe(true)
+  })
+
+  it('does not retry an answer of the service worker cache (#250)', () => {
+    expect(queryClient.getDefaultOptions().queries.retry(0, { fromCache: true })).toBe(false)
+  })
+
+  it('still saves a profile kept over the service worker copy, reopen after reopen (#250)', async () => {
+    const saved = async (client, error) => {
+      const fails = () => Promise.reject(error)
+      await client.fetchQuery({ queryKey: ['me'], queryFn: fails, retry: false, staleTime: 0 }).catch(() => {})
+      return JSON.parse(JSON.stringify(dehydrate(client, persistOptions.dehydrateOptions)))
+    }
+    const fromCache = () => Object.assign(new Error('copy'), { fromCache: true })
+    const first = new QueryClient()
+    first.setQueryData(['me'], { theme: 'dark' }, { updatedAt: 1 })
+    const snapshot = await saved(first, fromCache())
+
+    const second = new QueryClient()
+    hydrate(second, snapshot)
+    // Written before the profile is asked for again, and after.
+    expect(dehydrate(second, persistOptions.dehydrateOptions).queries).toHaveLength(1)
+    const [me] = (await saved(second, fromCache())).queries
+    expect(me.state.data).toEqual({ theme: 'dark' })
+    // Any other failure keeps TanStack's rule.
+    expect((await saved(second, new Error('other'))).queries).toHaveLength(0)
   })
 
   it('skips retry for 4xx', () => {
