@@ -2,7 +2,6 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { OfflineError } from '../api/errors'
 import { useRefreshRegulatory } from '../hooks/mutations/useRefreshRegulatory'
-import { useRegulatoryDetail } from '../hooks/useRegulatoryDetail'
 import cx from '../utils/cx'
 import { errorToastMessage } from '../utils/errors'
 import { formatShortDate } from '../utils/time'
@@ -41,9 +40,10 @@ function packDescription(officialName, presentationName) {
  * page: its identity, always visible, then a fold for each thing it has —
  * supply problems, safety notices, the leaflet.
  *
- * Built only from model fields — the summary on the stock and the detail
- * endpoint — never from an agency's payload, so it stays agency-neutral: the
- * source's name, language and citation come with the data. Agency text (a
+ * Built only from the stock's own `regulatory` summary: model fields, never an
+ * agency's payload, so it stays agency-neutral (the source's name, language and
+ * citation come with the data), and everything draws at once, with nothing
+ * arriving later to push the page down (#237). Agency text (a
  * supply note, a notice title) is shown verbatim and tagged with its language.
  *
  * States of the fetch: `pending` (in flight: a first fetch has nothing to
@@ -60,7 +60,6 @@ export default function RegulatoryInfoSection({ stock, isOwner, reachable }) {
   const { t, i18n } = useTranslation()
   const { showToast } = useToast()
   const summary = stock.regulatory
-  const { data: detail } = useRegulatoryDetail(stock.id, summary)
   const refresh = useRefreshRegulatory()
   const [pastOpen, setPastOpen] = useState(false)
   // One chip unfolded at a time: tapping another folds the open one.
@@ -81,12 +80,14 @@ export default function RegulatoryInfoSection({ stock, isOwner, reachable }) {
   const status = summary.fetch_status
   const hasData = Boolean(summary.fetched_at) && status !== 'not_found'
   const current = hasData && status === 'ok'
-  const problems = detail?.supply_problems ?? []
+  // `??`: a summary saved offline by an older version lacks these.
+  const problems = summary.supply_problems ?? []
   const active = problems.find((problem) => problem.active)
   const past = problems.filter((problem) => !problem.active)
   const activeNote = splitNoteLinks(active?.note ?? '')
-  const notices = detail?.safety_notices ?? []
-  const pack = packDescription(summary.official_name, detail?.presentation_name)
+  const notices = summary.safety_notices ?? []
+  const agencyUrl = hasData ? summary.agency_url : null
+  const pack = packDescription(summary.official_name, summary.presentation_name)
 
   const supplyLabel = (nativeType) => {
     const key = `regulatory.supply.${summary.source}.${nativeType}`
@@ -190,7 +191,7 @@ export default function RegulatoryInfoSection({ stock, isOwner, reachable }) {
         </div>
       )}
 
-      {(current || isOwner || detail?.agency_url) && (
+      {(current || isOwner || agencyUrl) && (
         <div className={s.footer}>
           {/* Source, date and guidance in one quiet line: citing the origin and
               the date of the data is what the AEMPS legal notice asks for
@@ -202,10 +203,10 @@ export default function RegulatoryInfoSection({ stock, isOwner, reachable }) {
             </p>
           )}
           <div className={s.footerActions}>
-            {detail?.agency_url && (
+            {agencyUrl && (
               <a
                 className={cx(buttons.btn, buttons.secondary, s.actionBtn)}
-                href={detail.agency_url}
+                href={agencyUrl}
                 target="_blank"
                 rel="noopener noreferrer"
                 data-testid="regulatory-agency-link"

@@ -1833,20 +1833,13 @@ describe('StockDetailPage — medicine information section (T113)', () => {
     name_offer_pending: false,
     ...over,
   })
-  const detailOf = (regulatory) => ({
-    ...regulatory,
-    agency_url: 'https://cima.aemps.es/x',
-    presentation_name: OFFICIAL,
-    supply_problems: [],
-    safety_notices: [],
-  })
 
   /**
    * A server whose stock moves through states: each GET returns the next one
-   * (the last repeats). Counts detail GETs too, to see when the page refetches.
+   * (the last repeats).
    */
   const serveSequence = (regulatoryStates, { onRefresh, name = OFFICIAL } = {}) => {
-    const state = { gets: 0, detailGets: 0, current: { ...stock, name, regulatory: regulatoryStates[0] } }
+    const state = { gets: 0, current: { ...stock, name, regulatory: regulatoryStates[0] } }
     server.use(
       http.get(`${BASE}/stock/1/`, () => {
         state.current = {
@@ -1855,10 +1848,6 @@ describe('StockDetailPage — medicine information section (T113)', () => {
         }
         state.gets += 1
         return HttpResponse.json(state.current)
-      }),
-      http.get(`${BASE}/stock/1/regulatory/`, () => {
-        state.detailGets += 1
-        return HttpResponse.json(detailOf(state.current.regulatory))
       }),
       http.post(`${BASE}/stock/1/regulatory/refresh/`, () => {
         state.current = { ...state.current, regulatory: onRefresh(state.current.regulatory) }
@@ -1923,37 +1912,28 @@ describe('StockDetailPage — medicine information section (T113)', () => {
   })
 
   it('opens the fold of an active supply problem: a warning is never folded away', async () => {
-    const state = serveSequence([summary({ supply_severity: 'danger' })])
-    server.use(
-      http.get(`${BASE}/stock/1/regulatory/`, () => {
-        state.detailGets += 1
-        return HttpResponse.json({
-          ...detailOf(state.current.regulatory),
-          supply_problems: [
-            { native_type: '1', severity: 'danger', note: '', active: true, first_seen_at: '2026-11-01' },
-          ],
-        })
+    serveSequence([
+      summary({
+        supply_severity: 'danger',
+        supply_problems: [
+          { native_type: '1', severity: 'danger', note: '', active: true, first_seen_at: '2026-11-01' },
+        ],
       }),
-    )
+    ])
     renderDetail()
     expect(await screen.findByTestId('regulatory-active-problem')).toBeVisible()
     expect(screen.getByTestId('supply-fold-toggle')).toHaveAttribute('aria-expanded', 'true')
   })
 
   it('opens the safety notices fold', async () => {
-    const state = serveSequence([summary()])
-    server.use(
-      http.get(`${BASE}/stock/1/regulatory/`, () => {
-        state.detailGets += 1
-        return HttpResponse.json({
-          ...detailOf(state.current.regulatory),
-          safety_notices: [
-            { reference: 'a', title: 'One', url: 'https://x.test/a' },
-            { reference: 'b', title: 'Two', url: 'https://x.test/b' },
-          ],
-        })
+    serveSequence([
+      summary({
+        safety_notices: [
+          { reference: 'a', title: 'One', url: 'https://x.test/a' },
+          { reference: 'b', title: 'Two', url: 'https://x.test/b' },
+        ],
       }),
-    )
+    ])
     renderDetail()
     expect(await screen.findByText('Two')).toBeVisible()
     expect(screen.getByTestId('notices-fold-toggle')).toHaveAttribute('aria-expanded', 'true')
@@ -1966,8 +1946,12 @@ describe('StockDetailPage — medicine information section (T113)', () => {
     expect(screen.getByTestId('regulatory-official-name')).toBeVisible()
   })
 
-  it('a refresh polls until the new data lands, refetches the detail and asks about the name again', async () => {
-    const fresh = summary({ fetched_at: '2026-11-11T09:00:00Z', name_offer_pending: true })
+  it('a refresh polls until the new data lands, shows it and asks about the name again', async () => {
+    const fresh = summary({
+      fetched_at: '2026-11-11T09:00:00Z',
+      name_offer_pending: true,
+      presentation_name: `${OFFICIAL}, 10 cartuchos`,
+    })
     // The user keeps their own name, so the renewed offer has something to ask.
     const state = serveSequence([summary(), fresh], {
       name: 'Water filter',
@@ -1975,7 +1959,6 @@ describe('StockDetailPage — medicine information section (T113)', () => {
     })
     const { user } = renderDetail()
     await screen.findByTestId('regulatory-official-name')
-    await waitFor(() => expect(state.detailGets).toBe(1))
     // The page has fetched once; the next GET answers with the fresh state.
     expect(state.gets).toBe(1)
 
@@ -1985,11 +1968,11 @@ describe('StockDetailPage — medicine information section (T113)', () => {
     // No offer while the fetch is in flight: there is no new official data yet.
     expect(screen.queryByText('Use the official name?')).not.toBeInTheDocument()
 
-    // The fetch lands: polling stops, the detail is refetched for the new
-    // `fetched_at`, and the offer — a new fetch is a new offer — is asked.
+    // The fetch lands: polling stops, the new data shows,
+    // and the offer — a new fetch is a new offer — is asked.
     expect(await screen.findByText('Use the official name?', {}, { timeout: 6000 })).toBeInTheDocument()
     expect(screen.queryByTestId('regulatory-pending')).not.toBeInTheDocument()
-    await waitFor(() => expect(state.detailGets).toBe(2))
+    expect(screen.getByText('10 cartuchos')).toBeInTheDocument()
   }, 15000)
 })
 
@@ -2036,7 +2019,6 @@ describe('StockDetailPage — container stocks', () => {
       http.get(`${BASE}/stock/1/`, () => HttpResponse.json(state.stock)),
       http.get(`${BASE}/stock-consumptions/`, () => HttpResponse.json({ results: [] })),
       http.get(`${BASE}/stock-groups/`, () => HttpResponse.json({ results: [] })),
-      http.get(`${BASE}/stock/1/regulatory/`, () => HttpResponse.json({})),
       http.post(`${BASE}/stock/1/container-offer/`, async ({ request }) => {
         const answer = await request.json()
         state.answers.push(answer)
