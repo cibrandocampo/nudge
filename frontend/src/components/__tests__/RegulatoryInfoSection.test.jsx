@@ -49,10 +49,7 @@ const detail = (over = {}) => ({
   ...over,
 })
 
-const serveDetail = (body = detail()) =>
-  server.use(http.get(`${BASE}/stock/7/regulatory/`, () => HttpResponse.json(body)))
-
-const renderSection = ({ regulatory = summary(), isOwner = true, reachable = true } = {}) =>
+const renderSection = ({ regulatory = detail(), isOwner = true, reachable = true } = {}) =>
   renderWithProviders(
     <RegulatoryInfoSection stock={{ id: 7, name: 'Insulin', regulatory }} isOwner={isOwner} reachable={reachable} />,
   )
@@ -65,8 +62,7 @@ describe('RegulatoryInfoSection — fetch states', () => {
   })
 
   it('a refresh in flight keeps the last data under the indicator', async () => {
-    serveDetail()
-    renderSection({ regulatory: summary({ fetch_status: 'pending' }) })
+    renderSection({ regulatory: detail({ fetch_status: 'pending' }) })
     expect(screen.getByTestId('regulatory-pending')).toBeInTheDocument()
     expect(screen.getByTestId('regulatory-chips')).toBeInTheDocument()
     expect(await screen.findByTestId('regulatory-active-problem')).toBeInTheDocument()
@@ -85,8 +81,7 @@ describe('RegulatoryInfoSection — fetch states', () => {
   })
 
   it('an error with previous data keeps it and says so', () => {
-    serveDetail()
-    renderSection({ regulatory: summary({ fetch_status: 'error' }) })
+    renderSection({ regulatory: detail({ fetch_status: 'error' }) })
     expect(screen.getByTestId('regulatory-error')).toHaveTextContent('Showing the last data received')
     expect(screen.getByTestId('regulatory-official-name')).toHaveTextContent(OFFICIAL)
   })
@@ -94,7 +89,6 @@ describe('RegulatoryInfoSection — fetch states', () => {
 
 describe('RegulatoryInfoSection — data', () => {
   it('shows the official name under its label, and the presentation', async () => {
-    serveDetail()
     renderSection()
     expect(screen.getByText('Official name:')).toBeInTheDocument()
     expect(screen.getByTestId('regulatory-official-name')).toHaveTextContent(OFFICIAL)
@@ -104,22 +98,25 @@ describe('RegulatoryInfoSection — data', () => {
   })
 
   it('shows a presentation name that does not extend the official one in full', async () => {
-    serveDetail(detail({ presentation_name: 'OTHER BRAND 100 U/ML, 10 cartuchos' }))
-    renderSection()
+    renderSection({ regulatory: detail({ presentation_name: 'OTHER BRAND 100 U/ML, 10 cartuchos' }) })
     expect(await screen.findByText('OTHER BRAND 100 U/ML, 10 cartuchos')).toBeInTheDocument()
   })
 
   it('shows nothing more when the presentation name is the official one', async () => {
-    serveDetail(detail({ presentation_name: OFFICIAL }))
-    const { container } = renderSection()
+    const { container } = renderSection({ regulatory: detail({ presentation_name: OFFICIAL }) })
     await screen.findByRole('link', { name: 'View on AEMPS (CIMA)' })
     expect(within(container).getAllByText(OFFICIAL)).toHaveLength(1)
     await screen.findByTestId('leaflet-sections')
   })
 
   it('shows the presentation in full while the official name is unknown', async () => {
-    serveDetail(detail({ presentation_name: `${OFFICIAL}, 5 cartuchos` }))
-    renderSection({ regulatory: summary({ fetch_status: 'error', official_name: null }) })
+    renderSection({
+      regulatory: detail({
+        presentation_name: `${OFFICIAL}, 5 cartuchos`,
+        fetch_status: 'error',
+        official_name: null,
+      }),
+    })
     expect(await screen.findByText(`${OFFICIAL}, 5 cartuchos`)).toBeInTheDocument()
   })
 
@@ -198,7 +195,6 @@ describe('RegulatoryInfoSection — data', () => {
   })
 
   it('the active problem shows its translated type, the rest of the note in its language, and dates', async () => {
-    serveDetail()
     renderSection()
     const problem = await screen.findByTestId('regulatory-active-problem')
     expect(problem).toHaveAttribute('data-tone', 'danger')
@@ -211,7 +207,6 @@ describe('RegulatoryInfoSection — data', () => {
   })
 
   it("opens the note's address from a button, never shows it, and never interprets the markup", async () => {
-    serveDetail()
     const { container } = renderSection()
     const problem = await screen.findByTestId('regulatory-active-problem')
     const link = within(problem).getByRole('link', { name: 'Open the notice' })
@@ -223,39 +218,39 @@ describe('RegulatoryInfoSection — data', () => {
   })
 
   it('a note made only of an address leaves just the button', async () => {
-    serveDetail(detail({ supply_problems: [activeProblem({ note: 'Consultar Nota Informativa: https://a.es/x/' })] }))
-    renderSection()
+    renderSection({
+      regulatory: detail({ supply_problems: [activeProblem({ note: 'Consultar Nota Informativa: https://a.es/x/' })] }),
+    })
     const problem = await screen.findByTestId('regulatory-active-problem')
     expect(within(problem).getByRole('link', { name: 'Open the notice' })).toHaveAttribute('href', 'https://a.es/x/')
     expect(problem).not.toHaveTextContent('Consultar')
   })
 
   it('an unknown supply type falls back to the generic label', async () => {
-    serveDetail(detail({ supply_problems: [activeProblem({ native_type: '99' })] }))
-    renderSection()
+    renderSection({ regulatory: detail({ supply_problems: [activeProblem({ native_type: '99' })] }) })
     const problem = await screen.findByTestId('regulatory-active-problem')
     expect(within(problem).getByText('Supply problem')).toBeInTheDocument()
   })
 
   it('an active problem without note or dates shows just its type', async () => {
-    serveDetail(detail({ supply_problems: [activeProblem({ note: '', started_on: null, expected_end_on: null })] }))
-    renderSection()
+    renderSection({
+      regulatory: detail({ supply_problems: [activeProblem({ note: '', started_on: null, expected_end_on: null })] }),
+    })
     const problem = await screen.findByTestId('regulatory-active-problem')
     expect(problem).toHaveTextContent('See the AEMPS information note')
     expect(within(problem).queryByText(/^Since/)).not.toBeInTheDocument()
   })
 
   it('past problems fold and unfold', async () => {
-    serveDetail(
-      detail({
+    const { user } = renderSection({
+      regulatory: detail({
         supply_problems: [
           activeProblem(),
           activeProblem({ native_type: '4', active: false, resolved_at: '2026-06-01T00:00:00Z' }),
           activeProblem({ native_type: '5', active: false, started_on: null, resolved_at: '2026-01-01T00:00:00Z' }),
         ],
       }),
-    )
-    const { user } = renderSection()
+    })
     const toggle = await screen.findByTestId('regulatory-past-toggle')
     expect(toggle).toHaveTextContent('2 past supply problems')
     expect(toggle).toHaveAttribute('aria-expanded', 'false')
@@ -272,8 +267,9 @@ describe('RegulatoryInfoSection — data', () => {
   })
 
   it('safety notices are listed as links in their language', async () => {
-    serveDetail(
-      detail({
+    renderSection({
+      regulatory: detail({
+        supply_severity: null,
         supply_problems: [],
         safety_notices: [
           {
@@ -286,8 +282,7 @@ describe('RegulatoryInfoSection — data', () => {
           { reference: 'B', native_kind: '1', title: 'Sin fecha', url: 'https://aemps.gob.es/b', published_on: null },
         ],
       }),
-    )
-    renderSection({ regulatory: summary({ supply_severity: null }) })
+    })
     const notices = await screen.findByTestId('regulatory-notices')
     const [first] = within(notices).getAllByRole('listitem')
     // The title is text in the agency's language; opening it is a button.
@@ -300,22 +295,21 @@ describe('RegulatoryInfoSection — data', () => {
   })
 
   it('offers no button for a notice whose address is not a web one', async () => {
-    serveDetail(
-      detail({
+    renderSection({
+      regulatory: detail({
+        supply_severity: null,
         supply_problems: [],
         safety_notices: [
           { reference: 'A', native_kind: '1', title: 'Rara', url: 'javascript:alert(1)', published_on: null },
         ],
       }),
-    )
-    renderSection({ regulatory: summary({ supply_severity: null }) })
+    })
     const notices = await screen.findByTestId('regulatory-notices')
     expect(within(notices).getByText('Rara')).toBeInTheDocument()
     expect(within(notices).queryByRole('link')).not.toBeInTheDocument()
   })
 
   it('ends with the source, its date and the guidance note, and a button to the agency page', async () => {
-    serveDetail()
     renderSection()
     const source = await screen.findByTestId('regulatory-source')
     expect(source).toHaveTextContent(
@@ -329,22 +323,21 @@ describe('RegulatoryInfoSection — data', () => {
   })
 
   it('offers no agency button until the agency page is known', async () => {
-    // No detail yet (the default handler answers 404): there is no page to open.
-    renderSection()
+    // A summary saved by a version from before it carried the page (#237).
+    renderSection({ regulatory: summary() })
     expect(await screen.findByTestId('regulatory-source')).toHaveTextContent(/^Source: AEMPS \(CIMA\) · updated /)
     expect(screen.queryByTestId('regulatory-agency-link')).not.toBeInTheDocument()
     await screen.findByTestId('leaflet-sections')
   })
 
   it('folds supply problems, safety notices and the leaflet in that order, under the identity', async () => {
-    serveDetail(
-      detail({
+    renderSection({
+      regulatory: detail({
         safety_notices: [
           { reference: 'R1', native_kind: '1', title: 'Nota', url: 'https://www.aemps.gob.es/n', published_on: null },
         ],
       }),
-    )
-    renderSection()
+    })
     await screen.findByTestId('notices-fold')
     const order = ['regulatory-official-name', 'supply-fold', 'notices-fold', 'leaflet-fold'].map((id) =>
       screen.getByTestId(id),
@@ -367,8 +360,7 @@ const fold = (testId) => screen.getByTestId(`${testId}-toggle`)
 
 describe('RegulatoryInfoSection — identity and folds (T245)', () => {
   it('shows the identity, chips and source line with no toggle of their own', async () => {
-    serveDetail(detail({ supply_problems: [] }))
-    renderSection()
+    renderSection({ regulatory: detail({ supply_problems: [] }) })
     const identity = screen.getByTestId('regulatory-official-name')
     expect(identity).toBeVisible()
     expect(screen.getByTestId('regulatory-chips')).toBeVisible()
@@ -379,15 +371,13 @@ describe('RegulatoryInfoSection — identity and folds (T245)', () => {
   })
 
   it('has no supply fold without problems', async () => {
-    serveDetail(detail({ supply_problems: [] }))
-    renderSection()
+    renderSection({ regulatory: detail({ supply_problems: [] }) })
     await screen.findByTestId('regulatory-agency-link')
     expect(screen.queryByTestId('supply-fold')).not.toBeInTheDocument()
     await screen.findByTestId('leaflet-sections')
   })
 
   it('opens the supply fold for an active problem', async () => {
-    serveDetail()
     renderSection()
     await screen.findByTestId('supply-fold')
     expect(fold('supply-fold')).toHaveAttribute('aria-expanded', 'true')
@@ -396,8 +386,9 @@ describe('RegulatoryInfoSection — identity and folds (T245)', () => {
   })
 
   it('keeps the supply fold folded when every problem is past', async () => {
-    serveDetail(detail({ supply_problems: [activeProblem({ active: false, resolved_at: '2026-10-01T00:00:00Z' })] }))
-    renderSection()
+    renderSection({
+      regulatory: detail({ supply_problems: [activeProblem({ active: false, resolved_at: '2026-10-01T00:00:00Z' })] }),
+    })
     await screen.findByTestId('supply-fold')
     expect(fold('supply-fold')).toHaveAttribute('aria-expanded', 'false')
     expect(screen.getByTestId('regulatory-past-toggle')).not.toBeVisible()
@@ -405,15 +396,13 @@ describe('RegulatoryInfoSection — identity and folds (T245)', () => {
   })
 
   it('has no notices fold without notices, and an open one with them', async () => {
-    serveDetail()
     const { unmount } = renderSection()
     await screen.findByTestId('supply-fold')
     expect(screen.queryByTestId('notices-fold')).not.toBeInTheDocument()
     await screen.findByTestId('leaflet-sections')
     unmount()
 
-    serveDetail(detail({ safety_notices: [notice] }))
-    renderSection()
+    renderSection({ regulatory: detail({ safety_notices: [notice] }) })
     await screen.findByTestId('notices-fold')
     expect(fold('notices-fold')).toHaveAttribute('aria-expanded', 'true')
     expect(screen.getByTestId('regulatory-notices')).toBeVisible()
@@ -421,7 +410,6 @@ describe('RegulatoryInfoSection — identity and folds (T245)', () => {
   })
 
   it('folds the leaflet by default but loads it, under the fold title only', async () => {
-    serveDetail()
     renderSection()
     expect(fold('leaflet-fold')).toHaveTextContent('Patient leaflet')
     expect(fold('leaflet-fold')).toHaveAttribute('aria-expanded', 'false')
@@ -431,7 +419,6 @@ describe('RegulatoryInfoSection — identity and folds (T245)', () => {
   })
 
   it('toggling a fold flips aria-expanded and the body, keeping its content in the DOM', async () => {
-    serveDetail()
     const user = userEvent.setup()
     renderSection()
     const problem = await screen.findByTestId('regulatory-active-problem')
@@ -448,7 +435,6 @@ describe('RegulatoryInfoSection — identity and folds (T245)', () => {
   })
 
   it("hides a folded body until found, and find in page's match opens it", async () => {
-    serveDetail()
     renderSection()
     const sections = await screen.findByTestId('leaflet-sections')
     const body = document.getElementById(fold('leaflet-fold').getAttribute('aria-controls'))
@@ -517,7 +503,6 @@ describe('RegulatoryInfoSection — refresh', () => {
 
 describe('RegulatoryInfoSection — leaflet', () => {
   it('offers the leaflet once the agency has answered with data', async () => {
-    serveDetail()
     renderSection()
     expect(screen.getByTestId('leaflet-fold')).toBeInTheDocument()
     expect(await screen.findByTestId('leaflet-sections')).toBeInTheDocument()
@@ -525,7 +510,6 @@ describe('RegulatoryInfoSection — leaflet', () => {
   })
 
   it("keeps the source line when the leaflet fails: it cites the medicine's data, not the leaflet", async () => {
-    serveDetail()
     server.use(http.get(`${BASE}/stock/7/leaflet/`, () => new HttpResponse('upstream exploded', { status: 500 })))
     renderSection()
     expect(await screen.findByTestId('leaflet-error')).toBeInTheDocument()
@@ -535,18 +519,15 @@ describe('RegulatoryInfoSection — leaflet', () => {
     expect(await screen.findByTestId('regulatory-agency-link')).toBeInTheDocument()
   })
 
-  it('does not offer it in any other state', async () => {
+  it('does not offer it in any other state', () => {
     for (const regulatory of [
       summary({ fetch_status: 'pending', fetched_at: null, official_name: null }),
       summary({ fetch_status: 'pending' }),
       summary({ fetch_status: 'not_found', official_name: null, status: null }),
       summary({ fetch_status: 'error' }),
     ]) {
-      serveDetail()
       const { unmount } = renderSection({ regulatory })
       expect(screen.queryByTestId('leaflet')).not.toBeInTheDocument()
-      // Let the detail request settle before the next render.
-      await waitFor(() => expect(screen.getByTestId('regulatory-section')).toBeInTheDocument())
       unmount()
     }
   })

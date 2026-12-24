@@ -120,8 +120,8 @@ class StockViewSet(OptimisticLockingMixin, viewsets.ModelViewSet):
         return (
             Stock.objects.filter(Q(user=self.request.user) | Q(shared_with=self.request.user))
             .distinct()
-            # The regulatory summary comes from joins only (query budget); the
-            # agency payloads are never needed by the list, so they are deferred.
+            # The regulatory summary comes from these joins and the two prefetches below
+            # (query budget); the agency payloads are never needed, so they are deferred.
             .select_related("group", "user", "presentation__medicine")
             .defer("presentation__raw", "presentation__medicine__raw")
             .prefetch_related(
@@ -131,6 +131,8 @@ class StockViewSet(OptimisticLockingMixin, viewsets.ModelViewSet):
                 recent_consumptions,
                 open_containers,
                 recent_readings,
+                "presentation__supply_problems",
+                "presentation__medicine__safety_notices",
                 Prefetch(
                     "group_overrides",
                     queryset=UserStockGroup.objects.select_related("group")

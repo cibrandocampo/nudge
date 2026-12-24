@@ -106,9 +106,7 @@ export const handlers = [
     }),
   ),
 
-  // Regulatory detail and refresh (T113). A stock without a national code
-  // answers 404 no_national_code; tests that show the section override these.
-  http.get(`${BASE}/stock/:id/regulatory/`, () => HttpResponse.json({ code: 'no_national_code' }, { status: 404 })),
+  // Regulatory refresh (T113).
   http.post(`${BASE}/stock/:id/regulatory/refresh/`, ({ params }) =>
     HttpResponse.json({ id: Number(params.id), name: 'Filters', regulatory: null }, { status: 202 }),
   ),

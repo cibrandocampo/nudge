@@ -200,6 +200,9 @@ and fields, and it returns the standard shape of `clients/types.py`.
   deliveries as one push at their `daily_notification_time` (a safety notice
   counted once), then marks them delivered. Its `data` opens the product
   (`stock_id`) or the inventory (`path`); `src/swRouting.js` decides.
+- **Product page.** The stock's `regulatory` summary carries everything the card
+  shows (pack, agency link, supply problems, safety notices), so nothing arrives
+  later to push the page down; the list pays two prefetches for it.
 - **Inventory.** An active supply problem, a medicine no longer marketed or a
   suspended / revoked authorisation joins the alert banner and the Attention
   filter (`utils/stockAlerts.js`), from the summary on the list — no extra
@@ -321,7 +324,7 @@ The legacy endpoint `POST /api/auth/token/` (username + password) is kept operat
 | GET/POST/PATCH/DELETE | `/api/stock/` | Inventory CRUD |
 | POST/DELETE | `/api/stock/{id}/lots/` | Add or delete a lot (a lot is not edited) |
 | GET | `/api/stock/lookup/` | `?category=&gtin=&cn=`: what the stock form can prefill (CIMA, Open Food Facts); throttled per user |
-| GET | `/api/stock/{id}/regulatory/` | Official medicine data: supply problems, safety notices, agency link |
+| GET | `/api/stock/{id}/regulatory/` | Official medicine data plus its change history. The app reads the same data from the stock's `regulatory`; kept for installed PWAs a version behind |
 | POST | `/api/stock/{id}/regulatory/refresh/` | Owner: fetch again and re-ask the official-name question (`202`) |
 | POST | `/api/stock/{id}/regulatory/name-offer/` | Owner: `{accept}` — adopt or decline the official name |
 | POST | `/api/stock/{id}/containers/` | Open a bottle of a container stock: one sealed unit through `consume_lots`, a Full `OpenContainer`, `consumption_id` for Undo (owner and guests) |
