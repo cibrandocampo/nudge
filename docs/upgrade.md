@@ -1,5 +1,15 @@
 # Upgrading Nudge
 
+## v2.14.0 → v2.14.1 — signing out clears the offline copies
+
+Nothing to run: `docker compose pull && docker compose up -d`. No migrations and
+no configuration changes.
+
+- **Signing out leaves nothing to read offline.** The answers the app keeps to
+  work without a connection are now deleted when the session ends. Upgrade soon
+  if several people use the same device, and then open the app once, online, on
+  each shared device: that also removes what an earlier sign-out left behind.
+
 ## v2.13.x → v2.14.0 — offline without conflicts, bottles finished from their gauge
 
 Nothing to run: `docker compose pull && docker compose up -d`. The migration

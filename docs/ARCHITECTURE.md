@@ -360,6 +360,7 @@ The Service Worker (`src/sw.js`) handles:
 - **Precaching** — Workbox caches all Vite-built assets at install time. The app works offline (read-only) after first load.
 - **Push events** — Receives payloads from the backend and shows browser notifications with action buttons (`mark-done`, `dismiss`).
 - **Notification clicks** — Opens `/routines/{id}` or `/` depending on the action.
+- **API copies** — Keeps the last answer of every `/api/` read for offline use (`nudge-api-cache`). They end with the session: `clearApiCache` (`swCacheFallback.js`) deletes them on sign-out, here or in another tab, and when the server ends the session; the worker also refuses to store an answer asked for before that.
 
 The Web App Manifest (`public/manifest.json`) enables home-screen installation on iOS and Android.
 

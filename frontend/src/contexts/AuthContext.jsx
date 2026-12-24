@@ -16,6 +16,7 @@ import {
 } from '../api/client'
 import { clear as clearQueue, list as listQueue } from '../offline/queue'
 import { persister } from '../query/queryClient'
+import { clearApiCache } from '../swCacheFallback'
 import { unsubscribeFromPush } from '../utils/push'
 
 export const AuthContext = createContext(null)
@@ -54,6 +55,7 @@ export function AuthProvider({ children }) {
   // ProtectedRoute sends them to the login screen.
   useEffect(() => {
     onSessionEnd(() => {
+      clearApiCache()
       queryClient.setQueryData(['me'], null)
       setSession('none')
     })
@@ -66,6 +68,7 @@ export function AuthProvider({ children }) {
     const onStorage = (event) => {
       if (event.key !== SIGNED_OUT_KEY || !event.newValue) return
       endLocalSession()
+      clearApiCache()
       queryClient.setQueryData(['me'], null)
       setSession('none')
       queryClient.clear()
@@ -80,6 +83,7 @@ export function AuthProvider({ children }) {
   // request that reaches the server refreshes through its 401.
   useEffect(() => {
     if (localStorage.getItem(SIGNED_OUT_KEY)) {
+      clearApiCache()
       revokeOnServer()
       setSession('none')
       return
@@ -216,9 +220,10 @@ export function AuthProvider({ children }) {
   const pendingChangesCount = async () => (await listQueue()).length
 
   // Leaves the device without the user's data: tokens, offline queue, and
-  // the query cache both in memory and in IndexedDB. Device preferences
-  // (scanner camera, collapsed inventory groups) live in localStorage under
-  // their own keys and stay. Callers navigate to /login afterwards.
+  // the query cache both in memory and in IndexedDB, and the service worker's
+  // copies of the API's answers. Device preferences (scanner camera, collapsed
+  // inventory groups) live in localStorage under their own keys and stay.
+  // Callers navigate to /login afterwards.
   const logout = async () => {
     // Still authenticated: the backend call needs the token.
     await unsubscribeFromPush().catch(() => {})
@@ -228,6 +233,8 @@ export function AuthProvider({ children }) {
     localStorage.setItem(SIGNED_OUT_KEY, '1')
     endLocalSession()
     setSession('none')
+    // Before anything that may wait: closing the app halfway must not leave them.
+    await clearApiCache()
     // A refresh in flight rotates the cookie: wait for it, so the revocation
     // carries the newest cookie and the rotated one does not outlive the
     // sign-out. Then revoke on the server, which also clears the cookie. A plain

@@ -7,7 +7,7 @@ import { enqueue, list } from '../../offline/queue'
 import { persister } from '../../query/queryClient'
 import { server } from '../../test/mocks/server'
 import { mockUser } from '../../test/mocks/handlers'
-import { api, getAccessToken, setAccessToken } from '../../api/client'
+import { api, getAccessToken, setAccessToken, SIGNED_OUT_KEY } from '../../api/client'
 import { AuthProvider, useAuth } from '../AuthContext'
 
 const BASE = 'http://localhost/api'
@@ -553,6 +553,56 @@ describe('AuthContext', () => {
     })
 
     expect(await list()).toEqual([])
+  })
+
+  // The service worker's copies of the API's answers go with the session.
+  describe('API copies of the service worker', () => {
+    const copies = { delete: vi.fn() }
+    beforeEach(() => {
+      copies.delete.mockReset().mockResolvedValue(true)
+      vi.stubGlobal('caches', copies)
+    })
+    afterEach(() => {
+      vi.unstubAllGlobals()
+      localStorage.removeItem(SIGNED_OUT_KEY)
+    })
+
+    const signedIn = async () => {
+      const { result } = renderHook(() => useAuth(), { wrapper })
+      await waitFor(() => expect(result.current.user).not.toBeNull())
+      expect(copies.delete).not.toHaveBeenCalled()
+      return result
+    }
+
+    it('are dropped by signing out', async () => {
+      const result = await signedIn()
+      await act(() => result.current.logout())
+      expect(copies.delete).toHaveBeenCalledWith('nudge-api-cache')
+    })
+
+    it('are dropped when the server ends the session', async () => {
+      const result = await signedIn()
+      noSession()
+      server.use(http.get(`${BASE}/dashboard/`, () => new HttpResponse(null, { status: 401 })))
+      await act(() => api.get('/dashboard/'))
+      await waitFor(() => expect(result.current.user).toBeNull())
+      expect(copies.delete).toHaveBeenCalledWith('nudge-api-cache')
+    })
+
+    it('are dropped when another tab signs out', async () => {
+      await signedIn()
+      act(() => {
+        window.dispatchEvent(new StorageEvent('storage', { key: SIGNED_OUT_KEY, newValue: '1' }))
+      })
+      expect(copies.delete).toHaveBeenCalledWith('nudge-api-cache')
+    })
+
+    it('are dropped at start when the last sign-out was left halfway', async () => {
+      localStorage.setItem(SIGNED_OUT_KEY, '1')
+      const { result } = renderHook(() => useAuth(), { wrapper })
+      await waitFor(() => expect(result.current.loading).toBe(false))
+      expect(copies.delete).toHaveBeenCalledWith('nudge-api-cache')
+    })
   })
 
   it('logout leaves no snapshot of the user in the persisted cache', async () => {

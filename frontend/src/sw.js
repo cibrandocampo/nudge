@@ -3,7 +3,14 @@ import { ExpirationPlugin } from 'workbox-expiration'
 import { cleanupOutdatedCaches, createHandlerBoundToURL, precacheAndRoute } from 'workbox-precaching'
 import { NavigationRoute, registerRoute } from 'workbox-routing'
 import { CacheFirst, NetworkFirst } from 'workbox-strategies'
-import { FROM_CACHE_GATEWAY, markFromCache, offlineFallbackMarkerPlugin } from './swCacheFallback'
+import {
+  API_CACHE,
+  CLEAR_API_CACHE,
+  createSessionGuard,
+  FROM_CACHE_GATEWAY,
+  markFromCache,
+  offlineFallbackMarkerPlugin,
+} from './swCacheFallback'
 import { notificationTargetUrl } from './swRouting'
 
 // Remove caches from older Workbox versions that are no longer needed.
@@ -45,7 +52,7 @@ registerRoute(
 const gatewayErrorFallbackPlugin = {
   fetchDidSucceed: async ({ request, response }) => {
     if (response.status === 502 || response.status === 503 || response.status === 504) {
-      const cache = await caches.open('nudge-api-cache')
+      const cache = await caches.open(API_CACHE)
       const cached = await cache.match(request)
       if (cached) return markFromCache(cached, FROM_CACHE_GATEWAY)
     }
@@ -53,15 +60,22 @@ const gatewayErrorFallbackPlugin = {
   },
 }
 
+// When the session ends the page asks for the copies to be dropped (AuthContext).
+const sessionGuard = createSessionGuard()
+self.addEventListener('message', (event) => {
+  if (event.data?.type === CLEAR_API_CACHE) event.waitUntil(sessionGuard.clear())
+})
+
 registerRoute(
   ({ url, request }) => url.pathname.startsWith('/api/') && request.method === 'GET',
   new NetworkFirst({
-    cacheName: 'nudge-api-cache',
+    cacheName: API_CACHE,
     networkTimeoutSeconds: 4,
     // Order matters: the fallback runs BEFORE CacheableResponsePlugin so
     // a 5xx is never bookkept as fresh, and BEFORE ExpirationPlugin so the
     // cache hit returned in its place is treated like any other cache read.
     plugins: [
+      sessionGuard.plugin,
       gatewayErrorFallbackPlugin,
       new CacheableResponsePlugin({ statuses: [200] }),
       new ExpirationPlugin({
