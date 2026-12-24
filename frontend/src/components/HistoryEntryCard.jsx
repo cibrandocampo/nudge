@@ -47,6 +47,7 @@ export default function HistoryEntryCard({
   // cannot offer without a ref, and the dirty check needs it on every change.
   const [draft, setDraft] = useState(entry.notes || '')
   const [confirmDiscard, setConfirmDiscard] = useState(false)
+  const [saving, setSaving] = useState(false)
   const editorRef = useRef(null)
 
   // Reset when the editor opens, so reopening after a discard starts from what is
@@ -55,6 +56,15 @@ export default function HistoryEntryCard({
   const startEdit = () => {
     setDraft(entry.notes || '')
     onStartEdit()
+  }
+
+  // The editor cannot be left while the save is on its way: if it fails, the text must
+  // still be here.
+  const save = async () => {
+    if (saving) return
+    setSaving(true)
+    await onSave(draft)
+    setSaving(false)
   }
 
   const isDirty = draft !== (entry.notes || '')
@@ -72,8 +82,9 @@ export default function HistoryEntryCard({
   // of the two to hit by accident, so protecting only the click would be
   // theatre. The ref wraps the input *and* the save button, so pressing save
   // never counts as clicking outside.
-  useClickOutside(editorRef, requestClose, Boolean(isEditing) && !confirmDiscard)
-  useEscapeKey(requestClose, Boolean(isEditing) && !confirmDiscard)
+  const canLeave = Boolean(isEditing) && !confirmDiscard && !saving
+  useClickOutside(editorRef, requestClose, canLeave)
+  useEscapeKey(requestClose, canLeave)
 
   const isRoutine = entry._type === 'routine'
   const title = isRoutine ? entry.routine_name : entry.stock_name
@@ -278,14 +289,15 @@ export default function HistoryEntryCard({
                 onChange={(ev) => setDraft(ev.target.value)}
                 placeholder={t('history.notesPlaceholder')}
                 onKeyDown={(ev) => {
-                  if (ev.key === 'Enter') onSave(draft)
+                  if (ev.key === 'Enter') save()
                 }}
                 data-testid="note-input"
               />
               <button
                 type="button"
                 className={cx(buttons.icon, s.notesEdit)}
-                onClick={() => onSave(draft)}
+                onClick={save}
+                disabled={saving}
                 aria-label={t('common.save')}
                 title={t('common.save')}
                 data-testid="save-note"
