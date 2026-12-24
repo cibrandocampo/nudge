@@ -176,9 +176,12 @@ test.describe('offline-server-down', () => {
       expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe('dark')
     }
 
-    const live = page.waitForResponse((r) => r.url().endsWith('/api/auth/me/') && !r.headers()['x-from-cache'])
+    // The reload lost the access token: a 401 and a refresh come before the profile.
+    const live = page.waitForResponse(
+      (r) => r.url().endsWith('/api/auth/me/') && r.status() === 200 && !r.headers()['x-from-cache'],
+    )
     await serverUp(page, context)
-    expect((await live).ok()).toBe(true)
+    await live
     expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe('dark')
   })
 
