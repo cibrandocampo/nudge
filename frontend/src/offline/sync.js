@@ -1,4 +1,4 @@
-import { api, RefreshFailedError } from '../api/client'
+import { api, ENDED_USER_KEY, RefreshFailedError } from '../api/client'
 import { OfflineError } from '../api/errors'
 import {
   clearAbortController,
@@ -265,6 +265,9 @@ export async function processQueue() {
     // another one becomes ready to retry) get picked up.
     let draining = true
     while (draining) {
+      // Nobody has signed in since the server ended the session: the writes
+      // wait until AuthProvider knows whether they are the new user's.
+      if (localStorage.getItem(ENDED_USER_KEY)) break
       const entries = await list()
       const pending = entries.filter((e) => e.status === 'pending')
       if (pending.length === 0) break

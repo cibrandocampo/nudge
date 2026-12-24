@@ -20,6 +20,11 @@ const REFRESH_TIMEOUT_MS = 15_000
 // cookie (JavaScript cannot delete an httpOnly cookie). While it is set no tab
 // refreshes, and other tabs end their session on seeing it (storage event).
 export const SIGNED_OUT_KEY = 'nudge_signed_out'
+// Set when the server ends the session, to the id of its user, and kept until
+// someone signs in (AuthProvider). Other tabs end their session on seeing it
+// (storage event), and while it is set the offline queue sends nothing: its
+// writes are that user's.
+export const ENDED_USER_KEY = 'nudge_session_ended'
 
 // The access token lives in this module's memory only: never in storage, so a
 // script injected into the page cannot read a token that outlives the page.

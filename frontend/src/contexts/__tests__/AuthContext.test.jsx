@@ -7,8 +7,8 @@ import { enqueue, list } from '../../offline/queue'
 import { persister } from '../../query/queryClient'
 import { server } from '../../test/mocks/server'
 import { mockUser } from '../../test/mocks/handlers'
-import { api, getAccessToken, setAccessToken, SIGNED_OUT_KEY } from '../../api/client'
-import { AuthProvider, ENDED_USER_KEY, useAuth } from '../AuthContext'
+import { api, ENDED_USER_KEY, getAccessToken, setAccessToken, SIGNED_OUT_KEY } from '../../api/client'
+import { AuthProvider, useAuth } from '../AuthContext'
 
 const BASE = 'http://localhost/api'
 
@@ -684,16 +684,44 @@ describe('AuthContext', () => {
       expect(qc.getQueryData(['routines'])).toBeUndefined()
     })
 
-    it('keeps the queued writes when the same user signs in again', async () => {
+    // Writes the server receives from the queue.
+    const received = () => {
+      const paths = []
+      server.use(
+        http.post(`${BASE}/routines/5/log/`, () => {
+          paths.push('log')
+          return HttpResponse.json({}, { status: 201 })
+        }),
+      )
+      return paths
+    }
+
+    it('sends the queued writes when the same user signs in again', async () => {
+      const sent = received()
       const result = await endedSession()
       await signInAs(result, mockUser)
-      expect((await list()).map((entry) => entry.id)).toEqual(['mine'])
+      await waitFor(async () => expect(await list()).toEqual([]))
+      expect(sent).toEqual(['log'])
+      expect(localStorage.getItem(ENDED_USER_KEY)).toBeNull()
     })
 
     it('drops the queued writes when someone else signs in', async () => {
+      const sent = received()
       const result = await endedSession()
       await signInAs(result, { ...mockUser, id: mockUser.id + 1 })
+      await waitFor(() => expect(localStorage.getItem(ENDED_USER_KEY)).toBeNull())
       expect(await list()).toEqual([])
+      expect(sent).toEqual([])
+    })
+
+    it('drops them too when someone else is found signed in at a start', async () => {
+      const sent = received()
+      localStorage.setItem(ENDED_USER_KEY, String(mockUser.id + 1))
+      await enqueue(queueEntry('theirs'))
+      renderHook(() => useAuth(), { wrapper })
+      await waitFor(() => expect(localStorage.getItem(ENDED_USER_KEY)).toBeNull())
+      expect(await list()).toEqual([])
+      expect(sent).toEqual([])
     })
 
     it('ends the session in the other tabs', async () => {

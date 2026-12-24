@@ -4,6 +4,7 @@ import {
   api,
   BASE_URL,
   dropLegacySession,
+  ENDED_USER_KEY,
   endLocalSession,
   onSessionEnd,
   refreshSession,
@@ -16,6 +17,7 @@ import {
 } from '../api/client'
 import { FROM_CACHE_HEADER } from '../swCacheFallback'
 import { clear as clearQueue, list as listQueue } from '../offline/queue'
+import { forceSync } from '../offline/sync'
 import { persister } from '../query/queryClient'
 import { clearApiCache } from '../swCacheFallback'
 import { unsubscribeFromPush } from '../utils/push'
@@ -50,17 +52,14 @@ function revokeOnServer() {
   ).catch(() => {})
 }
 
-// Set when the server ends the session: the id of its user. Other tabs end
-// their session on seeing it (storage event), and the next sign-in tells from
-// it whether the queued writes are its own.
-export const ENDED_USER_KEY = 'nudge_session_ended'
-
 // Drops the user's data from memory and from the persisted snapshot. The two
 // queries this provider observes stay: removing one would strand its observer.
 const KEPT_QUERIES = new Set(['me', 'auth-config'])
 function dropUserQueries(queryClient) {
+  // First: it cancels a save still waiting, and the removal asks for a new one.
+  const removed = persister.removeClient()
   queryClient.removeQueries({ predicate: (query) => !KEPT_QUERIES.has(query.queryKey[0]) })
-  return persister.removeClient()
+  return removed
 }
 
 // Source of truth for the authenticated user. Reads from the TanStack
@@ -76,7 +75,7 @@ export function AuthProvider({ children }) {
 
   // The server ended the session (refresh refused with 401): drop the user and
   // their data; ProtectedRoute sends them to the login screen. The queued writes
-  // stay, for the same user signing in again (loginVerify).
+  // stay, for the same user signing in again (below).
   useEffect(() => {
     onSessionEnd(() => {
       const me = queryClient.getQueryData(['me'])
@@ -183,6 +182,21 @@ export function AuthProvider({ children }) {
   // what it applied last (#212).
   const userIsLive = Boolean(user) && query.dataUpdatedAt >= performance.timeOrigin
 
+  // The first user known after the server ended a session, by signing in or at
+  // a start: the queued writes go out if they are theirs and are dropped if
+  // not. Until then the queue sends nothing (offline/sync.js).
+  const userId = session === 'active' ? user?.id : undefined
+  useEffect(() => {
+    const endedUser = localStorage.getItem(ENDED_USER_KEY)
+    if (userId === undefined || !endedUser) return
+    const claimQueue = async () => {
+      if (endedUser !== String(userId)) await clearQueue()
+      localStorage.removeItem(ENDED_USER_KEY)
+      await forceSync()
+    }
+    claimQueue().catch(() => {})
+  }, [userId])
+
   // Step 1 of the email-OTP flow. Returns `{ method: 'otp' | 'password' }`.
   // Throws `Error('user_not_found')` on 404 (self-signup disabled), or
   // `Error('disposable_email')` when self-signup tried to register from a
@@ -234,10 +248,6 @@ export function AuthProvider({ children }) {
     dropLegacySession() // a pre-cookie session left behind must not linger
     setSession('active')
     const me = await api.get('/auth/me/').then((r) => r.json())
-    // Another user's queued writes must not be replayed with this one's token.
-    const endedUser = localStorage.getItem(ENDED_USER_KEY)
-    if (endedUser && endedUser !== String(me.id)) await clearQueue()
-    localStorage.removeItem(ENDED_USER_KEY)
     queryClient.setQueryData(['me'], me)
     return { is_new }
   }
