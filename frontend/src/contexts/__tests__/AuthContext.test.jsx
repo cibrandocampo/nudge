@@ -8,7 +8,7 @@ import { persister } from '../../query/queryClient'
 import { server } from '../../test/mocks/server'
 import { mockUser } from '../../test/mocks/handlers'
 import { api, getAccessToken, setAccessToken, SIGNED_OUT_KEY } from '../../api/client'
-import { AuthProvider, useAuth } from '../AuthContext'
+import { AuthProvider, ENDED_USER_KEY, useAuth } from '../AuthContext'
 
 const BASE = 'http://localhost/api'
 
@@ -641,6 +641,69 @@ describe('AuthContext', () => {
       const { result } = renderHook(() => useAuth(), { wrapper })
       await waitFor(() => expect(result.current.loading).toBe(false))
       expect(copies.delete).toHaveBeenCalledWith('nudge-api-cache')
+    })
+  })
+
+  // The server ends the session while the app is open: the next person to sign in on this device
+  // finds nothing of the previous one.
+  describe('session ended by the server', () => {
+    afterEach(() => localStorage.removeItem(ENDED_USER_KEY))
+
+    const endedSession = async () => {
+      const { result } = renderHook(() => useAuth(), { wrapper })
+      await waitFor(() => expect(result.current.user).not.toBeNull())
+      qc.setQueryData(['routines'], [{ id: 7, name: 'Private routine' }])
+      await enqueue(queueEntry('mine'))
+      noSession()
+      server.use(http.get(`${BASE}/dashboard/`, () => new HttpResponse(null, { status: 401 })))
+      setAccessToken('expired')
+      await act(() => api.get('/dashboard/'))
+      await waitFor(() => expect(result.current.user).toBeNull())
+      return result
+    }
+
+    const signInAs = async (result, me) => {
+      server.use(
+        http.post(`${BASE}/auth/login/verify/`, () => HttpResponse.json({ access: 'next', is_new: false })),
+        http.get(`${BASE}/auth/me/`, () => HttpResponse.json(me)),
+      )
+      await act(() => result.current.loginVerify('someone@example.com', { password: 'x' }))
+      await waitFor(() => expect(result.current.user?.id).toBe(me.id))
+    }
+
+    it('drops the cached data and keeps the sign-in options', async () => {
+      const result = await endedSession()
+      expect(qc.getQueryData(['routines'])).toBeUndefined()
+      expect(result.current.allowSelfSignup).not.toBeNull()
+    })
+
+    it('drops at sign-in what was written back after the end', async () => {
+      const result = await endedSession()
+      qc.setQueryData(['routines'], [{ id: 7, name: 'Private routine' }])
+      await signInAs(result, { ...mockUser, id: mockUser.id + 1 })
+      expect(qc.getQueryData(['routines'])).toBeUndefined()
+    })
+
+    it('keeps the queued writes when the same user signs in again', async () => {
+      const result = await endedSession()
+      await signInAs(result, mockUser)
+      expect((await list()).map((entry) => entry.id)).toEqual(['mine'])
+    })
+
+    it('drops the queued writes when someone else signs in', async () => {
+      const result = await endedSession()
+      await signInAs(result, { ...mockUser, id: mockUser.id + 1 })
+      expect(await list()).toEqual([])
+    })
+
+    it('ends the session in the other tabs', async () => {
+      const { result } = renderHook(() => useAuth(), { wrapper })
+      await waitFor(() => expect(result.current.user).not.toBeNull())
+      act(() => {
+        window.dispatchEvent(new StorageEvent('storage', { key: ENDED_USER_KEY, newValue: '1' }))
+      })
+      await waitFor(() => expect(result.current.user).toBeNull())
+      expect(getAccessToken()).toBeNull()
     })
   })
 

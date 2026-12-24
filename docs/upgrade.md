@@ -6,9 +6,12 @@ Nothing to run: `docker compose pull && docker compose up -d`. No migrations and
 no configuration changes.
 
 - **Signing out leaves nothing to read offline.** The answers the app keeps to
-  work without a connection are now deleted when the session ends. Upgrade soon
-  if several people use the same device, and then open the app once, online, on
-  each shared device: that also removes what an earlier sign-out left behind.
+  work without a connection are now deleted when the session ends, and
+  nobody else signing in on the device sees them. Upgrade soon if several people
+  use the same device.
+- **On each shared device, open the app twice after upgrading.** Open it online,
+  close it completely (every tab too) and open it online again: the first opening
+  loads the update, the second removes what an earlier sign-out left behind.
 
 ## v2.13.x → v2.14.0 — offline without conflicts, bottles finished from their gauge
 
