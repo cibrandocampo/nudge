@@ -10,6 +10,7 @@ import {
   expectRoutineState,
   goToInventory,
   goToDashboard,
+  goToSettings,
   stockCard,
   apiToken,
   SEED,
@@ -153,6 +154,23 @@ test.describe('offline-server-down', () => {
     await goToDashboard(page)
     await goToInventory(page)
     await expect.poll(total).toBe(before - 1)
+  })
+
+  test('a theme saved before the server went down survives reopening the app (#250)', async ({ page, context }) => {
+    // The service worker's copy of the profile is from the sign-in: still the light theme.
+    await goToSettings(page)
+    const saved = page.waitForResponse((r) => r.url().endsWith('/api/auth/me/') && r.request().method() === 'PATCH')
+    await page.getByRole('group', { name: 'Theme' }).getByRole('button', { name: 'Dark', exact: true }).click()
+    expect((await saved).ok()).toBe(true)
+    await goToDashboard(page)
+    await serverDown(page, context)
+
+    const copy = page.waitForResponse((r) => r.url().endsWith('/api/auth/me/'))
+    await page.reload()
+    expect((await copy).headers()['x-from-cache']).toBe('offline')
+    await expectOfflineBanner(page, { visible: true })
+    await expect(routineCard(page, 'iplHairRemoval')).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe('dark')
   })
 
   test('a screen with nothing saved says it needs the server, and loads once it answers', async ({

@@ -28,6 +28,10 @@ describe('queryClient', () => {
     expect(defaults.queries.refetchOnReconnect).toBe(true)
   })
 
+  it('does not retry an answer of the service worker cache (#250)', () => {
+    expect(queryClient.getDefaultOptions().queries.retry(0, { fromCache: true })).toBe(false)
+  })
+
   it('skips retry for 4xx', () => {
     const retry = queryClient.getDefaultOptions().queries.retry
     expect(retry(0, { status: 401 })).toBe(false)

@@ -56,6 +56,8 @@ export const queryClient = new NudgeQueryClient({
       refetchOnWindowFocus: false,
       refetchOnReconnect: true,
       retry: (failureCount, error) => {
+        // Answered by the service worker, not the server: asking again gets the same copy.
+        if (error?.fromCache) return false
         const status = error?.status ?? error?.response?.status
         if (status >= 400 && status < 500) return false
         return failureCount < 2
