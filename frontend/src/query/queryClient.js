@@ -1,4 +1,4 @@
-import { QueryClient, onlineManager } from '@tanstack/react-query'
+import { QueryClient, defaultShouldDehydrateQuery, onlineManager } from '@tanstack/react-query'
 import { createAsyncStoragePersister } from '@tanstack/query-async-storage-persister'
 import { del, get, set } from 'idb-keyval'
 
@@ -56,6 +56,8 @@ export const queryClient = new NudgeQueryClient({
       refetchOnWindowFocus: false,
       refetchOnReconnect: true,
       retry: (failureCount, error) => {
+        // Answered by the service worker, not the server: asking again gets the same copy.
+        if (error?.fromCache) return false
         const status = error?.status ?? error?.response?.status
         if (status >= 400 && status < 500) return false
         return failureCount < 2
@@ -156,4 +158,11 @@ export const persistOptions = {
   // Throw away persisted cache older than 30 days — stale enough that a
   // full refetch is cheaper than trusting the snapshot.
   maxAge: 30 * 24 * 60 * 60 * 1000,
+  // TanStack saves only the queries that succeeded. The profile kept over the service worker's
+  // copy (`fromCache`, contexts/AuthContext.jsx) is in error with its data good: dropping it
+  // would leave the next reopen with that older copy alone (#250).
+  dehydrateOptions: {
+    shouldDehydrateQuery: (query) =>
+      defaultShouldDehydrateQuery(query) || Boolean(query.state.data && query.state.error?.fromCache),
+  },
 }
