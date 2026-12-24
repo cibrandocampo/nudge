@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { IsRestoringProvider, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { persistQueryClientSubscribe } from '@tanstack/react-query-persist-client'
 import { renderHook, act, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
@@ -179,6 +179,45 @@ describe('AuthContext', () => {
     expect(result.current.userIsLive).toBe(false)
     await waitFor(() => expect(result.current.user).toEqual(expect.objectContaining({ username: 'testuser' })))
     expect(result.current.userIsLive).toBe(true)
+  })
+
+  // The server is down and the service worker answers with its copy (#250).
+  const swCopy = (theme) =>
+    server.use(
+      http.post(`${BASE}/auth/refresh/`, () => HttpResponse.error()),
+      http.get(`${BASE}/auth/me/`, () =>
+        HttpResponse.json({ ...mockUser, theme }, { headers: { 'X-From-Cache': 'offline' } }),
+      ),
+    )
+
+  it('keeps the persisted profile over the older copy of the service worker (#250)', async () => {
+    qc.setQueryData(['me'], { ...mockUser, theme: 'dark' }, { updatedAt: performance.timeOrigin - 1 })
+    swCopy('light')
+    const { result } = renderHook(() => useAuth(), { wrapper })
+    await waitFor(() => expect(qc.getQueryState(['me']).status).toBe('error'))
+    expect(result.current.user.theme).toBe('dark')
+    expect(result.current.userIsLive).toBe(false)
+    expect(result.current.loading).toBe(false)
+  })
+
+  it('waits for the persisted profile before asking for it (#250)', async () => {
+    let restoring = true
+    swCopy('light')
+    const { result, rerender } = renderHook(() => useAuth(), {
+      wrapper: ({ children }) => (
+        <IsRestoringProvider value={restoring}>{createWrapper(qc)({ children })}</IsRestoringProvider>
+      ),
+    })
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(qc.getQueryData(['me'])).toBeUndefined()
+
+    await act(async () => {
+      qc.setQueryData(['me'], { ...mockUser, theme: 'dark' }, { updatedAt: performance.timeOrigin - 1 })
+      restoring = false
+      rerender()
+    })
+    await waitFor(() => expect(qc.getQueryState(['me']).status).toBe('error'))
+    expect(result.current.user.theme).toBe('dark')
   })
 
   it('drops the user when the server ends the session later', async () => {

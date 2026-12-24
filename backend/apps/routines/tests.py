@@ -6406,6 +6406,16 @@ class StockRegulatorySummaryTests(APITestCase):
         self.stock.shared_with.add(guest)
         self.assertFalse(self.summary(guest)["name_offer_pending"])
 
+    def test_the_list_carries_all_the_product_page_shows(self):
+        """Nothing of the CIMA card may arrive after the page draws (#237)."""
+        self.client.force_authenticate(self.owner)
+        [row] = self.client.get("/api/stock/").data["results"]
+        detail = self.client.get(f"/api/stock/{self.stock.pk}/regulatory/").data
+        for field in ("agency_url", "presentation_name", "supply_problems", "safety_notices"):
+            self.assertEqual(row["regulatory"][field], detail[field])
+        self.assertEqual([p["native_type"] for p in row["regulatory"]["supply_problems"]], ["1"])
+        self.assertTrue(row["regulatory"]["presentation_name"].endswith("5 cartuchos de 1,6 ml"))
+
     def test_a_pending_presentation_has_no_official_data(self):
         stock = _linked_stock(self.owner, code="661426", name="Ibuprofen")
         self.client.force_authenticate(self.owner)
@@ -6692,12 +6702,14 @@ class StockRegulatoryNameOfferTests(APITestCase):
 
 
 class StockListRegulatoryQueryBudgetTests(APITestCase):
-    """The regulatory summary must come from joins only (T111).
+    """The regulatory summary must not cost a query per stock (T111).
 
-    `BUDGET_STOCK_LIST` stays as it was: `presentation__medicine` is a
-    `select_related`, and `supply_severity` is denormalised on the presentation
-    precisely so the list never reads `SupplyProblem`.
+    `presentation__medicine` is a `select_related`. The supply problems and the
+    safety notices are two prefetches for the whole page (#237), run only when
+    some stock is linked to a medicine.
     """
+
+    BUDGET_LINKED = QueryBudgetTests.BUDGET_STOCK_LIST + 2
 
     def setUp(self):
         self.user = make_user()
@@ -6709,14 +6721,14 @@ class StockListRegulatoryQueryBudgetTests(APITestCase):
         self.assertEqual(response.status_code, 200)
         return ctx
 
-    def test_linked_stocks_add_no_queries(self):
+    def test_more_linked_stocks_add_no_queries(self):
         _linked_stock(self.user)
         one = len(self._list_queries())
         for code in ("661426", "934554", "656538"):
             _linked_stock(self.user, code=code, name=code)
         make_stock(self.user, name="Unlinked")
         self.assertEqual(len(self._list_queries()), one)
-        self.assertEqual(one, QueryBudgetTests.BUDGET_STOCK_LIST)
+        self.assertEqual(one, self.BUDGET_LINKED)
 
     def test_the_list_never_reads_regulatory_events(self):
         from apps.regulatory.models import RegulatoryEvent
@@ -6724,7 +6736,7 @@ class StockListRegulatoryQueryBudgetTests(APITestCase):
         stock = _linked_stock(self.user)
         RegulatoryEvent.objects.create(presentation=stock.presentation, kind="supply_started")
         queries = self._list_queries()
-        self.assertEqual(len(queries), QueryBudgetTests.BUDGET_STOCK_LIST)
+        self.assertEqual(len(queries), self.BUDGET_LINKED)
         self.assertFalse([q["sql"] for q in queries if "regulatory_regulatoryevent" in q["sql"]])
 
     def test_the_list_never_touches_the_leaflet_table(self):
@@ -6733,7 +6745,7 @@ class StockListRegulatoryQueryBudgetTests(APITestCase):
         stock = _linked_stock(self.user)
         services.apply_leaflet(stock.presentation.medicine_id, [{"key": "0", "title": "t", "html": "<p>x</p>"}])
         queries = self._list_queries()
-        self.assertEqual(len(queries), QueryBudgetTests.BUDGET_STOCK_LIST)
+        self.assertEqual(len(queries), self.BUDGET_LINKED)
         self.assertFalse([q["sql"] for q in queries if "regulatory_medicineleaflet" in q["sql"]])
 
     def test_the_list_never_selects_agency_payloads(self):

@@ -161,4 +161,26 @@ test.describe('product page', () => {
     expect(await toggles.count()).toBeGreaterThan(0)
     for (const toggle of await toggles.all()) await expect(toggle).toHaveAttribute('aria-expanded', 'false')
   })
+
+  test('the medicine card draws whole: nothing arrives later to push the page down (#237)', async ({
+    page,
+    context,
+  }) => {
+    // Anything the card asked for on its own would land half a second late.
+    await context.route(/\/api\/stock\/\d+\/regulatory\/$/, async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 500))
+      await route.continue()
+    })
+    await loginAsUser1(page)
+    // Its safety notices open by themselves: the case that moved the most (272 px).
+    await goToStockDetail(page, 'hidroferol')
+    const section = page.getByTestId('regulatory-section')
+    await expect(section.getByTestId('regulatory-official-name')).toBeVisible()
+    const height = () => section.evaluate((node) => node.getBoundingClientRect().height)
+    const first = await height()
+    await expect(section.getByTestId('regulatory-notices')).toBeVisible()
+    await page.waitForLoadState('networkidle')
+    await page.waitForTimeout(700)
+    expect(await height()).toBe(first)
+  })
 })

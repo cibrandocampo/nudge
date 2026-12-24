@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useIsRestoring, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   api,
   BASE_URL,
@@ -14,6 +14,7 @@ import {
   SIGNED_OUT_KEY,
   withRefreshLock,
 } from '../api/client'
+import { FROM_CACHE_HEADER } from '../swCacheFallback'
 import { clear as clearQueue, list as listQueue } from '../offline/queue'
 import { persister } from '../query/queryClient'
 import { clearApiCache } from '../swCacheFallback'
@@ -21,11 +22,19 @@ import { unsubscribeFromPush } from '../utils/push'
 
 export const AuthContext = createContext(null)
 
-async function fetchMe() {
+async function fetchMe({ client, queryKey }) {
   const res = await api.get('/auth/me/')
   if (!res.ok) {
     const err = new Error(`GET /auth/me/ failed (${res.status})`)
     err.status = res.status
+    throw err
+  }
+  // The service worker's copy is from the last time the server was asked: a profile saved on this
+  // device since then is newer. A failed fetch keeps that one; the copy is only for a device with
+  // none (#250).
+  if (res.headers.get(FROM_CACHE_HEADER) && client.getQueryData(queryKey)) {
+    const err = new Error('GET /auth/me/ answered from the service worker cache')
+    err.fromCache = true
     throw err
   }
   return res.json()
@@ -50,6 +59,7 @@ export function AuthProvider({ children }) {
   // checking: the boot refresh is on its way; active: there is a session (or,
   // offline, the persisted user stands in for it); none: signed out.
   const [session, setSession] = useState('checking')
+  const restoring = useIsRestoring()
 
   // The server ended the session (refresh refused with 401): drop the user;
   // ProtectedRoute sends them to the login screen.
@@ -82,6 +92,8 @@ export function AuthProvider({ children }) {
   // temporary server error the persisted user stays, as before, and the first
   // request that reaches the server refreshes through its 401.
   useEffect(() => {
+    // The persisted user first: `fetchMe` needs to know whether there is one.
+    if (restoring) return
     if (localStorage.getItem(SIGNED_OUT_KEY)) {
       clearApiCache()
       revokeOnServer()
@@ -109,7 +121,7 @@ export function AuthProvider({ children }) {
       .catch((err) => {
         if (!(err instanceof SessionEndedError)) loadMe().then(activate)
       })
-  }, [queryClient])
+  }, [queryClient, restoring])
 
   const query = useQuery({ queryKey: ['me'], queryFn: fetchMe, enabled: session === 'active', networkMode: 'always' })
 

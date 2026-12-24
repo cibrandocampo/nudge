@@ -4,7 +4,8 @@ Agency-neutral like the models: every field is a model column or a client
 constant, never a field of the agency's payload.
 """
 
-from django.db.models import F
+from datetime import date
+
 from rest_framework import serializers
 
 from .clients import aemps
@@ -20,10 +21,13 @@ def _client(presentation):
 
 
 class RegulatorySummarySerializer(serializers.Serializer):
-    """Compact summary for the stock list and detail, built from joins only.
+    """What the stock list and the product page show about the stock's medicine.
 
-    Serialises a ``Stock`` with ``presentation__medicine`` already loaded, so
-    the inventory list stays within its query budget.
+    Complete on purpose: the product page draws from it at once, with nothing
+    arriving later to push the content down (#237). Serialises a ``Stock`` with
+    ``presentation__medicine`` joined, and the supply problems and safety
+    notices prefetched, so the inventory list stays within its query budget:
+    sort those in Python, a new queryset would run once per stock.
     """
 
     source = serializers.CharField(source="presentation.source")
@@ -40,6 +44,10 @@ class RegulatorySummarySerializer(serializers.Serializer):
     supply_severity = serializers.CharField(source="presentation.supply_severity", allow_null=True)
     name_offer_pending = serializers.SerializerMethodField()
     container_offer = serializers.SerializerMethodField()
+    agency_url = serializers.SerializerMethodField()
+    presentation_name = serializers.CharField(source="presentation.name")
+    supply_problems = serializers.SerializerMethodField()
+    safety_notices = serializers.SerializerMethodField()
 
     def _constant(self, stock, name):
         client = _client(stock.presentation)
@@ -93,6 +101,28 @@ class RegulatorySummarySerializer(serializers.Serializer):
             "text": medicine.shelf_life_text,
         }
 
+    def get_agency_url(self, stock):
+        medicine = stock.presentation.medicine
+        return medicine.agency_url if medicine else ""
+
+    def get_supply_problems(self, stock):
+        # The active problem first (there is at most one), then past ones from the most recent.
+        problems = sorted(
+            stock.presentation.supply_problems.all(),
+            key=lambda p: (p.resolved_at is None, p.resolved_at or p.first_seen_at, p.first_seen_at),
+            reverse=True,
+        )
+        return SupplyProblemSerializer(problems, many=True).data
+
+    def get_safety_notices(self, stock):
+        medicine = stock.presentation.medicine
+        if medicine is None:
+            return []
+        # The most recent first, the undated last; by reference within a date.
+        notices = sorted(medicine.safety_notices.all(), key=lambda n: n.reference)
+        notices.sort(key=lambda n: n.published_on or date.min, reverse=True)
+        return SafetyNoticeSerializer(notices, many=True).data
+
 
 class SupplyProblemSerializer(serializers.ModelSerializer):
     active = serializers.SerializerMethodField()
@@ -127,35 +157,17 @@ class SafetyNoticeSerializer(serializers.ModelSerializer):
 
 
 class RegulatoryDetailSerializer(RegulatorySummarySerializer):
-    """Everything the product page shows about the stock's medicine."""
+    """The summary plus the change history.
+
+    The product page reads the summary; this endpoint stays for installed PWAs a
+    version behind, which still ask for it.
+    """
 
     # The latest changes detected on the presentation. No screen shows them yet;
     # the daily push (and a later history view) build on them.
     EVENT_LIMIT = 20
 
-    agency_url = serializers.SerializerMethodField()
-    presentation_name = serializers.CharField(source="presentation.name")
-    supply_problems = serializers.SerializerMethodField()
-    safety_notices = serializers.SerializerMethodField()
     events = serializers.SerializerMethodField()
-
-    def get_agency_url(self, stock):
-        medicine = stock.presentation.medicine
-        return medicine.agency_url if medicine else ""
-
-    def get_supply_problems(self, stock):
-        # The active problem first, then past ones from the most recent.
-        problems = stock.presentation.supply_problems.order_by(
-            F("resolved_at").desc(nulls_first=True), "-first_seen_at"
-        )
-        return SupplyProblemSerializer(problems, many=True).data
-
-    def get_safety_notices(self, stock):
-        medicine = stock.presentation.medicine
-        if medicine is None:
-            return []
-        notices = medicine.safety_notices.order_by(F("published_on").desc(nulls_last=True), "reference")
-        return SafetyNoticeSerializer(notices, many=True).data
 
     def get_events(self, stock):
         events = stock.presentation.events.order_by("-detected_at", "-pk")[: self.EVENT_LIMIT]
