@@ -22,6 +22,8 @@ test.beforeEach(async ({ page, context }) => {
 test('after signing out the app opens on the login screen, server down included', async ({ page, context }) => {
   await logout(page)
   await expect.poll(() => apiCopies(page)).not.toContain('/api/auth/me/')
+  // Until the server confirms the sign-out a mark on the device opens the login screen by itself.
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('nudge_signed_out'))).toBeNull()
 
   await context.route(API, (route) => route.abort('connectionrefused'))
   await page.goto('/')
@@ -78,4 +80,23 @@ test('when the server ends the session, the next user finds nothing of the previ
   await expect(routineCard(page, 'iplHairRemoval')).toBeHidden()
   await page.waitForLoadState('networkidle')
   await expect(routineCard(page, 'iplHairRemoval')).toBeHidden()
+})
+
+test('a signed-in device with nothing saved gets its user back when the server answers', async ({ page, context }) => {
+  await context.route(API, (route) => route.abort('connectionrefused'))
+  // As after the browser cleared the site's data, except for the cookie. From a page without the
+  // app, which would save its data again.
+  await page.goto('/manifest.webmanifest')
+  await page.evaluate(async () => {
+    await caches.delete('nudge-api-cache')
+    for (const { name } of await indexedDB.databases()) indexedDB.deleteDatabase(name)
+  })
+  await page.goto('/')
+  await expect(page).toHaveURL('/login')
+
+  // The next check on the server is up to 20 s away: the network coming back asks at once.
+  await context.unroute(API)
+  await page.evaluate(() => window.dispatchEvent(new Event('online')))
+  await expect(page).toHaveURL('/')
+  await expect(routineCard(page, 'iplHairRemoval')).toBeVisible()
 })

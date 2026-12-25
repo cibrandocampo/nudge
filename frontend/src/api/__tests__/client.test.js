@@ -167,6 +167,32 @@ describe('api client', () => {
       }
     })
 
+    it('does not send a request again with the session that came after its own', async () => {
+      let answer
+      const late = new Promise((resolve) => (answer = resolve))
+      let sent = 0
+      server.use(
+        http.post(`${BASE}/routines/5/log/`, async () => {
+          sent += 1
+          await late
+          return new HttpResponse(null, { status: 401 })
+        }),
+        refreshWith(status(401)),
+      )
+      const pending = api.post('/routines/5/log/', {})
+      await vi.waitFor(() => expect(sent).toBe(1))
+      await expect(refreshSession()).rejects.toBeInstanceOf(SessionEndedError)
+      // Someone else signs in, with a cookie that refreshes.
+      server.use(refreshWith(ok))
+      setAccessToken('next-user')
+      refreshes.length = 0
+      answer()
+      expect((await pending).status).toBe(401)
+      expect(sent).toBe(1)
+      expect(refreshes).toHaveLength(0)
+      expect(getAccessToken()).toBe('next-user')
+    })
+
     it('ends the session on a 401 from the refresh: the handler runs once, the caller gets the 401', async () => {
       const ended = vi.fn()
       onSessionEnd(ended)

@@ -53,6 +53,10 @@ describe('queryClient', () => {
     expect((await saved(second, new Error('other'))).queries).toHaveLength(0)
   })
 
+  it('does not retry when the query says it is no use', () => {
+    expect(queryClient.getDefaultOptions().queries.retry(0, { noRetry: true })).toBe(false)
+  })
+
   it('skips retry for 4xx', () => {
     const retry = queryClient.getDefaultOptions().queries.retry
     expect(retry(0, { status: 401 })).toBe(false)
