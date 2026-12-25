@@ -26,7 +26,6 @@ urlpatterns = [
     path("login/verify/", login_verify, name="login-verify"),
     path("oidc/start/", oidc.start, name="oidc-start"),
     path("oidc/callback/", oidc.callback, name="oidc-callback"),
-    path("oidc/link/", oidc.link, name="oidc-link"),
     path("logout/", logout, name="auth-logout"),
     path("me/", me, name="auth-me"),
     path("change-password/", change_password, name="change-password"),

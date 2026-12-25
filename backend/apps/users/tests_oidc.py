@@ -1,16 +1,13 @@
-import json
 import logging
 import os
-import re
 import subprocess
 import sys
-from datetime import timedelta
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
 import requests
 from django.contrib.auth import get_user_model
-from django.core import mail, signing
+from django.core import mail
 from django.core.cache import cache
 from django.test import SimpleTestCase, override_settings
 from django.utils.timezone import now
@@ -19,16 +16,15 @@ from rest_framework.test import APIClient, APITestCase
 from oidc_core import tests as core
 
 from . import oidc
-from .models import ExternalIdentity, LoginCode
-from .services import approve_signup, issue_otp
-from .tests import make_account
-from .throttles import LoginVerifyThrottle, OIDCThrottle
+from .accounts import takes_new_people
+from .models import ExternalIdentity
+from .tests_accounts import make_account, set_level
+from .throttles import OIDCThrottle
 
 User = get_user_model()
 
 START = "/api/auth/oidc/start/"
 CALLBACK = "/api/auth/oidc/callback/"
-LINK = "/api/auth/oidc/link/"
 
 
 @override_settings(
@@ -38,7 +34,6 @@ LINK = "/api/auth/oidc/link/"
     OIDC_CLIENT_SECRET=core.CONFIG.client_secret,
     OIDC_PROVIDER_NAME="Ana's NAS",
     NUDGE_SITE_URL="https://nudge.example.com/",
-    OIDC_SIGNUP_POLICY="closed",
 )
 class OIDCTestCase(APITestCase):
     """A browser (`self.client`) and a fake provider behind `requests`."""
@@ -72,23 +67,15 @@ class OIDCTestCase(APITestCase):
     def assert_result(self, response, result):
         self.assertEqual((response.status_code, response["Location"]), (302, f"/login?sso={result}"))
         self.assertEqual(response["Cache-Control"], "no-store")
-        # Only a sign-in that finished has a session, and only a wait for a code keeps the cookie.
         self.assertEqual("nudge_refresh" in response.cookies, result == "done")
-        self.assertEqual(bool(response.cookies["nudge_oidc"].value), result == "code")
+        self.assertEqual(response.cookies["nudge_oidc"].value, "")  # the trip is over
 
-    def code(self):
-        return re.search(r"\b\d{6}\b", mail.outbox[-1].body).group()
-
-    def link(self, code=None, client=None, **extra):
-        return (client or self.client).post(LINK, {"code": code or self.code()}, format="json", **extra)
-
-    def linked(self, email="ana@example.com", **claims):
-        """An active account already linked, and no trace of how."""
-        user = make_account("active", email)
-        self.sign_in(email=email, **claims)
-        self.assertEqual(self.link().status_code, 200)
-        self.client.cookies.clear()
-        mail.outbox = []
+    def member(self, state="active", email="ana@example.com", subject=None):
+        """An SSO account that the claims of `sign_in` belong to."""
+        user = make_account(state, email, "sso")
+        ExternalIdentity.objects.create(
+            user=user, issuer=core.ISSUER, subject=subject or self.claims()["sub"], username="ana"
+        )
         return user
 
 
@@ -122,7 +109,13 @@ class StartTest(OIDCTestCase):
     def test_nothing_is_there_when_disabled(self):
         self.assertEqual(self.client.get(START).status_code, 404)
         self.assertEqual(self.client.get(CALLBACK).status_code, 404)
-        self.assertEqual(self.client.post(LINK, {"code": "123456"}, format="json").status_code, 404)
+
+    def test_no_trip_when_an_administrator_turned_it_off(self):
+        query = self.start()
+        self.member()
+        set_level("sso", "off")
+        self.assert_result(self.client.get(START), "off")
+        self.assert_result(self.come_back(query), "off")
 
     def test_config_names_the_provider_only_when_enabled(self):
         self.assertEqual(self.client.get("/api/auth/config/").json()["sso_name"], "Ana's NAS")
@@ -131,12 +124,12 @@ class StartTest(OIDCTestCase):
 
 
 class CallbackRefusedTest(OIDCTestCase):
-    """Each way back that must not be believed. The account is linked, so that
+    """Each way back that must not be believed. The account exists, so that
     a check that did not run would end in a session."""
 
     def setUp(self):
         super().setUp()
-        self.linked()
+        self.member()
 
     def test_control_the_same_return_untouched_signs_in(self):
         self.assert_result(self.sign_in(), "done")
@@ -183,309 +176,168 @@ class CallbackRefusedTest(OIDCTestCase):
         self.assert_result(self.come_back(query), "unavailable")
 
 
-class KnownIdentityTest(OIDCTestCase):
-    def test_signs_in_with_no_code(self):
-        user = self.linked()
-        response = self.sign_in()
-        self.assert_result(response, "done")
+class MemberTest(OIDCTestCase):
+    """Somebody who already has an SSO account."""
+
+    def test_signs_in(self):
+        user = self.member()
+        self.assert_result(self.sign_in(), "done")
         self.assertEqual(mail.outbox, [])
-        self.assertGreater(user.external_identities.get().last_login_at, now() - timedelta(minutes=1))
+        self.assertIsNotNone(ExternalIdentity.objects.get().last_login_at)
         # What the login screen does next: the cookie is a session of that account.
         access = self.client.post("/api/auth/refresh/", {}, format="json").json()["access"]
         me = self.client.get("/api/auth/me/", HTTP_AUTHORIZATION=f"Bearer {access}")
         self.assertEqual(me.json()["email"], user.email)
 
-    def test_the_account_changed_its_email_in_nudge(self):
-        user = self.linked()
-        User.objects.filter(pk=user.pk).update(email="other@example.com")
-        self.assert_result(self.sign_in(), "done")
+    def test_by_state(self):
+        for state, result in (("waiting", "pending"), ("deactivated", "denied")):
+            with self.subTest(state=state):
+                User.objects.all().delete()
+                self.member(state)
+                self.assert_result(self.sign_in(), result)
 
-    def test_a_username_given_to_somebody_else_does_not_open_the_old_account(self):
-        old = self.linked()
-        new = make_account("active", "new@example.com")
-        self.assert_result(self.sign_in(email="new@example.com"), "code")
-        self.assertEqual(mail.outbox[-1].to, ["new@example.com"])
-        self.assertEqual(self.link().status_code, 200)
-        self.assertEqual(ExternalIdentity.objects.get().user, new)
-        self.assertFalse(old.external_identities.exists())
+    def test_an_account_that_uses_another_method_now(self):
+        user = self.member()
+        for method in ("otp", "password"):
+            with self.subTest(method=method):
+                User.objects.filter(pk=user.pk).update(auth_method=method)
+                self.assert_result(self.sign_in(), "email_taken")
+
+    def test_the_email_is_compared_without_case(self):
+        self.member(email="Ana@example.com")
+        self.assert_result(self.sign_in(email="ANA@example.com"), "done")
+
+    def test_another_email_is_refused_until_it_changes_in_nudge(self):
+        # Also what stops somebody who was given the username of another person.
+        user = self.member()
+        self.assert_result(self.sign_in(email="new@example.com"), "email_changed")
+        self.assertEqual(User.objects.count(), 1)
+        User.objects.filter(pk=user.pk).update(email="new@example.com")
+        self.assert_result(self.sign_in(email="new@example.com"), "done")
 
     def test_the_same_subject_of_another_provider_is_somebody_else(self):
-        user = self.linked()
+        self.member()
         ExternalIdentity.objects.update(issuer="https://other.example.com")
-        self.assert_result(self.sign_in(), "code")
-        self.assertEqual(user.external_identities.count(), 1)
+        self.assert_result(self.sign_in(), "email_taken")
 
-    def test_deactivated(self):
-        user = self.linked()
-        User.objects.filter(pk=user.pk).update(is_active=False)
-        self.assert_result(self.sign_in(), "denied")
 
-    def test_waiting_for_an_administrator(self):
-        user = self.linked()
-        User.objects.filter(pk=user.pk).update(is_active=False, approval_requested_at=now())
+class NewPersonTest(OIDCTestCase):
+    def test_by_level(self):
+        for level, result in (("login", "no_account"), ("signup", "pending"), ("signup_access", "done")):
+            with self.subTest(level=level):
+                User.objects.all().delete()
+                set_level("sso", level)
+                with patch("apps.users.accounts.notify_signup_request.delay") as notify:
+                    self.assert_result(self.sign_in(email="Ana@Example.com"), result)
+                self.assertEqual(notify.call_count, int(result == "pending"))
+                self.assertEqual(mail.outbox, [])
+                if result == "no_account":
+                    self.assertFalse(User.objects.exists())
+                    continue
+                user = User.objects.get()
+                self.assertEqual((user.email, user.auth_method), ("ana@example.com", "sso"))
+                self.assertEqual(user.state, "waiting" if result == "pending" else "active")
+                self.assertFalse(user.has_usable_password())
+                self.assertFalse(user.is_staff)
+                identity = user.external_identity
+                self.assertEqual((identity.issuer, identity.subject), (core.ISSUER, self.claims()["sub"]))
+                # The same person again is known, and asks for nothing new.
+                with patch("apps.users.accounts.notify_signup_request.delay") as notify:
+                    self.assert_result(self.sign_in(), result)
+                notify.assert_not_called()
+
+    def test_waiting_by_default(self):
         self.assert_result(self.sign_in(), "pending")
 
-    @override_settings(OIDC_SIGNUP_POLICY="open")
-    def test_waiting_when_the_provider_is_open_gets_a_code(self):
-        user = self.linked()
-        User.objects.filter(pk=user.pk).update(is_active=False, approval_requested_at=now())
-        self.assert_result(self.sign_in(), "code")
+    def test_the_email_of_another_account_opens_and_changes_nothing(self):
+        for level in ("login", "signup", "signup_access"):
+            set_level("sso", level)
+            for method in ("otp", "password", "sso"):
+                for state in ("active", "waiting", "deactivated"):
+                    with self.subTest(level=level, method=method, state=state):
+                        User.objects.all().delete()
+                        user = make_account(state, "Ana@example.com", method)
+                        self.assert_result(self.sign_in(), "email_taken")
+                        self.assertFalse(ExternalIdentity.objects.exists())
+                        self.assertEqual(User.objects.get().pk, user.pk)
 
+    def test_an_unproven_registration_does_not_hold_the_email(self):
+        squatter = make_account("unfinished", "ana@example.com")
+        set_level("sso", "login")
+        self.assert_result(self.sign_in(), "no_account")
+        self.assertTrue(User.objects.filter(pk=squatter.pk).exists())
+        set_level("sso", "signup")
+        self.assert_result(self.sign_in(), "pending")
+        self.assertEqual(User.objects.get().auth_method, "sso")
 
-class NewIdentityTest(OIDCTestCase):
-    def test_policies_by_account(self):
-        table = {
-            # account: (closed, approval, open)
-            None: ("denied", "code", "code"),
-            "active": ("code", "code", "code"),
-            "unfinished": ("denied", "code", "code"),
-            "waiting": ("pending", "pending", "code"),
-            "deactivated": ("denied", "denied", "denied"),
-        }
-        for account, results in table.items():
-            for policy, result in zip(("closed", "approval", "open"), results, strict=True):
-                with self.subTest(account=account, policy=policy), override_settings(OIDC_SIGNUP_POLICY=policy):
-                    User.objects.all().delete()
-                    mail.outbox = []
-                    if account:
-                        make_account(account, "Ana@example.com")
-                    self.assert_result(self.sign_in(), result)
-                    self.assertEqual(len(mail.outbox), int(result == "code"))
-                    self.assertFalse(ExternalIdentity.objects.exists())
+    def test_an_account_that_waits_for_its_password_holds_the_email(self):
+        make_account("unfinished", "ana@example.com", "password")
+        self.assert_result(self.sign_in(), "email_taken")
 
-    @override_settings(OIDC_SIGNUP_POLICY="open")
     def test_no_usable_email(self):
         for email in (..., "", "not an email", f"{'a' * 250}@example.com"):
             with self.subTest(email=email):
                 self.assert_result(self.sign_in(email=email), "no_email")
         self.assertFalse(User.objects.exists())
 
-    def test_somebody_elses_email_gives_nothing_without_their_code(self):
-        make_account("active", "victim@example.com")
-        self.assert_result(self.sign_in(email="victim@example.com"), "code")
-        self.assertEqual(mail.outbox[0].to, ["victim@example.com"])
-        self.assertEqual(self.link("000000" if self.code() != "000000" else "111111").status_code, 400)
-        self.assertEqual(self.client.post("/api/auth/refresh/", {}, format="json").status_code, 401)
-        self.assertFalse(ExternalIdentity.objects.exists())
-
-    def test_at_most_three_codes_an_hour(self):
-        user = make_account("active", "ana@example.com")
-        for _ in range(3):
-            self.assert_result(self.sign_in(), "code")
-        self.assert_result(self.sign_in(), "limited")
-        self.assertEqual(len(mail.outbox), 3)
-        LoginCode.objects.filter(user=user).update(created_at=now() - timedelta(minutes=61))
-        for _ in range(3):  # the codes to sign in by email have their own limit
-            issue_otp(user, is_signup=False, lang="en")
-        self.assert_result(self.sign_in(), "code")
-
-    @override_settings(OIDC_SIGNUP_POLICY="open")
-    def test_the_code_comes_in_the_language_of_the_account_or_the_browser(self):
+    def test_the_account_speaks_the_language_of_the_browser(self):
         self.client.defaults["HTTP_ACCEPT_LANGUAGE"] = "gl"
         self.sign_in()
-        self.assertEqual(mail.outbox[-1].subject, "O teu código para usar Ana's NAS con Nudge")
-        self.assertIn("Alguén iniciou sesión cunha conta de Ana's NAS", mail.outbox[-1].body)
-        User.objects.update(language="es")
-        self.sign_in()
-        self.assertEqual(mail.outbox[-1].subject, "Tu código para usar Ana's NAS con Nudge")
+        self.assertEqual(User.objects.get().language, "gl")
 
     def test_no_code_token_or_email_in_the_logs(self):
         logging.disable(logging.NOTSET)  # the test settings silence INFO
         self.addCleanup(logging.disable, logging.WARNING)
-        make_account("active", "ana@example.com")
         with self.assertLogs("apps.users.oidc", "INFO") as logs:
             self.sign_in()
-            self.link()
         text = "\n".join(logs.output)
-        for secret in (self.code(), "the-code", self.provider.token, "ana@example.com"):
+        for secret in ("the-code", self.provider.token, "ana@example.com"):
             self.assertNotIn(secret, text)
 
 
-class SimultaneousSignupTest(OIDCTestCase):
-    def signed_up_first(self, **fields):
-        """Another request creates an account between the check and the write."""
-        names = iter(["ana", "ana2"])
+class SimultaneousTest(OIDCTestCase):
+    """Another request writes between the check and the write of this one."""
 
-        def unique(base):
-            if not User.objects.exists():
-                User.objects.create_user(username="ana", is_active=False, signup_pending=True, **fields)
-            return next(names)
+    def meanwhile(self, happen):
+        done = []
 
-        return patch("apps.users.services._unique_username", unique)
+        def check(method):
+            if not done:
+                done.append(True)
+                happen()
+            return takes_new_people(method)
 
-    @override_settings(OIDC_SIGNUP_POLICY="open")
-    def test_the_same_person_twice_gets_one_account(self):
-        with self.signed_up_first(email="ana@example.com"):
-            self.assert_result(self.sign_in(), "code")
-        self.assertEqual(User.objects.get().login_codes.count(), 1)
+        return patch("apps.users.oidc.takes_new_people", check)
 
-    @override_settings(OIDC_SIGNUP_POLICY="open")
-    def test_two_people_with_the_same_name_get_one_each(self):
-        with self.signed_up_first(email="ana@other.example.com"):
-            self.assert_result(self.sign_in(), "code")
-        self.assertEqual(User.objects.get(email="ana@example.com").username, "ana2")
+    def test_the_same_person_in_two_tabs(self):
+        set_level("sso", "signup_access")
+        with self.meanwhile(self.member):
+            self.assert_result(self.sign_in(), "done")
+        self.assertEqual(User.objects.count(), 1)
 
+    def test_the_same_person_in_two_tabs_before_the_email_is_checked(self):
+        set_level("sso", "signup_access")
+        find, finished = oidc._find, []
 
-class LinkTest(OIDCTestCase):
-    def test_links_and_signs_in(self):
-        user = make_account("active", "ana@example.com")
-        self.sign_in()
-        response = self.link()
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(set(response.json()), {"access", "refresh", "is_new"})
-        self.assertTrue(response.cookies["nudge_refresh"].value)
-        self.assertEqual(response.cookies["nudge_oidc"].value, "")
-        identity = user.external_identities.get()
-        self.assertEqual(
-            (identity.issuer, identity.subject, identity.email, identity.username),
-            (core.ISSUER, "ana", "ana@example.com", "ana"),
-        )
+        def not_yet(identity):
+            found = find(identity)
+            if not finished:
+                finished.append(self.member())
+            return found
 
-    def test_a_password_account_keeps_its_way_in(self):
-        user = make_account("active", "ana@example.com")
-        User.objects.filter(pk=user.pk).update(auth_method="password")
-        self.sign_in()
-        self.assertEqual(self.link().status_code, 200)
-        user.refresh_from_db()
-        self.assertEqual(user.auth_method, "password")
+        with patch("apps.users.oidc._find", not_yet):
+            self.assert_result(self.sign_in(), "done")
+        self.assertEqual(User.objects.count(), 1)
 
-    @override_settings(OIDC_SIGNUP_POLICY="open")
-    def test_a_new_account_opens(self):
-        self.sign_in()
-        self.assertFalse(User.objects.get().is_active)
-        self.assertTrue(self.link().json()["is_new"])
-        self.assertTrue(User.objects.get().is_active)
+    def test_the_same_person_with_another_email(self):
+        with self.meanwhile(lambda: self.member(email="old@example.com")):
+            self.assert_result(self.sign_in(), "email_changed")
+        self.assertEqual(User.objects.count(), 1)
 
-    @override_settings(OIDC_SIGNUP_POLICY="approval")
-    def test_a_new_account_waits_and_then_signs_in_with_no_code(self):
-        self.sign_in()
-        response = self.link()
-        self.assertEqual((response.status_code, response.json()), (403, {"error": "approval_pending"}))
-        self.assertNotIn("nudge_refresh", response.cookies)
-        self.assert_result(self.sign_in(), "pending")
-        approve_signup(User.objects.get().pk)
-        self.assert_result(self.sign_in(), "done")
-
-    @override_settings(OIDC_SIGNUP_POLICY="approval")
-    def test_the_administrators_notice_finds_the_identity(self):
-        self.sign_in()
-        seen = []
-        with patch(
-            "apps.users.services._notify",
-            lambda task, pk: seen.append(ExternalIdentity.objects.get(user=pk).username),
-        ):
-            self.link()
-        self.assertEqual(seen, ["ana"])
-
-    def test_wrong_codes_can_be_retried_up_to_the_limit(self):
-        make_account("active", "ana@example.com")
-        self.sign_in()
-        wrong = "000000" if self.code() != "000000" else "111111"
-        for code in (wrong, "", None, 5, ["1"], "\ud800", "1\x00"):
-            # `json`: the test client cannot send a lone surrogate.
-            response = self.client.post(LINK, json.dumps({"code": code}), content_type="application/json")
-            self.assertEqual((response.status_code, response.json()), (400, {"error": "invalid"}))
-        self.assertEqual(self.link(f" {self.code()} ").status_code, 200)
-
-    def test_five_wrong_codes_burn_it(self):
-        make_account("active", "ana@example.com")
-        self.sign_in()
-        wrong = "000000" if self.code() != "000000" else "111111"
-        for _ in range(5):
-            self.link(wrong)
-        self.assertEqual(self.link().status_code, 400)
-
-    def test_a_body_that_is_not_an_object(self):
-        make_account("active", "ana@example.com")
-        self.sign_in()
-        self.assertEqual(self.client.post(LINK, ["x"], format="json").json(), {"error": "invalid"})
-
-    def test_the_code_alone_is_not_enough(self):
-        make_account("active", "ana@example.com")
-        self.sign_in()
-        response = self.link(client=APIClient())
-        self.assertEqual((response.status_code, response.json()), (400, {"error": "expired"}))
-
-    def test_the_cookie_of_the_trip_is_not_a_pending_link(self):
-        make_account("active", "ana@example.com")
-        self.sign_in()
-        code = self.code()
-        self.start()  # the cookie now holds a flow
-        self.assertEqual(self.link(code).json(), {"error": "expired"})
-
-    def test_a_pending_link_is_not_the_cookie_of_a_trip(self):
-        make_account("active", "ana@example.com")
-        self.sign_in()
-        self.assert_result(self.client.get(CALLBACK, {"code": "x", "state": "x"}), "failed")
-
-    def test_the_cookie_expires(self):
-        make_account("active", "ana@example.com")
-        self.sign_in()
-        with patch("django.core.signing.time.time", return_value=now().timestamp() + 601):
-            self.assertEqual(self.link().json(), {"error": "expired"})
-
-    def test_a_sign_in_code_does_not_link(self):
-        make_account("active", "ana@example.com")
-        with patch("apps.users.services.secrets.randbelow", side_effect=[111111, 222222]):
-            self.sign_in()
-            # Asked for later, so it is the newest code of the account.
-            self.client.post("/api/auth/login/start/", {"email": "ana@example.com"}, format="json")
-        self.assertEqual(self.link("222222").json(), {"error": "invalid"})
-        self.assertEqual(self.link("111111").status_code, 200)
-
-    def test_too_many_tries_from_one_address(self):
-        with patch.object(LoginVerifyThrottle, "get_rate", return_value="1/minute"):
-            self.assertEqual(self.link("123456").status_code, 400)
-            self.assertEqual(self.link("123456").status_code, 429)
-
-    def test_deactivated_or_deleted_meanwhile(self):
-        for change in ({"is_active": False}, None):
-            with self.subTest(change=change):
-                User.objects.all().delete()
-                user = make_account("active", "ana@example.com")
-                self.sign_in()
-                rows = User.objects.filter(pk=user.pk)
-                rows.update(**change) if change else rows.delete()
-                self.assertEqual(self.link().json(), {"error": "invalid"})
-                self.assertFalse(ExternalIdentity.objects.exists())
-
-    def test_deactivated_while_the_code_is_checked(self):
-        user = make_account("active", "ana@example.com")
-        self.sign_in()
-
-        def deactivate(*args, **kwargs):
-            User.objects.filter(pk=user.pk).update(is_active=False)
-            return True
-
-        with patch("apps.users.oidc.verify_otp", deactivate):
-            response = self.link()
-        self.assertEqual(response.json(), {"error": "invalid"})
-        self.assertNotIn("nudge_refresh", response.cookies)
-
-    def test_a_request_from_another_site(self):
-        make_account("active", "ana@example.com")
-        self.sign_in()
-        self.assertEqual(self.link(HTTP_ORIGIN="https://evil.example.com").status_code, 403)
-        self.assertEqual(self.link().status_code, 200)
-
-    def test_an_expired_session_in_the_header_does_not_get_in_the_way(self):
-        make_account("active", "ana@example.com")
-        self.sign_in()
-        self.assertEqual(self.link(HTTP_AUTHORIZATION="Bearer old").status_code, 200)
-
-    def test_a_long_username_is_cut_not_an_error(self):
-        make_account("active", "ana@example.com")
-        self.sign_in(username="a" * 300)
-        self.assertEqual(self.link().status_code, 200)
-        self.assertEqual(len(ExternalIdentity.objects.get().username), 255)
-
-    def test_the_cookie_is_signed_for_its_use(self):
-        make_account("active", "ana@example.com")
-        self.sign_in()
-        value = self.client.cookies["nudge_oidc"].value
-        self.assertEqual(signing.loads(value, salt=oidc.LINK)["subject"], "ana")
-        with self.assertRaises(signing.BadSignature):
-            signing.loads(value, salt=oidc.FLOW)
+    def test_somebody_else_with_that_email(self):
+        with self.meanwhile(lambda: make_account("active", "ana@example.com")):
+            self.assert_result(self.sign_in(), "email_taken")
+        self.assertEqual(User.objects.count(), 1)
 
 
 class SettingsTest(SimpleTestCase):

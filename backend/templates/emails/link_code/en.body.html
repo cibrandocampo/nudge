@@ -1,9 +1,0 @@
-{% extends "emails/_layout.html" %}
-
-{% block greeting %}{% if first_name %}Hi {{ first_name }}{% else %}Hi{% endif %}{% endblock %}
-
-{% block intro %}Somebody has signed in with a {{ provider_name }} account that has this email address. To use it to get into Nudge, enter this code:{% endblock %}
-
-{% block expiry %}It expires in 10 minutes. Whoever enters it can get into Nudge as you, so don't share it. If it wasn't you, ignore this email.{% endblock %}
-
-{% block signoff %}Best,<br>the Nudge team{% endblock %}

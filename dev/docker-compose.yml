@@ -109,10 +109,6 @@ services:
       EMAIL_HOST_USER: "${EMAIL_HOST_USER:-}"
       EMAIL_HOST_PASSWORD: "${EMAIL_HOST_PASSWORD:-}"
       DEFAULT_FROM_EMAIL: "${DEFAULT_FROM_EMAIL:-Nudge <noreply@nudge.local>}"
-      # Open self-signup by default in dev so the email-wizard registration
-      # path is reachable without extra setup. Override to `False` in `.env`
-      # if you want to test the admin-only login flow locally.
-      ALLOW_SELF_SIGNUP: "${ALLOW_SELF_SIGNUP:-True}"
       # Fixed, not read from .env: a real NAS set there is for production, and the
       # E2E suite must never reach it.
       NUDGE_SITE_URL: "http://localhost:15173"

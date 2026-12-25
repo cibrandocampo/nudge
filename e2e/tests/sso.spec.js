@@ -1,99 +1,79 @@
 import { test, expect } from '@playwright/test'
-import { SEED, emailText, loginAsAdmin, logout, resetSeed, setProviderDown, signInAtProvider } from './helpers.js'
+import { SEED, emailText, loginAsAdmin, resetSeed, setProviderDown, signInAtProvider } from './helpers.js'
 
-const cibran = { username: 'cibran-nas', email: SEED.user1.email }
+const button = (page) => page.getByRole('link', { name: 'Sign in with Synology' })
 
 test.beforeEach(async ({ context, request }) => {
   await setProviderDown(request, false) // an interrupted run may have left it down
   await resetSeed(context)
 })
 
-// The seed again: the accounts linked, approved or created here go away.
+// The seed again: the accounts registered, approved or rejected here go away.
 test.afterEach(async ({ context, request }) => {
   await setProviderDown(request, false)
   await resetSeed(context)
 })
 
-test('the first sign-in links the account with a code; the next ones need none', async ({ page, request }) => {
+test('a new person waits until an administrator approves, then enters', async ({ page, browser, request }) => {
   const since = Date.now() - 1000
+  const uxia = { username: 'uxia', email: 'uxia@nudge.test' }
+  const { nerea, xoan } = SEED.waiting
   await page.goto('/login')
-  await signInAtProvider(page, cibran)
-  await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible()
+  await signInAtProvider(page, uxia)
+  await expect(page.getByRole('heading', { name: 'Waiting for approval' })).toBeVisible()
   await expect(page).toHaveURL('/login') // the result does not stay in the address
-  const text = await emailText(request, cibran.email, /Synology/, since)
-  await page.getByLabel('6-digit code').fill(text.match(/\b\d{6}\b/)[0])
-  await expect(page).toHaveURL('/')
-  await expect(page.getByRole('heading', { name: 'Routines', level: 1 })).toBeVisible()
-  await expect(page.getByTestId('routine-card').filter({ hasText: SEED.routines.iplHairRemoval })).toBeVisible()
+  await page.getByRole('button', { name: 'Back' }).click()
+  await signInAtProvider(page, uxia) // asking again changes nothing
+  await expect(page.getByRole('heading', { name: 'Waiting for approval' })).toBeVisible()
 
-  await logout(page)
-  await signInAtProvider(page, cibran)
-  await expect(page).toHaveURL('/')
-  await expect(page.getByTestId('routine-card').filter({ hasText: SEED.routines.iplHairRemoval })).toBeVisible()
+  const office = await browser.newContext({ baseURL: new URL(page.url()).origin })
+  const admin = await office.newPage()
+  await loginAsAdmin(admin)
+  await admin.getByRole('link', { name: 'Settings, 3 people are waiting' }).click()
+  await admin.getByRole('link', { name: 'Review requests' }).click()
+  await expect(admin.getByRole('listitem').filter({ hasText: uxia.email })).toContainText('Username: uxia')
+  await admin.getByRole('button', { name: `Approve ${uxia.email}` }).click()
+  await expect(admin.getByText(`${uxia.email} can use Nudge now`)).toBeVisible()
+  for (const { email } of [nerea, xoan]) {
+    await admin.getByRole('button', { name: `Reject ${email}` }).click()
+    await admin.getByRole('dialog').getByRole('button', { name: 'Reject' }).click()
+    await expect(admin.getByRole('button', { name: `Reject ${email}` })).toBeHidden()
+  }
+  await expect(admin.getByText('No requests')).toBeVisible()
+  const tabs = admin.getByRole('navigation', { name: 'Main' })
+  await expect(tabs.getByRole('link', { name: 'Settings', exact: true })).toBeVisible()
+  await office.close()
+
+  await emailText(request, uxia.email, /use Nudge/, since)
+  await page.goto('/login')
+  await signInAtProvider(page, uxia)
+  await expect(page.getByPlaceholder('First name')).toBeVisible()
+  await page.getByPlaceholder('First name').fill('Uxía')
+  await page.getByPlaceholder('Last name').fill('Castro')
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await expect(page.getByRole('heading', { name: 'Routines', level: 1 })).toBeVisible()
   await page.reload()
   await expect(page.getByRole('heading', { name: 'Routines', level: 1 })).toBeVisible()
-  await expect(page.getByTestId('offline-banner')).toBeHidden()
 })
 
-test('with the provider down, the email is the way in', async ({ page, request }) => {
-  const since = Date.now() - 1000
-  const email = 'sso-down@nudge.test'
+test('the email of an account with another method is refused', async ({ page }) => {
+  await page.goto('/login')
+  await signInAtProvider(page, { username: 'cibran-nas', email: SEED.user1.email })
+  await expect(page.getByRole('alert')).toBeVisible()
+  await expect(button(page)).toBeVisible()
+})
+
+test('with the provider down, the button says so', async ({ page, request }) => {
   await setProviderDown(request, true)
   await page.goto('/login')
-  await page.getByRole('link', { name: 'Sign in with Synology' }).click()
+  await button(page).click()
   await expect(page.getByRole('alert')).toHaveText(/^Synology is not available right now/)
-  await page.getByPlaceholder('Email').fill(email)
-  await page.getByRole('button', { name: 'Continue' }).click()
-  await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible()
-  const text = await emailText(request, email, /Nudge/, since)
-  await page.getByLabel('6-digit code').fill(text.match(/\b\d{6}\b/)[0])
-  await expect(page.getByPlaceholder('First name')).toBeVisible()
 })
 
 test('giving up at the provider comes back to the login screen', async ({ page }) => {
   await page.goto('/login')
-  await page.getByRole('link', { name: 'Sign in with Synology' }).click()
+  await button(page).click()
   await page.getByRole('button', { name: 'Cancel' }).click()
   await expect(page.getByRole('alert')).toHaveText(/^We couldn't sign you in with Synology/)
-  await expect(page.getByPlaceholder('Email')).toBeVisible()
-})
-
-test('an administrator approves one request and rejects another', async ({ page, browser, request }) => {
-  const since = Date.now() - 1000
-  const { nerea, xoan } = SEED.waiting
-  await loginAsAdmin(page)
-  await page.getByRole('link', { name: 'Settings, 2 people are waiting' }).click()
-  await page.getByRole('link', { name: 'Review requests' }).click()
-
-  await expect(page.getByRole('listitem').filter({ hasText: nerea.email })).toContainText('Username: nerea')
-  await page.getByRole('button', { name: `Approve ${nerea.email}` }).click()
-  await expect(page.getByText(`${nerea.email} can use Nudge now`)).toBeVisible()
-  await expect(page.getByRole('link', { name: 'Settings, 1 person is waiting' })).toBeVisible()
-
-  await page.getByRole('button', { name: `Reject ${xoan.email}` }).click()
-  await page.getByRole('dialog').getByRole('button', { name: 'Reject' }).click()
-  await expect(page.getByText('No requests')).toBeVisible()
-  const tabs = page.getByRole('navigation', { name: 'Main' })
-  await expect(tabs.getByRole('link', { name: 'Settings', exact: true })).toBeVisible()
-
-  // The person learns it by email, and gets in: the account was linked when it asked.
-  await emailText(request, nerea.email, /use Nudge/, since)
-  const theirs = await browser.newContext({ baseURL: new URL(page.url()).origin })
-  const phone = await theirs.newPage()
-  await phone.goto('/login')
-  await signInAtProvider(phone, nerea)
-  await expect(phone).toHaveURL('/')
-  await expect(phone.getByRole('heading', { name: 'Routines', level: 1 })).toBeVisible()
-  await theirs.close()
-})
-
-test('somebody still waiting is told so', async ({ page }) => {
-  const { nerea } = SEED.waiting
-  await page.goto('/login?sso=pending')
-  await expect(page.getByRole('heading', { name: 'Waiting for approval' })).toBeVisible()
-  await page.getByRole('button', { name: 'Back' }).click()
-  await expect(page.getByPlaceholder('Email')).toBeVisible()
-  // The dev stack lets anyone in, so the code is what this person gets there.
-  await signInAtProvider(page, nerea)
-  await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible()
+  await expect(button(page)).toBeVisible()
 })

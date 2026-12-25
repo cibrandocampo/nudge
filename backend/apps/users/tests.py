@@ -1,7 +1,5 @@
 import os
 import re
-import subprocess
-import sys
 from datetime import timedelta
 from io import StringIO
 from unittest.mock import patch
@@ -15,21 +13,13 @@ from django.core.management import call_command
 from django.db import IntegrityError
 from django.test import TestCase, override_settings
 from django.utils.timezone import now
-from kombu.exceptions import OperationalError
 from rest_framework.test import APITestCase
 from rest_framework_simplejwt.tokens import AccessToken, RefreshToken
 
-from .models import ExternalIdentity, FailedLoginAttempt, LoginCode, validate_timezone
-from .services import (
-    LOGIN_LOCKOUT_ATTEMPTS,
-    LOGIN_LOCKOUT_WINDOW,
-    issue_otp,
-    settle_signup,
-    sign_in_state,
-    signup_policy,
-    verify_otp,
-)
-from .tasks import cleanup_login_codes, notify_signup_request, send_account_approved_email
+from .models import FailedLoginAttempt, LoginCode, validate_timezone
+from .services import LOGIN_LOCKOUT_ATTEMPTS, LOGIN_LOCKOUT_WINDOW
+from .tasks import cleanup_login_codes
+from .tests_accounts import set_level
 from .throttles import ChangePasswordThrottle
 
 User = get_user_model()
@@ -208,7 +198,6 @@ class SendLoginEmailTaskTest(TestCase):
         )
 
     def _send(self, **overrides):
-        from django.core import mail
 
         from .tasks import send_login_email
 
@@ -454,31 +443,6 @@ class BeatScheduleTest(TestCase):
 # ── /api/auth/login/start/ ───────────────────────────────────────────────────
 
 
-class AuthConfigTest(APITestCase):
-    """`GET /api/auth/config/` — public, unauthenticated. Exposes the
-    feature flags the /login page needs to render the right copy.
-    """
-
-    URL = "/api/auth/config/"
-
-    @override_settings(ALLOW_SELF_SIGNUP=True)
-    def test_returns_allow_self_signup_true_when_enabled(self):
-        response = self.client.get(self.URL)
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json(), {"allow_self_signup": True, "sso_name": None})
-
-    @override_settings(ALLOW_SELF_SIGNUP=False)
-    def test_returns_allow_self_signup_false_when_disabled(self):
-        response = self.client.get(self.URL)
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json(), {"allow_self_signup": False, "sso_name": None})
-
-    def test_does_not_require_authentication(self):
-        # No credentials attached. Endpoint must return 200, not 401/403.
-        response = self.client.get(self.URL)
-        self.assertEqual(response.status_code, 200)
-
-
 class LoginStartTest(APITestCase):
     """`POST /api/auth/login/start/` — step 1 of the email-OTP flow.
 
@@ -489,7 +453,7 @@ class LoginStartTest(APITestCase):
     URL = "/api/auth/login/start/"
 
     def setUp(self):
-        from django.core import mail
+        set_level("otp", "signup_access")
         from django.core.cache import cache
 
         mail.outbox = []
@@ -498,9 +462,8 @@ class LoginStartTest(APITestCase):
     def _post(self, email):
         return self.client.post(self.URL, {"email": email}, format="json")
 
-    @override_settings(ALLOW_SELF_SIGNUP=False)
     def test_unknown_email_with_signup_off_returns_404(self):
-        from django.core import mail
+        set_level("otp", "login")
 
         response = self._post("nobody@example.com")
         self.assertEqual(response.status_code, 404)
@@ -508,9 +471,7 @@ class LoginStartTest(APITestCase):
         self.assertEqual(len(mail.outbox), 0)
         self.assertFalse(User.objects.filter(email="nobody@example.com").exists())
 
-    @override_settings(ALLOW_SELF_SIGNUP=True)
     def test_unknown_email_with_signup_on_creates_inactive_user_and_sends_welcome(self):
-        from django.core import mail
 
         response = self._post("fresh@example.com")
         self.assertEqual(response.status_code, 200)
@@ -527,7 +488,6 @@ class LoginStartTest(APITestCase):
         self.assertEqual(user.login_codes.count(), 1)
 
     def test_existing_otp_user_gets_login_code_email(self):
-        from django.core import mail
 
         u = User.objects.create_user(
             username="otp-user",
@@ -546,7 +506,6 @@ class LoginStartTest(APITestCase):
         self.assertEqual(u.login_codes.count(), 1)
 
     def test_existing_password_user_returns_password_method_no_email(self):
-        from django.core import mail
 
         User.objects.create_user(
             username="pw-user",
@@ -570,7 +529,6 @@ class LoginStartTest(APITestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), {"method": "otp"})
 
-    @override_settings(ALLOW_SELF_SIGNUP=True)
     def test_signup_username_collision_gets_numeric_suffix(self):
         # Pre-occupy the username space.
         User.objects.create_user(username="collide", password="pw", email="collide@a.com")
@@ -583,9 +541,8 @@ class LoginStartTest(APITestCase):
         response = self._post("not-an-email")
         self.assertEqual(response.status_code, 400)
 
-    @override_settings(ALLOW_SELF_SIGNUP=True, BLOCK_DISPOSABLE_EMAIL=True)
+    @override_settings(BLOCK_DISPOSABLE_EMAIL=True)
     def test_signup_rejects_disposable_email_when_block_enabled(self):
-        from django.core import mail
 
         response = self._post("attacker@yopmail.com")
         self.assertEqual(response.status_code, 400)
@@ -594,7 +551,7 @@ class LoginStartTest(APITestCase):
         self.assertFalse(User.objects.filter(email="attacker@yopmail.com").exists())
         self.assertEqual(len(mail.outbox), 0)
 
-    @override_settings(ALLOW_SELF_SIGNUP=True, BLOCK_DISPOSABLE_EMAIL=False)
+    @override_settings(BLOCK_DISPOSABLE_EMAIL=False)
     def test_signup_accepts_disposable_email_when_block_disabled(self):
         # Dev default — BLOCK_DISPOSABLE_EMAIL is False so any provider goes through.
         response = self._post("dev@yopmail.com")
@@ -602,7 +559,7 @@ class LoginStartTest(APITestCase):
         self.assertEqual(response.json(), {"method": "otp"})
         self.assertTrue(User.objects.filter(email="dev@yopmail.com").exists())
 
-    @override_settings(ALLOW_SELF_SIGNUP=True, BLOCK_DISPOSABLE_EMAIL=True)
+    @override_settings(BLOCK_DISPOSABLE_EMAIL=True)
     def test_disposable_block_does_not_apply_to_existing_users(self):
         # A pre-existing user on a flagged domain (e.g. before the
         # blacklist was tightened) keeps working. The check only gates
@@ -618,7 +575,6 @@ class LoginStartTest(APITestCase):
         self.assertEqual(response.json(), {"method": "otp"})
 
     def test_deactivated_account_gets_no_code(self):
-        from django.core import mail
 
         for method in ("otp", "password"):
             with self.subTest(method=method):
@@ -635,7 +591,6 @@ class LoginStartTest(APITestCase):
                 self.assertEqual(user.login_codes.count(), 0)
         self.assertEqual(len(mail.outbox), 0)
 
-    @override_settings(ALLOW_SELF_SIGNUP=True)
     def test_unfinished_signup_can_ask_for_another_code(self):
         self._post("again@example.com")
         response = self._post("again@example.com")
@@ -652,7 +607,7 @@ class LoginVerifyTest(APITestCase):
     URL_START = "/api/auth/login/start/"
 
     def setUp(self):
-        from django.core import mail
+        set_level("otp", "signup_access")
         from django.core.cache import cache
 
         mail.outbox = []
@@ -662,7 +617,6 @@ class LoginVerifyTest(APITestCase):
         """Drive login_start via the helper so we exercise the real path,
         then pull the plaintext code from the captured email body. Cheap
         and faithful — avoids relying on internals."""
-        from django.core import mail
 
         from .services import issue_otp
 
@@ -672,7 +626,6 @@ class LoginVerifyTest(APITestCase):
         self.assertIsNotNone(m, f"No 6-digit code in body: {mail.outbox[-1].body!r}")
         return m.group(1)
 
-    @override_settings(ALLOW_SELF_SIGNUP=True)
     def test_otp_verify_success_returns_tokens_and_activates(self):
         user = User.objects.create_user(
             username="verify1",
@@ -716,7 +669,6 @@ class LoginVerifyTest(APITestCase):
         self.assertEqual(response.status_code, 400)
         self.assertEqual(response.json(), {"error": "invalid"})
 
-    @override_settings(ALLOW_SELF_SIGNUP=True)
     def test_password_does_not_open_an_unfinished_signup(self):
         user = User.objects.create_user(
             username="half",
@@ -730,9 +682,7 @@ class LoginVerifyTest(APITestCase):
         self.assertEqual(response.status_code, 400)
         self.assertEqual(response.json(), {"error": "invalid"})
 
-    @override_settings(ALLOW_SELF_SIGNUP=True)
     def test_a_finished_signup_stays_out_once_deactivated(self):
-        from django.core import mail
 
         self.client.post(self.URL_START, {"email": "whole@example.com"}, format="json")
         code = re.search(r"\b(\d{6})\b", mail.outbox[-1].body).group(1)
@@ -926,7 +876,7 @@ class LoginRateLimitTest(APITestCase):
     URL_START = "/api/auth/login/start/"
 
     def setUp(self):
-        from django.core import mail
+        set_level("otp", "signup_access")
         from django.core.cache import cache
 
         mail.outbox = []
@@ -955,7 +905,6 @@ class LoginRateLimitTest(APITestCase):
             stack.enter_context(patch.object(cls, "THROTTLE_RATES", rates))
         return stack
 
-    @override_settings(ALLOW_SELF_SIGNUP=True)
     def test_login_start_per_ip_rate_limit(self):
         # 2 should pass, 3rd should be throttled to 429.
         # Each request uses a different email so the per-email throttle
@@ -967,7 +916,6 @@ class LoginRateLimitTest(APITestCase):
             r = self.client.post(self.URL_START, {"email": "ip-rl-3@example.com"}, format="json")
             self.assertEqual(r.status_code, 429)
 
-    @override_settings(ALLOW_SELF_SIGNUP=True)
     def test_login_start_per_email_rate_limit(self):
         # 2 hits on the same email pass; 3rd → 429 even though the IP
         # rate is absurdly high.
@@ -2212,312 +2160,3 @@ class RefreshReuseWindowTest(APITestCase):
         self.assertEqual(cleanup_login_codes(), 2)
         self.assertEqual(list(RevokedRefreshSession.objects.values_list("sid", flat=True)), ["recent"])
         self.assertEqual(list(RefreshTokenReuse.objects.values_list("jti", flat=True)), ["fresh"])
-
-
-# ── Sign-up policies and approval ─────────────────────────────────────────────
-
-
-def make_account(state, email="new@example.com"):
-    """An account in one of the states `sign_in_state` tells apart (None: no account)."""
-    if state == "none":
-        return None
-    fields = {
-        "active": {},
-        "unfinished": {"is_active": False, "signup_pending": True},
-        "waiting": {"is_active": False, "approval_requested_at": now()},
-        "deactivated": {"is_active": False},
-    }[state]
-    return User.objects.create_user(username=email.split("@")[0], email=email, password="pw", **fields)
-
-
-class SignupPolicyTest(TestCase):
-    def test_policy_of_each_way_in(self):
-        cases = [
-            # ALLOW_SELF_SIGNUP, SIGNUP_POLICY, OIDC_SIGNUP_POLICY → email, oidc
-            (False, "", "", "closed", "closed"),
-            (True, "", "", "open", "open"),
-            (True, "approval", "", "approval", "approval"),
-            (False, "", "open", "closed", "open"),
-            (True, "closed", "approval", "closed", "approval"),
-        ]
-        for allow, email, oidc, expected_email, expected_oidc in cases:
-            with (
-                self.subTest(allow=allow, email=email, oidc=oidc),
-                override_settings(ALLOW_SELF_SIGNUP=allow, SIGNUP_POLICY=email, OIDC_SIGNUP_POLICY=oidc),
-            ):
-                self.assertEqual(signup_policy("email"), expected_email)
-                self.assertEqual(signup_policy("oidc"), expected_oidc)
-
-    def test_state_of_each_account_under_each_policy(self):
-        table = {
-            #               closed      approval      open
-            "none": ("refused", "needs_code", "needs_code"),
-            "unfinished": ("refused", "needs_code", "needs_code"),
-            "waiting": ("waiting", "waiting", "needs_code"),
-            "active": ("active", "active", "active"),
-            "deactivated": ("refused", "refused", "refused"),
-        }
-        for account, expected in table.items():
-            user = make_account(account, f"{account}@example.com")
-            for policy, state in zip(("closed", "approval", "open"), expected, strict=True):
-                with self.subTest(account=account, policy=policy):
-                    self.assertEqual(sign_in_state(user, policy), state)
-
-    def test_settling_never_reopens_an_account_deactivated_meanwhile(self):
-        user = make_account("unfinished")
-        User.objects.filter(pk=user.pk).update(signup_pending=False)
-        self.assertEqual(settle_signup(user, "open"), "refused")
-        user.refresh_from_db()
-        self.assertFalse(user.is_active)
-
-    def test_settling_a_request_rejected_meanwhile(self):
-        user = make_account("waiting")
-        User.objects.filter(pk=user.pk).delete()
-        self.assertEqual(settle_signup(user, "open"), "refused")
-
-
-class EmailSignupPolicyTest(APITestCase):
-    EMAIL = "new@example.com"
-
-    def setUp(self):
-        cache.clear()
-        mail.outbox = []
-
-    def _start(self):
-        return self.client.post("/api/auth/login/start/", {"email": self.EMAIL}, format="json")
-
-    def _verify(self, code):
-        return self.client.post("/api/auth/login/verify/", {"email": self.EMAIL, "code": code}, format="json")
-
-    def _code(self):
-        return re.search(r"\b(\d{6})\b", mail.outbox[-1].body).group(1)
-
-    @override_settings(SIGNUP_POLICY="approval")
-    def test_a_new_account_waits_after_its_code(self):
-        self.assertEqual(self._start().json(), {"method": "otp"})
-        user = User.objects.get(email=self.EMAIL)
-        self.assertIsNone(user.approval_requested_at)  # nothing to approve until the email is proven
-
-        response = self._verify(self._code())
-        self.assertEqual(response.status_code, 403)
-        self.assertEqual(response.json(), {"error": "approval_pending"})
-        self.assertNotIn("nudge_refresh", response.cookies)
-        user.refresh_from_db()
-        self.assertFalse(user.is_active)
-        self.assertFalse(user.signup_pending)
-        self.assertIsNotNone(user.approval_requested_at)
-
-        response = self._start()
-        self.assertEqual(response.status_code, 403)
-        self.assertEqual(response.json(), {"error": "approval_pending"})
-        self.assertEqual(len(mail.outbox), 1)  # no more codes while it waits
-
-    @override_settings(SIGNUP_POLICY="open")
-    def test_a_new_account_keeps_the_language_it_signed_up_in(self):
-        for header, expected in (("gl-ES,gl;q=0.9,en;q=0.5", "gl"), ("fr", "en")):
-            with self.subTest(header=header):
-                email = f"{expected}@example.com"
-                self.client.post("/api/auth/login/start/", {"email": email}, format="json", HTTP_ACCEPT_LANGUAGE=header)
-                self.assertEqual(User.objects.get(email=email).language, expected)
-
-    @override_settings(SIGNUP_POLICY="open")
-    def test_an_account_settled_while_its_code_is_checked_gets_no_session(self):
-        self._start()
-
-        def deactivated_meanwhile(user, code):
-            User.objects.filter(pk=user.pk).update(signup_pending=False)
-            return True
-
-        with patch("apps.users.views.verify_otp", side_effect=deactivated_meanwhile):
-            response = self._verify("123456")
-        self.assertEqual(response.status_code, 400)
-        self.assertEqual(response.json(), {"error": "invalid"})
-        self.assertNotIn("nudge_refresh", response.cookies)
-
-    @override_settings(SIGNUP_POLICY="approval")
-    def test_a_wrong_code_asks_for_nothing(self):
-        self._start()
-        with patch("apps.users.services.notify_signup_request.delay") as notify:
-            self.assertEqual(self._verify("000000" if self._code() != "000000" else "111111").status_code, 400)
-        notify.assert_not_called()
-        self.assertIsNone(User.objects.get(email=self.EMAIL).approval_requested_at)
-
-    @override_settings(SIGNUP_POLICY="closed", ALLOW_SELF_SIGNUP=True)
-    def test_closed_refuses_a_new_and_an_unfinished_account(self):
-        self.assertEqual(self._start().status_code, 404)
-        user = make_account("unfinished", self.EMAIL)
-        self.assertEqual(self._start().status_code, 404)
-        issue_otp(user, is_signup=True, lang="en")
-        self.assertEqual(self._verify(self._code()).status_code, 400)
-        user.refresh_from_db()
-        self.assertFalse(user.is_active)
-
-    @override_settings(SIGNUP_POLICY="open")
-    def test_opening_the_policy_lets_a_waiting_account_in_with_a_code(self):
-        make_account("waiting", self.EMAIL)
-        self.assertEqual(self._start().status_code, 200)
-        self.assertEqual(self._verify(self._code()).status_code, 200)
-        user = User.objects.get(email=self.EMAIL)
-        self.assertTrue(user.is_active)
-        self.assertIsNone(user.approval_requested_at)
-
-    @override_settings(SIGNUP_POLICY="approval")
-    def test_a_password_does_not_open_a_waiting_account(self):
-        user = make_account("waiting", self.EMAIL)
-        User.objects.filter(pk=user.pk).update(auth_method="password")
-        response = self.client.post("/api/auth/login/verify/", {"email": self.EMAIL, "password": "pw"}, format="json")
-        self.assertEqual(response.status_code, 400)
-
-    def test_a_code_is_good_only_for_its_purpose(self):
-        user = make_account("active", self.EMAIL)
-        issue_otp(user, is_signup=False, lang="en", purpose="link")
-        self.assertEqual(self._verify(self._code()).status_code, 400)
-        self.assertTrue(verify_otp(user, self._code(), "link"))
-
-        issue_otp(user, is_signup=False, lang="en")
-        self.assertFalse(verify_otp(user, self._code(), "link"))
-
-    def test_config_says_whether_an_email_can_register(self):
-        for policy, expected in (("closed", False), ("approval", True), ("open", True)):
-            with self.subTest(policy=policy), override_settings(SIGNUP_POLICY=policy):
-                self.assertEqual(self.client.get("/api/auth/config/").json()["allow_self_signup"], expected)
-
-
-class SignupRequestsTest(APITestCase):
-    URL = "/api/auth/signup-requests/"
-
-    def setUp(self):
-        mail.outbox = []
-        self.admin = User.objects.create_user(username="boss", email="boss@example.com", password="pw", is_staff=True)
-        self.client.force_authenticate(self.admin)
-
-    def test_lists_only_the_waiting_accounts_oldest_first(self):
-        for state in ("active", "unfinished", "deactivated"):
-            make_account(state, f"{state}@example.com")
-        late = make_account("waiting", "late@example.com")
-        early = make_account("waiting", "early@example.com")
-        User.objects.filter(pk=early.pk).update(approval_requested_at=now() - timedelta(days=1))
-        ExternalIdentity.objects.create(user=late, issuer="https://nas", subject="1", username="late-nas")
-        body = self.client.get(self.URL).json()
-        self.assertEqual([r["email"] for r in body], ["early@example.com", "late@example.com"])
-        self.assertEqual([r["external_username"] for r in body], ["", "late-nas"])
-        self.assertEqual(set(body[0]), {"id", "email", "external_username", "requested_at"})
-
-    def test_approve_activates_and_tells_the_person_in_their_language(self):
-        user = make_account("waiting")
-        User.objects.filter(pk=user.pk).update(language="gl")
-        response = self.client.post(f"{self.URL}{user.pk}/approve/")
-        self.assertEqual(response.status_code, 204)
-        user.refresh_from_db()
-        self.assertTrue(user.is_active)
-        self.assertIsNone(user.approval_requested_at)
-        self.assertEqual(mail.outbox[0].to, [user.email])
-        self.assertEqual(mail.outbox[0].subject, "Xa podes usar Nudge")
-
-    def test_an_approved_account_stays_out_once_deactivated(self):
-        # A stale admin form can write `signup_pending` back on a waiting account.
-        user = make_account("waiting")
-        User.objects.filter(pk=user.pk).update(signup_pending=True)
-        self.client.post(f"{self.URL}{user.pk}/approve/")
-        User.objects.filter(pk=user.pk).update(is_active=False)
-        user.refresh_from_db()
-        for policy in ("closed", "approval", "open"):
-            with self.subTest(policy=policy):
-                self.assertEqual(sign_in_state(user, policy), "refused")
-
-    def test_decisions_hold_with_the_broker_down(self):
-        waiting, unfinished = make_account("waiting"), make_account("unfinished", "half@example.com")
-        with (
-            patch("apps.users.services.send_account_approved_email.delay", side_effect=OperationalError),
-            patch("apps.users.services.notify_signup_request.delay", side_effect=OperationalError),
-            self.assertLogs("apps.users.services", "ERROR"),
-        ):
-            self.assertEqual(self.client.post(f"{self.URL}{waiting.pk}/approve/").status_code, 204)
-            self.assertEqual(settle_signup(unfinished, "approval"), "waiting")
-
-    def test_notices_give_up_quickly_with_redis_really_down(self):
-        # A process of its own: the test run executes tasks without a broker.
-        script = (
-            "import django; django.setup()\n"
-            "from apps.users import services, tasks\n"
-            "services._notify(tasks.send_account_approved_email, 0)\n"
-            "services._notify(tasks.notify_signup_request, 0)\n"
-        )
-        env = {**os.environ, "REDIS_URL": "redis://127.0.0.1:1/0", "DJANGO_SETTINGS_MODULE": "nudge.settings"}
-        result = subprocess.run(
-            [sys.executable, "-c", script], cwd=settings.BASE_DIR, env=env, capture_output=True, text=True, timeout=15
-        )
-        self.assertEqual(result.returncode, 0, result.stderr[-2000:])
-        self.assertEqual(result.stderr.count("not enqueued"), 2)
-
-    def test_admin_shows_identities_but_does_not_create_them(self):
-        user = make_account("active")
-        ExternalIdentity.objects.create(user=user, issuer="https://nas", subject="7", username="")
-        self.admin.is_superuser = True
-        self.admin.save()
-        self.client.force_login(self.admin)
-        page = self.client.get(f"/admin/users/user/{user.pk}/change/")
-        self.assertContains(page, "https://nas")
-        self.assertContains(page, 'name="external_identities-MAX_NUM_FORMS" value="0"')
-        self.assertEqual([str(i) for i in user.external_identities.all()], ["7"])
-
-    def test_reject_deletes_the_request(self):
-        user = make_account("waiting")
-        self.assertEqual(self.client.post(f"{self.URL}{user.pk}/reject/").status_code, 204)
-        self.assertFalse(User.objects.filter(pk=user.pk).exists())
-
-    def test_only_a_waiting_account_can_be_settled(self):
-        for state in ("active", "unfinished", "deactivated"):
-            user = make_account(state, f"{state}@example.com")
-            for action in ("approve", "reject"):
-                with self.subTest(state=state, action=action):
-                    self.assertEqual(self.client.post(f"{self.URL}{user.pk}/{action}/").status_code, 404)
-                    before = user.is_active
-                    user.refresh_from_db()  # still there
-                    self.assertEqual(user.is_active, before)
-        self.assertEqual(mail.outbox, [])
-
-    def test_administrators_only(self):
-        user = make_account("waiting")
-        calls = [("get", self.URL), ("post", f"{self.URL}{user.pk}/approve/"), ("post", f"{self.URL}{user.pk}/reject/")]
-        for who, expected in ((make_account("active", "plain@example.com"), 403), (None, 401)):
-            self.client.force_authenticate(who)
-            for method, url in calls:
-                with self.subTest(expected=expected, url=url):
-                    self.assertEqual(getattr(self.client, method)(url).status_code, expected)
-        user.refresh_from_db()
-        self.assertFalse(user.is_active)
-
-    def test_push_goes_to_active_administrators_only(self):
-        User.objects.create_user(username="old", email="old@example.com", is_staff=True, is_active=False)
-        make_account("active", "plain@example.com")
-        user = make_account("unfinished")
-        with patch("apps.notifications.push.send_push_notification") as push:
-            settle_signup(user, "approval")
-        push.assert_called_once()
-        self.assertEqual(push.call_args.args[0], self.admin)
-        self.assertEqual(push.call_args.kwargs["type"], "signup_request")
-        self.assertIn(user.email, push.call_args.kwargs["body"])
-        self.assertEqual(push.call_args.kwargs["data"], {"path": "/settings/requests"})
-
-    def test_no_push_for_a_request_already_settled(self):
-        user = make_account("active")
-        with patch("apps.notifications.push.send_push_notification") as push:
-            notify_signup_request(user.pk)
-        push.assert_not_called()
-
-    def test_a_waiting_account_cannot_be_added_as_a_contact(self):
-        user = make_account("waiting")
-        response = self.client.post("/api/auth/contacts/", {"email": user.email}, format="json")
-        self.assertEqual(response.status_code, 404)
-
-    def test_the_approved_email_has_every_language_and_no_code_box(self):
-        for lang in ("en", "es", "gl"):
-            with self.subTest(lang=lang):
-                user = make_account("active", f"{lang}@example.com")
-                User.objects.filter(pk=user.pk).update(language=lang)
-                send_account_approved_email(user.pk)
-                message = mail.outbox[-1]
-                html = message.alternatives[0][0]
-                self.assertNotIn("letter-spacing", html)
-                self.assertIn(f'lang="{lang}"', html)

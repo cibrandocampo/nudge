@@ -18,6 +18,22 @@ from apps.core.mixins import parse_http_date
 from apps.notifications.push import notify_contact_added
 from apps.routines.models import Routine, Stock
 
+from .accounts import (
+    OFF,
+    PASSWORD,
+    PIN,
+    SIGNUP,
+    SIGNUP_ACCESS,
+    SSO,
+    approve_signup,
+    finish_pin_registration,
+    is_on,
+    register_by_pin,
+    reject_signup,
+    sign_in_levels,
+    signup_requests,
+    takes_new_people,
+)
 from .auth_cookies import (
     clear_refresh_cookie,
     new_session_token,
@@ -40,24 +56,7 @@ from .serializers import (
     UserSerializer,
     UserUpdateSerializer,
 )
-from .services import (
-    ACTIVE,
-    REFUSED,
-    WAITING,
-    approve_signup,
-    clear_failed_logins,
-    create_signup_user,
-    is_login_locked,
-    issue_otp,
-    record_failed_login,
-    reject_signup,
-    resolve_lang,
-    settle_signup,
-    sign_in_state,
-    signup_policy,
-    signup_requests,
-    verify_otp,
-)
+from .services import clear_failed_logins, is_login_locked, issue_otp, record_failed_login, resolve_lang, verify_otp
 from .throttles import (
     AuthRateThrottle,
     ChangePasswordThrottle,
@@ -71,20 +70,20 @@ from .throttles import (
 @api_view(["GET"])
 @permission_classes([AllowAny])
 def auth_config(request):
-    """Public, unauthenticated. Exposes server-side feature flags the
-    /login page needs to render the right copy (e.g. "Sign in" vs
-    "Sign in or register"). Kept intentionally small — only knobs the
-    pre-login UI must know about belong here.
-    """
+    """Public, unauthenticated: which ways in the sign-in screen shows. An SSO name
+    that is null means there is no button."""
+    levels = sign_in_levels()
     return Response(
         {
-            "allow_self_signup": signup_policy("email") != "closed",
-            "sso_name": settings.OIDC_PROVIDER_NAME if settings.OIDC_ENABLED else None,
+            "email_form": levels[PIN] != OFF or levels[PASSWORD] != OFF,
+            "allow_self_signup": levels[PIN] in (SIGNUP, SIGNUP_ACCESS),
+            "sso_name": settings.OIDC_PROVIDER_NAME if levels[SSO] != OFF else None,
         }
     )
 
 
 APPROVAL_PENDING = {"error": "approval_pending"}
+METHOD_OFF = {"error": "method_off"}
 
 
 @csrf_exempt
@@ -110,92 +109,80 @@ def admin_access(request):
 @permission_classes([AllowAny])
 @throttle_classes([LoginStartThrottle, EmailDestThrottle])
 def login_start(request):
-    """Step 1 of the email-OTP flow. The frontend posts the email; we
-    decide what the second step should be (`otp` or `password`) and,
-    when OTP is in play, fire off the email via Celery.
+    """Step 1 of the email form: how does the account of this email sign in?
 
-    Response shape: ``{"method": "otp" | "password"}`` (200) or
-    ``{"error": "user_not_found"}`` (404) when self-signup is disabled or
-    the account is deactivated, or ``{"error": "approval_pending"}`` (403)
-    when it waits for an administrator.
+    `{"method": "otp" | "password" | "sso"}`, with the code already on its way for
+    `otp`. An email without account registers one if the administrators let PIN
+    take new people. Otherwise `{"error": ...}`: `user_not_found` (404, a
+    deactivated account included) or, with 403, `approval_pending`, `method_off`
+    or `not_activated` (its password was never set).
     """
     serializer = LoginStartSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
     email = serializer.validated_data["email"]
+    not_found = Response({"error": "user_not_found"}, status=status.HTTP_404_NOT_FOUND)
 
     user = User.objects.filter(email__iexact=email).first()
+    if user is None or (user.auth_method == PIN and user.state == User.UNFINISHED):
+        if not takes_new_people(PIN):
+            return not_found
+        if user is None:
+            if settings.BLOCK_DISPOSABLE_EMAIL and is_disposable_email(email):
+                return Response({"error": "disposable_email"}, status=status.HTTP_400_BAD_REQUEST)
+            user = register_by_pin(email, resolve_lang(request))
+        issue_otp(user, is_signup=True, lang=user.language)
+        return Response({"method": PIN})
 
-    state = sign_in_state(user, signup_policy("email"))
-    if state == REFUSED:
-        return Response({"error": "user_not_found"}, status=status.HTTP_404_NOT_FOUND)
-    if state == WAITING:
+    if user.state == User.DEACTIVATED:
+        return not_found
+    if user.state == User.WAITING:
         return Response(APPROVAL_PENDING, status=status.HTTP_403_FORBIDDEN)
-
-    if user is None:
-        # Reject self-signup from throwaway / disposable mailbox services.
-        # Only applied to NEW signups — existing users with such an email
-        # are not blocked retroactively. Gated by BLOCK_DISPOSABLE_EMAIL
-        # (default ON in production, OFF in dev).
-        if settings.BLOCK_DISPOSABLE_EMAIL and is_disposable_email(email):
-            return Response({"error": "disposable_email"}, status=status.HTTP_400_BAD_REQUEST)
-        lang = resolve_lang(request)
-        user = create_signup_user(email, lang)
-        issue_otp(user, is_signup=True, lang=lang)
-        return Response({"method": "otp"})
-
-    if user.auth_method == "password":
-        return Response({"method": "password"})
-
-    # OTP user: prefer the stored language; fall back to Accept-Language.
-    lang = user.language or resolve_lang(request)
-    issue_otp(user, is_signup=False, lang=lang)
-    return Response({"method": "otp"})
+    if not is_on(user.auth_method):
+        return Response(METHOD_OFF, status=status.HTTP_403_FORBIDDEN)
+    if user.state == User.UNFINISHED:
+        return Response({"error": "not_activated"}, status=status.HTTP_403_FORBIDDEN)
+    if user.auth_method == PIN:
+        issue_otp(user, is_signup=False, lang=user.language)
+    return Response({"method": user.auth_method})
 
 
 @api_view(["POST"])
 @permission_classes([AllowAny])
 @throttle_classes([LoginVerifyThrottle])
 def login_verify(request):
-    """Step 2 of the email-OTP flow. Accepts ``{email, code}`` for OTP
-    users or ``{email, password}`` for password users, and on success
-    issues an access + refresh JWT pair plus an ``is_new`` flag the
-    frontend uses to decide whether to ask for first/last name. A new
-    account may have to wait for an administrator instead: 403
-    ``{"error": "approval_pending"}`` and no session.
+    """Step 2 of the email form: `{email, code}` or `{email, password}`, whichever
+    the account uses. Answers with a session (`session_response`), or 403
+    `approval_pending` for a new account that waits for an administrator.
     """
     serializer = LoginVerifySerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
-    email = serializer.validated_data["email"]
     code = serializer.validated_data.get("code")
-    password = serializer.validated_data.get("password")
+    invalid = Response({"error": "invalid"}, status=status.HTTP_400_BAD_REQUEST)
 
-    user = User.objects.filter(email__iexact=email).first()
-    policy = signup_policy("email")
-    if user is None or sign_in_state(user, policy) == REFUSED:
-        return Response({"error": "invalid"}, status=status.HTTP_400_BAD_REQUEST)
+    user = User.objects.filter(email__iexact=serializer.validated_data["email"]).first()
+    if user is None or user.state in (User.WAITING, User.DEACTIVATED):
+        return invalid
+    if user.auth_method != (PASSWORD if code is None else PIN):
+        return Response({"error": "method_mismatch"}, status=status.HTTP_400_BAD_REQUEST)
+    if not is_on(user.auth_method):
+        return Response(METHOD_OFF, status=status.HTTP_403_FORBIDDEN)
 
     if code is not None:
-        if user.auth_method != "otp":
-            return Response({"error": "method_mismatch"}, status=status.HTTP_400_BAD_REQUEST)
         if not verify_otp(user, code):
-            return Response({"error": "invalid"}, status=status.HTTP_400_BAD_REQUEST)
-        state = settle_signup(user, policy)
-        if state == WAITING:
+            return invalid
+        state = finish_pin_registration(user)
+        if state == User.WAITING:
             return Response(APPROVAL_PENDING, status=status.HTTP_403_FORBIDDEN)
-        if state != ACTIVE:  # settled otherwise since the code was checked
-            return Response({"error": "invalid"}, status=status.HTTP_400_BAD_REQUEST)
-    else:
-        if user.auth_method != "password":
-            return Response({"error": "method_mismatch"}, status=status.HTTP_400_BAD_REQUEST)
-        if not user.is_active:  # only a code activates an unfinished sign-up
-            return Response({"error": "invalid"}, status=status.HTTP_400_BAD_REQUEST)
-        if is_login_locked(user):
-            return Response({"error": "locked"}, status=status.HTTP_429_TOO_MANY_REQUESTS)
-        if not user.check_password(password):
-            record_failed_login(user)
-            return Response({"error": "invalid"}, status=status.HTTP_400_BAD_REQUEST)
-        clear_failed_logins(user)
+        return session_response(user) if state == User.ACTIVE else invalid
 
+    if user.state != User.ACTIVE:
+        return invalid
+    if is_login_locked(user):
+        return Response({"error": "locked"}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+    if not user.check_password(serializer.validated_data["password"]):
+        record_failed_login(user)
+        return invalid
+    clear_failed_logins(user)
     return session_response(user)
 
 
@@ -384,7 +371,7 @@ def me(request):
 @permission_classes([IsAdminUser])
 def signup_request_list(request):
     """The accounts waiting for an administrator, oldest first."""
-    waiting = signup_requests().prefetch_related("external_identities")
+    waiting = signup_requests().select_related("external_identity")
     return Response(SignupRequestSerializer(waiting, many=True).data)
 
 

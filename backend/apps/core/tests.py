@@ -19,7 +19,7 @@ from rest_framework.views import APIView
 
 from apps.core import urls as core_urls
 from apps.core.exception_handler import exception_handler
-from apps.core.management.commands.seed import MAX_OTP_USERS_TO_WIPE
+from apps.core.management.commands.seed import MAX_REAL_USERS_TO_WIPE
 from apps.core.mixins import SharedWithMixin, parse_http_date
 from apps.core.permissions import IsOwner
 from apps.core.views import SeedView
@@ -34,7 +34,7 @@ from apps.routines.models import (
     StockConsumption,
     StockLot,
 )
-from apps.users.services import signup_requests
+from apps.users.accounts import signup_requests
 
 User = get_user_model()
 
@@ -729,18 +729,18 @@ class SeedRealDatabaseGuardTest(TestCase):
     """The command will not wipe what looks like real signups."""
 
     def test_refuses_above_the_limit_and_wipes_nothing(self):
-        _create_otp_users(MAX_OTP_USERS_TO_WIPE + 1)
+        _create_otp_users(MAX_REAL_USERS_TO_WIPE + 1)
         with self.assertRaisesMessage(CommandError, "looks like a real database"):
             call_command("seed", stdout=StringIO())
-        self.assertEqual(User.objects.filter(username__startswith="real").count(), MAX_OTP_USERS_TO_WIPE + 1)
+        self.assertEqual(User.objects.filter(username__startswith="real").count(), MAX_REAL_USERS_TO_WIPE + 1)
 
     def test_runs_at_the_limit(self):
-        _create_otp_users(MAX_OTP_USERS_TO_WIPE)
+        _create_otp_users(MAX_REAL_USERS_TO_WIPE)
         call_command("seed", stdout=StringIO())
         self.assertTrue(User.objects.filter(username="cibran").exists())
 
     def test_force_overrides_the_guard(self):
-        _create_otp_users(MAX_OTP_USERS_TO_WIPE + 1)
+        _create_otp_users(MAX_REAL_USERS_TO_WIPE + 1)
         call_command("seed", "--force", stdout=StringIO())
         self.assertTrue(User.objects.filter(username="cibran").exists())
 
@@ -818,10 +818,10 @@ class SeedEndpointTest(APITestCase):
 
     @override_settings(DEBUG=True)
     def test_view_answers_409_on_what_looks_like_a_real_database(self):
-        _create_otp_users(MAX_OTP_USERS_TO_WIPE + 1)
+        _create_otp_users(MAX_REAL_USERS_TO_WIPE + 1)
         response = SeedView.as_view()(APIRequestFactory().post("/api/internal/seed/"))
         self.assertEqual(response.status_code, 409)
-        self.assertEqual(User.objects.filter(auth_method="otp").count(), MAX_OTP_USERS_TO_WIPE + 1)
+        self.assertEqual(User.objects.filter(auth_method="otp").count(), MAX_REAL_USERS_TO_WIPE + 1)
 
     def test_legacy_endpoint_returns_404(self):
         """The old `/api/internal/e2e-seed/` path must no longer exist."""

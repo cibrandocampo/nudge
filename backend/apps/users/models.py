@@ -9,9 +9,7 @@ from django.utils.timezone import now as tz_now
 
 LANGUAGE_CHOICES = [("en", "English"), ("es", "Español"), ("gl", "Galego")]
 
-AUTH_METHOD_CHOICES = [("otp", "OTP"), ("password", "Password")]
-
-CODE_PURPOSE_CHOICES = [("login", "Login"), ("link", "Link an external identity")]
+AUTH_METHOD_CHOICES = [("sso", "SSO"), ("otp", "PIN"), ("password", "Password")]
 
 # Appearance, applied by the frontend on every device the user signs in to.
 # "system" follows the device's light/dark setting.
@@ -30,22 +28,19 @@ class User(AbstractUser):
     # Override AbstractUser's email field to be required + unique. Email is
     # now the primary user identifier for login (see auth_method below).
     email = models.EmailField(unique=True)
-    # 'otp'  — login by 6-digit code sent to email (self-signup default)
-    # 'password' — login by username + password (admins, or any user the
-    #              admin chose to create manually with a password)
-    # The two methods are orthogonal to is_staff: any user can have either.
+    # The only way this account signs in, administrators included:
+    # 'sso'      — with the identity provider (`external_identity`)
+    # 'otp'      — a PIN: a 6-digit code sent to the email
+    # 'password' — email and password
+    SSO, PIN, PASSWORD = "sso", "otp", "password"
     auth_method = models.CharField(
         max_length=10,
         choices=AUTH_METHOD_CHOICES,
         default="otp",
     )
-    # A self-signup whose first code has not been verified yet. It is what lets a
-    # login code activate the account: `is_active=False` alone means an admin
-    # deactivated it.
-    signup_pending = models.BooleanField(
-        default=False,
-        help_text="Signed up, first code not entered yet. That code activates the account; untick to block it.",
-    )
+    # An account that nobody has used yet: its first code has not been entered
+    # (PIN) or its password has not been set. See `state`.
+    signup_pending = models.BooleanField(default=False, editable=False)
     # A new account that has proved its email and waits for an administrator. It
     # is inactive until approved; rejecting it deletes it.
     approval_requested_at = models.DateTimeField(null=True, blank=True, editable=False)
@@ -88,6 +83,16 @@ class User(AbstractUser):
         verbose_name = "user"
         verbose_name_plural = "users"
 
+    ACTIVE, UNFINISHED, WAITING, DEACTIVATED = "active", "unfinished", "waiting", "deactivated"
+
+    @property
+    def state(self) -> str:
+        if self.is_active:
+            return self.ACTIVE
+        if self.approval_requested_at:
+            return self.WAITING
+        return self.UNFINISHED if self.signup_pending else self.DEACTIVATED
+
     @property
     def display_name(self) -> str:
         full = f"{self.first_name} {self.last_name}".strip()
@@ -114,6 +119,33 @@ class User(AbstractUser):
         return local_time >= start or local_time < end
 
 
+class SignInMethod(models.Model):
+    """What a sign-in method allows. A method with no row has the level in
+    `accounts.DEFAULT_LEVELS`."""
+
+    LEVELS = [
+        ("off", "Off"),
+        ("login", "Sign in"),
+        ("signup", "Register, and wait for an administrator"),
+        ("signup_access", "Register and enter"),
+    ]
+
+    method = models.CharField(max_length=10, choices=AUTH_METHOD_CHOICES, primary_key=True)
+    level = models.CharField(max_length=13, choices=LEVELS)
+
+    class Meta:
+        constraints = [
+            # Accounts with a password are created by an administrator.
+            models.CheckConstraint(
+                condition=~models.Q(method="password", level__in=["signup", "signup_access"]),
+                name="no_registration_with_password",
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.method}: {self.level}"
+
+
 class LoginCode(models.Model):
     """One-time 6-digit code emailed to a user for OTP login or signup
     verification. The plaintext is never persisted — only the SHA-256
@@ -122,8 +154,6 @@ class LoginCode(models.Model):
     """
 
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="login_codes")
-    # What the code was asked for; it is good for nothing else.
-    purpose = models.CharField(max_length=8, choices=CODE_PURPOSE_CHOICES, default="login")
     code_hash = models.CharField(max_length=64)
     created_at = models.DateTimeField(auto_now_add=True)
     expires_at = models.DateTimeField()
@@ -139,15 +169,12 @@ class LoginCode(models.Model):
 
 
 class ExternalIdentity(models.Model):
-    """The account of an identity provider (OIDC) linked to a user. The provider
-    is known by its issuer and the person by `subject`, while they come with the same
-    email (see `oidc.py`)."""
+    """Who an SSO account is for the identity provider: its issuer and, there,
+    `subject`."""
 
-    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="external_identities")
+    user = models.OneToOneField(User, on_delete=models.CASCADE, related_name="external_identity")
     issuer = models.CharField(max_length=255)
     subject = models.CharField(max_length=255)
-    # The one its code was sent to: with another, the identity is new again.
-    email = models.EmailField()
     username = models.CharField(max_length=255, blank=True)  # informative: shown to administrators
     created_at = models.DateTimeField(auto_now_add=True)
     last_login_at = models.DateTimeField(null=True, blank=True)

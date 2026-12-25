@@ -70,7 +70,7 @@ from apps.routines.models import (
     UserStockPin,
     set_user_stock_groups,
 )
-from apps.users.models import ExternalIdentity
+from apps.users.models import ExternalIdentity, SignInMethod
 
 User = get_user_model()
 
@@ -109,8 +109,8 @@ def _consumed(lot_number, expiry_date, quantity, serial_number=None):
     }
 
 
-# Demo users sign in with a password, so OTP accounts are real signups.
-MAX_OTP_USERS_TO_WIPE = 10
+# Demo users sign in with a password: accounts with another method are real people.
+MAX_REAL_USERS_TO_WIPE = 10
 
 
 class Command(BaseCommand):
@@ -127,6 +127,7 @@ class Command(BaseCommand):
 
         with transaction.atomic():
             self._wipe()
+            self._set_sign_in_methods()
             users = self._create_users()
             self._create_contacts(users)
             self._create_signup_requests()
@@ -148,10 +149,10 @@ class Command(BaseCommand):
         raise CommandError("seed refused to run: DEBUG is False and E2E_SEED_ALLOWED is not 'true'.")
 
     def _assert_not_real_database(self):
-        real_users = User.objects.filter(auth_method="otp").count()
-        if real_users > MAX_OTP_USERS_TO_WIPE:
+        real_users = User.objects.exclude(auth_method="password").count()
+        if real_users > MAX_REAL_USERS_TO_WIPE:
             raise CommandError(
-                f"Refusing to seed: {real_users} OTP users found, this looks like a real database. "
+                f"Refusing to seed: {real_users} users with a PIN or SSO found, this looks like a real database. "
                 "Pass --force to override."
             )
 
@@ -182,6 +183,14 @@ class Command(BaseCommand):
         IdempotencyRecord.objects.all().delete()
         # Preserve the admin superuser (created by `ensure_admin` at boot).
         User.objects.filter(is_superuser=False).delete()
+
+    # ── Sign-in methods ─────────────────────────────────────────────────────
+
+    def _set_sign_in_methods(self):
+        SignInMethod.objects.all().delete()
+        # Anybody can register with a PIN; with SSO, they wait for an administrator.
+        SignInMethod.objects.create(method=User.PIN, level="signup_access")
+        SignInMethod.objects.create(method=User.SSO, level="signup")
 
     # ── Users ───────────────────────────────────────────────────────────────
 
@@ -242,10 +251,11 @@ class Command(BaseCommand):
 
     def _create_signup_requests(self):
         # Two people wait for an administrator: one came from the dev stack's
-        # identity provider (so the account is linked already), one by email.
+        # identity provider, one by email.
         for username, hours, language in (("nerea", 3, "en"), ("xoan", 1, "gl")):
             user = User.objects.create_user(
                 username=username,
+                auth_method=User.SSO if username == "nerea" else User.PIN,
                 email=f"{username}@nudge.test",
                 first_name={"nerea": "Nerea", "xoan": "Xoán"}[username],
                 last_name="Castro",
@@ -255,7 +265,7 @@ class Command(BaseCommand):
             )
             if username == "nerea":
                 ExternalIdentity.objects.create(
-                    user=user, issuer="http://oidc:9000", subject=username, email=user.email, username=username
+                    user=user, issuer="http://oidc:9000", subject=username, username=username
                 )
 
     def _create_contacts(self, users):

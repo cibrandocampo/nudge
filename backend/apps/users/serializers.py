@@ -56,14 +56,11 @@ class UserSerializer(serializers.ModelSerializer):
 class SignupRequestSerializer(serializers.ModelSerializer):
     requested_at = serializers.DateTimeField(source="approval_requested_at")
     # The name in the identity provider, for those who came through it.
-    external_username = serializers.SerializerMethodField()
+    external_username = serializers.CharField(source="external_identity.username")
 
     class Meta:
         model = User
         fields = ["id", "email", "external_username", "requested_at"]
-
-    def get_external_username(self, obj):
-        return next((identity.username for identity in obj.external_identities.all()), "")
 
 
 class ContactSerializer(serializers.ModelSerializer):
@@ -106,10 +103,6 @@ class LoginVerifySerializer(serializers.Serializer):
             # Both or neither — caller must send exactly one.
             raise serializers.ValidationError(_("Send exactly one of 'code' or 'password'."))
         return attrs
-
-
-class LinkSerializer(serializers.Serializer):
-    code = serializers.CharField()
 
 
 class UserUpdateSerializer(serializers.ModelSerializer):

@@ -5,11 +5,11 @@ from .models import ExternalIdentity, User
 
 
 class ExternalIdentityInline(admin.TabularInline):
-    """Linked by signing in, never by hand; deleting one unlinks it."""
+    """Who an SSO account is for the identity provider."""
 
     model = ExternalIdentity
     extra = 0
-    fields = readonly_fields = ("issuer", "username", "subject", "email", "created_at", "last_login_at")
+    fields = readonly_fields = ("issuer", "username", "subject", "created_at", "last_login_at")
 
     def has_add_permission(self, request, obj=None):
         return False
@@ -23,7 +23,7 @@ class UserAdmin(BaseUserAdmin):
         (
             "Auth method",
             {
-                "fields": ("auth_method", "signup_pending"),
+                "fields": ("auth_method",),
                 "description": (
                     "OTP users log in with a 6-digit code emailed to them. "
                     "Password users log in with username + password. Admins "

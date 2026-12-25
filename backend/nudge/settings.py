@@ -291,22 +291,8 @@ EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD", default="")
 EMAIL_USE_TLS = env.bool("EMAIL_USE_TLS", default=True)
 DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", default="Nudge <noreply@nudge.local>")
 
-# ── Auth: self-signup gate ────────────────────────────────────────────────────
-# When False (default), /api/auth/login/start/ with an unknown email returns
-# 404 — only admin-created accounts can log in. When True, an unknown email
-# is auto-created with auth_method='otp' and is_active=False; verifying the
-# OTP from the welcome email activates the account.
-ALLOW_SELF_SIGNUP = env.bool("ALLOW_SELF_SIGNUP", default=False)
-
-# Who may open an account, per way in: `closed` (nobody), `approval` (an
-# administrator lets them in) or `open`. Unset, email sign-ups follow
-# ALLOW_SELF_SIGNUP and those from the identity provider follow the email policy.
-# Read through `services.signup_policy`.
-SIGNUP_POLICY = env("SIGNUP_POLICY", default="").strip().lower()
-OIDC_SIGNUP_POLICY = env("OIDC_SIGNUP_POLICY", default="").strip().lower()
-for _name, _policy in (("SIGNUP_POLICY", SIGNUP_POLICY), ("OIDC_SIGNUP_POLICY", OIDC_SIGNUP_POLICY)):
-    if _policy not in ("", "closed", "approval", "open"):
-        raise ImproperlyConfigured(f"{_name} must be closed, approval or open, not {_policy!r}.")
+# ── Auth: registration ────────────────────────────────────────────────────────
+# Who may sign in and register is in the database (`apps/users/accounts.py`).
 
 # Disposable / throwaway email blacklist for self-signup. Defaults to ON in
 # production (DEBUG=False) and OFF in dev. The bundled file in
@@ -326,7 +312,7 @@ DISPOSABLE_EMAIL_ALLOW_DOMAINS = env.list("DISPOSABLE_EMAIL_ALLOW_DOMAINS", defa
 NUDGE_SITE_URL = env("NUDGE_SITE_URL", default="")
 
 # ── Auth: identity provider (OpenID Connect) ──────────────────────────────────
-# The login screen offers it when the three are set. The provider must know
+# Signing in with SSO is possible when the three are set. The provider must know
 # `<NUDGE_SITE_URL>/api/auth/oidc/callback/` as the redirect URI.
 OIDC_DISCOVERY_URL = env("OIDC_DISCOVERY_URL", default="").strip()
 OIDC_CLIENT_ID = env("OIDC_CLIENT_ID", default="").strip()
@@ -462,6 +448,5 @@ if "test" in sys.argv:
     REGULATORY_FETCH_ENABLED = False
     PRODUCT_LOOKUP_ENABLED = False
 
-    # The sign-up policies are the test's to choose, whatever the .env says.
-    SIGNUP_POLICY = OIDC_SIGNUP_POLICY = ""
+    # The test's to choose, whatever the .env says.
     OIDC_ENABLED = False
