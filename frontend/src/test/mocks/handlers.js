@@ -179,6 +179,8 @@ export const handlers = [
 
   http.delete(`${BASE}/stock-groups/:id/`, () => new HttpResponse(null, { status: 204 })),
 
+  http.get(`${BASE}/auth/signup-requests/`, () => HttpResponse.json([])),
+
   http.get(`${BASE}/auth/contacts/`, () => HttpResponse.json([])),
 
   http.post(`${BASE}/auth/contacts/`, async ({ request }) => {

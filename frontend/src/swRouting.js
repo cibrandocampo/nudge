@@ -21,3 +21,18 @@ export function notificationTargetUrl(data, action) {
   if (typeof path === 'string' && path.startsWith('/') && !path.startsWith('//')) return path
   return '/'
 }
+
+/**
+ * Whether the service worker keeps a copy of this API answer. Not a page load
+ * (signing in with an external provider goes through `/api/`: the browser must
+ * follow those redirects itself), nor the sign-up requests, which carry other
+ * people's emails.
+ */
+export function isCacheableApiRequest({ url, request }) {
+  return (
+    request.method === 'GET' &&
+    request.mode !== 'navigate' &&
+    url.pathname.startsWith('/api/') &&
+    !url.pathname.startsWith('/api/auth/signup-requests/')
+  )
+}

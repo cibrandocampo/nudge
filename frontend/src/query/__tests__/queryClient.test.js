@@ -53,6 +53,14 @@ describe('queryClient', () => {
     expect((await saved(second, new Error('other'))).queries).toHaveLength(0)
   })
 
+  it("never saves the sign-up requests: they are other people's emails", () => {
+    const client = new QueryClient()
+    client.setQueryData(['signup-requests'], [{ id: 1, email: 'ana@example.com' }])
+    client.setQueryData(['contacts'], [])
+    const saved = dehydrate(client, persistOptions.dehydrateOptions).queries
+    expect(saved.map((query) => query.queryKey)).toEqual([['contacts']])
+  })
+
   it('does not retry when the query says it is no use', () => {
     expect(queryClient.getDefaultOptions().queries.retry(0, { noRetry: true })).toBe(false)
   })

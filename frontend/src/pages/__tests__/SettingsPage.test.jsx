@@ -118,6 +118,22 @@ describe('SettingsPage', () => {
     expect(screen.queryByText('jdoe')).not.toBeInTheDocument()
   })
 
+  it.each([
+    [[], 'No requests'],
+    [[{ id: 1 }], '1 person is waiting'],
+  ])('takes an administrator to the access requests (%j)', async (requests, text) => {
+    server.use(http.get('http://localhost/api/auth/signup-requests/', () => HttpResponse.json(requests)))
+    renderWithProviders(<SettingsPage />, { auth: { user: { id: 1, email: 'boss@example.com', is_staff: true } } })
+    expect(await screen.findByText(text)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Review requests' })).toHaveAttribute('href', '/settings/requests')
+  })
+
+  it('says nothing of access requests to anyone else', async () => {
+    renderWithProviders(<SettingsPage />)
+    await screen.findByText('No contacts yet')
+    expect(screen.queryByText('Access requests')).toBeNull()
+  })
+
   it('renders language buttons', async () => {
     renderWithProviders(<SettingsPage />)
     expect(await screen.findByText('English')).toBeInTheDocument()

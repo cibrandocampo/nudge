@@ -164,7 +164,9 @@ export const persistOptions = {
   // copy (`fromCache`, contexts/AuthContext.jsx) is in error with its data good: dropping it
   // would leave the next reopen with that older copy alone (#250).
   dehydrateOptions: {
+    // The sign-up requests carry other people's emails: they never stay on the device.
     shouldDehydrateQuery: (query) =>
-      defaultShouldDehydrateQuery(query) || Boolean(query.state.data && query.state.error?.fromCache),
+      query.queryKey[0] !== 'signup-requests' &&
+      (defaultShouldDehydrateQuery(query) || Boolean(query.state.data && query.state.error?.fromCache)),
   },
 }

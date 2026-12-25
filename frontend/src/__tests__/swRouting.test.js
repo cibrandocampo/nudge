@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { notificationTargetUrl } from '../swRouting'
+import { isCacheableApiRequest, notificationTargetUrl } from '../swRouting'
 
 describe('notificationTargetUrl', () => {
   it('opens a routine, as before', () => {
@@ -36,5 +36,28 @@ describe('notificationTargetUrl', () => {
     expect(notificationTargetUrl(undefined)).toBe('/')
     expect(notificationTargetUrl({}, 'mark-done')).toBe('/')
     expect(notificationTargetUrl({ path: 42 })).toBe('/')
+  })
+})
+
+describe('isCacheableApiRequest', () => {
+  const ask = (path, { method = 'GET', mode = 'cors' } = {}) =>
+    isCacheableApiRequest({ url: new URL(path, 'http://localhost'), request: { method, mode } })
+
+  it('keeps the answers the app reads offline', () => {
+    expect(ask('/api/routines/')).toBe(true)
+    expect(ask('/api/auth/me/')).toBe(true)
+  })
+
+  it('leaves out writes and other paths', () => {
+    expect(ask('/api/routines/', { method: 'POST' })).toBe(false)
+    expect(ask('/icons/badge.svg')).toBe(false)
+  })
+
+  it('leaves page loads to the browser: signing in redirects through the API', () => {
+    expect(ask('/api/auth/oidc/start/', { mode: 'navigate' })).toBe(false)
+  })
+
+  it('never keeps the sign-up requests', () => {
+    expect(ask('/api/auth/signup-requests/')).toBe(false)
   })
 })

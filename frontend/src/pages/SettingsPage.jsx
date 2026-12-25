@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useLocation, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { Info } from 'lucide-react'
 import { api } from '../api/client'
@@ -13,6 +13,7 @@ import { useUpdateMe } from '../hooks/mutations/useUpdateMe'
 import { notifyPushChanged, usePushStatus } from '../hooks/usePushStatus'
 import { useEditMode } from '../hooks/useEditMode'
 import { useServerReachable } from '../hooks/useServerReachable'
+import { useSignupRequests } from '../hooks/useSignupRequests'
 import AlertBanner from '../components/AlertBanner'
 import ChangePasswordModal from '../components/ChangePasswordModal'
 import Combobox from '../components/Combobox'
@@ -381,6 +382,8 @@ export default function SettingsPage() {
         </div>
       </Section>
 
+      {user?.is_staff && <SignupRequestsSection />}
+
       <Section
         title={t('settings.contacts')}
         action={
@@ -628,6 +631,23 @@ export default function SettingsPage() {
       {showPwModal && <ChangePasswordModal onClose={() => setShowPwModal(false)} />}
       <p className={s.appVersion}>{import.meta.env.VITE_APP_VERSION ?? 'dev'}</p>
     </div>
+  )
+}
+
+function SignupRequestsSection() {
+  const { t } = useTranslation()
+  const { data: requests } = useSignupRequests()
+  return (
+    <Section title={t('signupRequests.title')}>
+      {requests && (
+        <p className={forms.helpText}>
+          {requests.length > 0 ? t('signupRequests.waiting', { count: requests.length }) : t('signupRequests.empty')}
+        </p>
+      )}
+      <Link to="/settings/requests" className={cx(buttons.btn, requests?.length ? buttons.primary : buttons.secondary)}>
+        {t('signupRequests.review')}
+      </Link>
+    </Section>
   )
 }
 

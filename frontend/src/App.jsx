@@ -20,6 +20,7 @@ import RoutineFormPage from './pages/RoutineFormPage'
 import HistoryPage from './pages/HistoryPage'
 import InventoryPage from './pages/InventoryPage'
 import SettingsPage from './pages/SettingsPage'
+import SignupRequestsPage from './pages/SignupRequestsPage'
 import StockDetailPage from './pages/StockDetailPage'
 import StockFormPage from './pages/StockFormPage'
 import StockGroupsPage from './pages/StockGroupsPage'
@@ -75,6 +76,14 @@ export default function App() {
                         element={
                           <OfflineRouteGuard key="settings">
                             <SettingsPage />
+                          </OfflineRouteGuard>
+                        }
+                      />
+                      <Route
+                        path="/settings/requests"
+                        element={
+                          <OfflineRouteGuard key="signup-requests">
+                            <SignupRequestsPage />
                           </OfflineRouteGuard>
                         }
                       />
