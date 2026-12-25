@@ -29,6 +29,10 @@ const defaultAuth = {
   loading: false,
   isNewUser: false,
   allowSelfSignup: null,
+  ssoName: null,
+  ssoResult: null,
+  clearSsoResult: vi.fn(),
+  loginLink: vi.fn().mockResolvedValue({ is_new: false }),
 }
 
 /**

@@ -3,12 +3,28 @@ import { Navigate, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useAuth } from '../contexts/AuthContext'
 import PasswordInput from '../components/PasswordInput'
+import Spinner from '../components/Spinner'
+import { useServerReachable } from '../hooks/useServerReachable'
+import cx from '../utils/cx'
 import { shouldAutoFocus, showInvalid } from '../utils/forms'
+import { markSsoTrip, SSO_START_URL } from '../utils/sso'
+import buttons from '../styles/buttons.module.css'
 import forms from '../styles/forms.module.css'
 import layout from '../styles/layout.module.css'
 import s from './LoginPage.module.css'
 
 const RESEND_COOLDOWN_SECONDS = 30
+
+// What to say when the identity provider did not let the person in; the email
+// form stays there as the other way.
+const SSO_NOTICES = {
+  unavailable: 'login.sso.unavailable',
+  denied: 'login.sso.denied',
+  no_email: 'login.sso.noEmail',
+  limited: 'login.rateLimited',
+  expired: 'login.sso.expired',
+  offline: 'login.sso.offline',
+}
 
 // Two-step wizard for /login. A third step ("name") is shown only for
 // newly-created users so they can fill in first/last name before
@@ -17,11 +33,24 @@ const RESEND_COOLDOWN_SECONDS = 30
 // a protected route — `isNewUser` then jumps the wizard straight to
 // step 3 on mount.
 export default function LoginPage() {
-  const { user, loginStart, loginVerify, completeProfile, isNewUser, allowSelfSignup } = useAuth()
+  const {
+    user,
+    loginStart,
+    loginVerify,
+    loginLink,
+    completeProfile,
+    isNewUser,
+    allowSelfSignup,
+    ssoName,
+    ssoResult,
+    clearSsoResult,
+  } = useAuth()
+  const reachable = useServerReachable()
   const navigate = useNavigate()
   const { t } = useTranslation()
 
-  const [step, setStep] = useState('email') // 'email' | 'otp' | 'password' | 'name'
+  const [step, setStep] = useState('email') // 'email' | 'otp' | 'ssoCode' | 'waiting' | 'password' | 'name'
+  const [ssoNotice, setSsoNotice] = useState(null)
   const [email, setEmail] = useState('')
   const [code, setCode] = useState('')
   const [password, setPassword] = useState('')
@@ -46,6 +75,15 @@ export default function LoginPage() {
     if (isNewUser) setStep('name')
   }, [isNewUser])
 
+  // Back from the identity provider (`done` finishes by itself, AuthContext).
+  useEffect(() => {
+    if (!ssoResult || ssoResult === 'done') return
+    if (ssoResult === 'code') setStep('ssoCode')
+    else if (ssoResult === 'pending') setStep('waiting')
+    else setSsoNotice(ssoResult)
+    clearSsoResult()
+  }, [ssoResult, clearSsoResult])
+
   // Resend cooldown ticker — only active during the OTP step.
   useEffect(() => {
     if (step !== 'otp' || resendCooldown === 0) return
@@ -58,6 +96,7 @@ export default function LoginPage() {
     setPassword('')
     setError('')
     setInfo('')
+    setSsoNotice(null)
   }
 
   const goBackToEmail = () => {
@@ -69,6 +108,7 @@ export default function LoginPage() {
     e.preventDefault()
     setError('')
     setInfo('')
+    setSsoNotice(null)
     setLoading(true)
     try {
       const { method } = await loginStart(email)
@@ -76,6 +116,7 @@ export default function LoginPage() {
       setStep(method === 'password' ? 'password' : 'otp')
     } catch (err) {
       if (err?.message === 'user_not_found') failOnField(t('login.errorUserNotFound'))
+      else if (err?.message === 'approval_pending') setStep('waiting')
       else if (err?.message === 'disposable_email') failOnField(t('login.errorDisposableEmail'))
       else if (err?.status === 429) setError(t('login.rateLimited'))
       else setError(t('login.error'))
@@ -84,8 +125,18 @@ export default function LoginPage() {
     }
   }
 
+  const handleSsoClick = (e) => {
+    if (reachable) {
+      markSsoTrip()
+      return
+    }
+    // The page would leave for an error screen.
+    e.preventDefault()
+    setSsoNotice('offline')
+  }
+
   const finishLogin = async (payload) => {
-    const { is_new } = await loginVerify(email, payload)
+    const { is_new } = await (step === 'ssoCode' ? loginLink(payload.code) : loginVerify(email, payload))
     if (is_new) {
       setStep('name')
     } else {
@@ -104,7 +155,11 @@ export default function LoginPage() {
     try {
       await finishLogin({ code: codeValue })
     } catch (err) {
-      if (err?.status === 429) setError(t('login.rateLimited'))
+      if (err?.message === 'approval_pending') setStep('waiting')
+      else if (err?.message === 'expired') {
+        goBackToEmail()
+        setSsoNotice('expired')
+      } else if (err?.status === 429) setError(t('login.rateLimited'))
       else failOnField(t('login.codeInvalid'))
     } finally {
       setLoading(false)
@@ -177,19 +232,33 @@ export default function LoginPage() {
   // straight home. A new user without a name stays, for the name step.
   if (user && !isNewUser) return <Navigate to="/" replace />
 
+  const ssoLabel = ssoName ?? 'SSO' // until the server says its name
+
   return (
     <div className={s.page}>
       <div className={s.card}>
         <img src="/icons/source.svg" alt="Nudge" className={s.logoImg} />
         <p className={s.tagline}>{t('login.tagline')}</p>
 
-        {step === 'email' && (
+        {ssoResult === 'done' && (
+          <div role="status">
+            <h1 className={s.stepTitle}>{t('login.sso.finishing')}</h1>
+            <Spinner />
+          </div>
+        )}
+
+        {step === 'email' && ssoResult !== 'done' && (
           <form ref={formRef} onSubmit={handleEmailSubmit} className={s.form}>
             {allowSelfSignup === true && <h1 className={s.stepTitle}>{t('login.signInOrRegister')}</h1>}
             {allowSelfSignup === false && <h1 className={s.stepTitle}>{t('login.signIn')}</h1>}
             {/* Until the auth config arrives (or if it never does), the screen
                 still has its h1 (#169), unseen so the title does not flicker. */}
             {allowSelfSignup == null && <h1 className={layout.srOnly}>{t('login.signIn')}</h1>}
+            {ssoNotice && (
+              <p className={s.notice} role="alert">
+                {t(SSO_NOTICES[ssoNotice] ?? 'login.sso.failed', { name: ssoLabel })}
+              </p>
+            )}
             <input
               className={forms.input}
               type="email"
@@ -208,13 +277,33 @@ export default function LoginPage() {
             <button className={s.btn} type="submit" disabled={loading}>
               {loading ? t('login.submitting') : t('login.continue')}
             </button>
+            {ssoName && (
+              <>
+                <p className={s.separator}>{t('login.sso.or')}</p>
+                <a className={cx(buttons.btn, buttons.secondary, s.sso)} href={SSO_START_URL} onClick={handleSsoClick}>
+                  {t('login.sso.signIn', { name: ssoName })}
+                </a>
+              </>
+            )}
           </form>
         )}
 
-        {step === 'otp' && (
+        {step === 'waiting' && (
+          <div className={s.form}>
+            <h1 className={s.stepTitle}>{t('login.waiting')}</h1>
+            <p className={forms.helpText}>{t('login.waitingHint')}</p>
+            <button type="button" className={s.linkBtn} onClick={goBackToEmail}>
+              {t('login.back')}
+            </button>
+          </div>
+        )}
+
+        {(step === 'otp' || step === 'ssoCode') && (
           <form ref={formRef} onSubmit={handleOtpSubmit} className={s.form}>
             <h1 className={s.stepTitle}>{t('login.checkEmail')}</h1>
-            <p className={forms.helpText}>{t('login.checkEmailHint', { email })}</p>
+            <p className={forms.helpText}>
+              {step === 'otp' ? t('login.checkEmailHint', { email }) : t('login.sso.codeHint', { name: ssoLabel })}
+            </p>
             <div className={s.otpWrap}>
               <input
                 className={s.otpHiddenInput}
@@ -254,9 +343,12 @@ export default function LoginPage() {
             <button className={s.btn} type="submit" disabled={loading || code.length !== 6}>
               {loading ? t('login.submitting') : t('login.verify')}
             </button>
-            <button type="button" className={s.linkBtn} onClick={handleResend} disabled={resendCooldown > 0}>
-              {resendCooldown > 0 ? t('login.resendIn', { seconds: resendCooldown }) : t('login.resend')}
-            </button>
+            {/* A link code is asked for by signing in with the provider again. */}
+            {step === 'otp' && (
+              <button type="button" className={s.linkBtn} onClick={handleResend} disabled={resendCooldown > 0}>
+                {resendCooldown > 0 ? t('login.resendIn', { seconds: resendCooldown }) : t('login.resend')}
+              </button>
+            )}
             <button type="button" className={s.linkBtn} onClick={goBackToEmail}>
               {t('login.back')}
             </button>

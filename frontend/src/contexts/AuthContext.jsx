@@ -22,6 +22,7 @@ import { forceSync } from '../offline/sync'
 import { persister } from '../query/queryClient'
 import { clearApiCache } from '../swCacheFallback'
 import { unsubscribeFromPush } from '../utils/push'
+import { forgetSsoTrip, readSsoResult } from '../utils/sso'
 
 export const AuthContext = createContext(null)
 
@@ -78,6 +79,11 @@ export function AuthProvider({ children }) {
   // offline, the persisted user stands in for it); none: signed out.
   const [session, setSession] = useState('checking')
   const restoring = useIsRestoring()
+  // How a trip to the identity provider ended, until the login screen has told
+  // it. `done` stays while the session it left in the cookie is picked up.
+  const [arrival] = useState(readSsoResult)
+  const [ssoResult, setSsoResult] = useState(arrival)
+  useEffect(forgetSsoTrip, [])
 
   // The server ended the session (refresh refused with 401): drop the user and
   // their data; ProtectedRoute sends them to the login screen. The queued writes
@@ -117,6 +123,16 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     // The persisted user first: `fetchMe` needs to know whether there is one.
     if (restoring) return
+    const fromSso = arrival === 'done'
+    if (fromSso) {
+      // A new session, whoever was here before. Before the check below, which
+      // would revoke it.
+      localStorage.removeItem(SIGNED_OUT_KEY)
+      dropLegacySession()
+      clearApiCache()
+      queryClient.setQueryData(['me'], null)
+      dropUserQueries(queryClient)
+    }
     if (localStorage.getItem(SIGNED_OUT_KEY)) {
       clearApiCache()
       revokeOnServer()
@@ -137,14 +153,20 @@ export function AuthProvider({ children }) {
     // `networkMode: 'always'`: the boot must not wait for the server to answer
     // (offline/reachability.js pauses the other queries while it does not).
     const loadMe = () =>
-      queryClient.fetchQuery({ queryKey: ['me'], queryFn: fetchMe, networkMode: 'always' }).catch(() => {})
+      queryClient
+        // The null just written above is not an answer: ask.
+        .fetchQuery({ queryKey: ['me'], queryFn: fetchMe, networkMode: 'always', ...(fromSso && { staleTime: 0 }) })
+        .catch(() => {})
     refreshSession()
       .then(loadMe)
       .then(activate)
       .catch((err) => {
-        if (!(err instanceof SessionEndedError)) loadMe().then(activate)
+        if (!(err instanceof SessionEndedError)) return loadMe().then(activate)
       })
-  }, [queryClient, restoring])
+      .then(() => {
+        if (fromSso) setSsoResult(queryClient.getQueryData(['me']) ? null : 'failed')
+      })
+  }, [queryClient, restoring, arrival])
 
   const query = useQuery({ queryKey: ['me'], queryFn: fetchMe, enabled: session === 'active', networkMode: 'always' })
 
@@ -171,6 +193,8 @@ export function AuthProvider({ children }) {
   // copy at all while loading instead of flickering between the two
   // alternatives.
   const allowSelfSignup = configQuery.data?.allow_self_signup ?? null
+  // The identity provider's name, or null when there is none to sign in with.
+  const ssoName = configQuery.data?.sso_name ?? null
 
   // `data` survives a failed refetch when the persister rehydrated it
   // from IndexedDB, so reopening the PWA offline still exposes the last
@@ -206,7 +230,8 @@ export function AuthProvider({ children }) {
   // Step 1 of the email-OTP flow. Returns `{ method: 'otp' | 'password' }`.
   // Throws `Error('user_not_found')` on 404 (self-signup disabled), or
   // `Error('disposable_email')` when self-signup tried to register from a
-  // throwaway provider (yopmail, mailinator, …).
+  // throwaway provider (yopmail, mailinator, …), or `Error('approval_pending')`
+  // when the account waits for an administrator.
   const loginStart = async (email) => {
     const res = await fetch(`${BASE_URL}/auth/login/start/`, {
       method: 'POST',
@@ -214,6 +239,7 @@ export function AuthProvider({ children }) {
       body: JSON.stringify({ email }),
     })
     if (res.status === 404) throw new Error('user_not_found')
+    if (res.status === 403) throw new Error('approval_pending')
     if (res.status === 400) {
       const body = await res.json().catch(() => ({}))
       if (body?.error === 'disposable_email') throw new Error('disposable_email')
@@ -232,15 +258,23 @@ export function AuthProvider({ children }) {
   // Step 2. `payload` is either `{ code }` (OTP user) or `{ password }`
   // (password user). On success persists tokens, primes the `me` cache,
   // and resolves with `{ is_new }` so the caller can route to the
-  // onboarding step when appropriate.
-  const loginVerify = async (email, payload) => {
-    const res = await fetch(`${BASE_URL}/auth/login/verify/`, {
+  // onboarding step when appropriate. Throws `Error('approval_pending')` when a
+  // new account has to wait for an administrator.
+  const loginVerify = (email, payload) => signInWith('/auth/login/verify/', { email, ...payload })
+
+  // The same for the code that links the identity provider's account; which one
+  // it is travels in a cookie. Throws `Error('expired')` when that is gone.
+  const loginLink = (code) => signInWith('/auth/oidc/link/', { code })
+
+  const signInWith = async (path, payload) => {
+    const res = await fetch(`${BASE_URL}${path}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, ...payload }),
+      body: JSON.stringify(payload),
     })
     if (!res.ok) {
-      const err = new Error('login_verify_failed')
+      const { error } = await res.json().catch(() => ({}))
+      const err = new Error(['approval_pending', 'expired'].includes(error) ? error : 'login_verify_failed')
       err.status = res.status
       throw err
     }
@@ -322,8 +356,12 @@ export function AuthProvider({ children }) {
         loading,
         isNewUser,
         allowSelfSignup,
+        ssoName,
+        ssoResult,
+        clearSsoResult: () => setSsoResult(null),
         loginStart,
         loginVerify,
+        loginLink,
         completeProfile,
         logout,
         pendingChangesCount,
