@@ -4,7 +4,7 @@ import { renderHook, act, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enqueue, list } from '../../offline/queue'
-import { persister } from '../../query/queryClient'
+import { persister, queryClient } from '../../query/queryClient'
 import { server } from '../../test/mocks/server'
 import { mockUser } from '../../test/mocks/handlers'
 import { api, ENDED_USER_KEY, getAccessToken, setAccessToken, SIGNED_OUT_KEY } from '../../api/client'
@@ -592,6 +592,23 @@ describe('AuthContext', () => {
     })
 
     expect(await list()).toEqual([])
+  })
+
+  it('knows at once that nobody is signed in with nothing saved and no server', async () => {
+    let asked = 0
+    server.use(
+      http.post(`${BASE}/auth/refresh/`, () => HttpResponse.error()),
+      http.get(`${BASE}/auth/me/`, () => {
+        asked += 1
+        return HttpResponse.error()
+      }),
+    )
+    // With the app's own retries, which take seconds.
+    const appClient = new QueryClient({ defaultOptions: queryClient.getDefaultOptions() })
+    const { result } = renderHook(() => useAuth(), { wrapper: createWrapper(appClient) })
+    await waitFor(() => expect(result.current.loading).toBe(false), { timeout: 900 })
+    expect(result.current.user).toBeNull()
+    expect(asked).toBeLessThanOrEqual(2)
   })
 
   // The service worker's copies of the API's answers go with the session.

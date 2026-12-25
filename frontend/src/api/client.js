@@ -30,8 +30,9 @@ export const ENDED_USER_KEY = 'nudge_session_ended'
 // script injected into the page cannot read a token that outlives the page.
 let accessToken = null
 let refreshing = null
-// Bumped when this tab's session ends (sign-out, here or in another tab): a
-// refresh that started before must not bring the session back.
+// Bumped when this tab's session ends (sign-out, here or in another tab, or the
+// server refusing the refresh): a refresh that started before must not bring the
+// session back, nor a request be sent again with the next one.
 let epoch = 0
 let sessionEndHandler = () => {}
 
@@ -117,7 +118,7 @@ async function refreshOnce() {
     return access
   }
   if (res.status === 401) {
-    accessToken = null
+    endLocalSession()
     dropLegacySession()
     throw new SessionEndedError()
   }
@@ -152,6 +153,7 @@ export function refreshSession() {
 async function request(path, options = {}, retry = true) {
   const method = (options.method || 'GET').toUpperCase()
   const token = accessToken
+  const startEpoch = epoch
 
   const headers = {
     'Content-Type': 'application/json',
@@ -240,6 +242,8 @@ async function request(path, options = {}, retry = true) {
   // the login screen and the caller gets this 401; an offline or temporary
   // refresh failure propagates and the session stays.
   if (res.status === 401 && retry) {
+    // Its session is over, and whoever signed in since is not its user.
+    if (epoch !== startEpoch) return res
     try {
       await refreshSession()
     } catch (err) {

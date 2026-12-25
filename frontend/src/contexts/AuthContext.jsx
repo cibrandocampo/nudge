@@ -15,6 +15,7 @@ import {
   SIGNED_OUT_KEY,
   withRefreshLock,
 } from '../api/client'
+import { OfflineError } from '../api/errors'
 import { FROM_CACHE_HEADER } from '../swCacheFallback'
 import { clear as clearQueue, list as listQueue } from '../offline/queue'
 import { forceSync } from '../offline/sync'
@@ -25,7 +26,12 @@ import { unsubscribeFromPush } from '../utils/push'
 export const AuthContext = createContext(null)
 
 async function fetchMe({ client, queryKey }) {
-  const res = await api.get('/auth/me/')
+  const res = await api.get('/auth/me/').catch((err) => {
+    // Nothing saved and no server: nobody is signed in as far as this device can tell. Retrying
+    // only holds the login screen back; the query runs again when the server answers.
+    if (err instanceof OfflineError && !client.getQueryData(queryKey)) err.noRetry = true
+    throw err
+  })
   if (!res.ok) {
     const err = new Error(`GET /auth/me/ failed (${res.status})`)
     err.status = res.status
