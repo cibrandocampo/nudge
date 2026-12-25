@@ -55,6 +55,32 @@ services:
     networks:
       - nudge_net
 
+  # A fake NAS to sign in with (dev/oidc_provider/server.py). The browser uses the
+  # host port, the backend the service name.
+  oidc:
+    build:
+      context: ..
+      dockerfile: dev/Dockerfile.backend
+    entrypoint: ["python", "-u", "/oidc/server.py"]
+    environment:
+      OIDC_CLIENT_ID: "nudge-dev"
+      OIDC_CLIENT_SECRET: "nudge-dev-secret"
+      PUBLIC_URL: "http://localhost:19000"
+      INTERNAL_URL: "http://oidc:9000"
+      REDIRECT_URIS: "http://localhost:15173/api/auth/oidc/callback/"
+    volumes:
+      - ./oidc_provider:/oidc:ro
+    ports:
+      - "127.0.0.1:19000:9000"
+    networks:
+      - nudge_net
+    init: true
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:9000/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
   backend:
     build:
       context: ..
@@ -87,6 +113,12 @@ services:
       # path is reachable without extra setup. Override to `False` in `.env`
       # if you want to test the admin-only login flow locally.
       ALLOW_SELF_SIGNUP: "${ALLOW_SELF_SIGNUP:-True}"
+      # Fixed, not read from .env: a real NAS set there is for production, and the
+      # E2E suite must never reach it.
+      NUDGE_SITE_URL: "http://localhost:15173"
+      OIDC_DISCOVERY_URL: "http://oidc:9000/.well-known/openid-configuration"
+      OIDC_CLIENT_ID: "nudge-dev"
+      OIDC_CLIENT_SECRET: "nudge-dev-secret"
     volumes:
       - ../backend:/app
     ports:
