@@ -110,6 +110,9 @@ them.
   `pyproject.toml`). pytest is not installed; older task files (T09x) wrote
   `coverage run -m pytest`, which fails. The suite prints seed output after its summary: grep
   `^Ran |^OK|^FAILED` from the full output, never `tail`.
+- **`manage.py test --parallel` hangs** on Python 3.14 (Django 5.2 does not set up its `forkserver`
+  workers: "Apps aren't loaded yet", then it waits for ever). To split the suite, run separate
+  `manage.py test <labels>` processes, each with its own database name in `DATABASE_URL`.
 - **Never hardcode calendar dates for lot expiries in tests**: use `date.today() + timedelta(...)`.
   T124 found `StockConsumeLotsMethodTests` passing only because its "2026-06-01" lot had silently
   expired.

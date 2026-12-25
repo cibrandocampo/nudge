@@ -37,6 +37,13 @@ class User(AbstractUser):
         choices=AUTH_METHOD_CHOICES,
         default="otp",
     )
+    # A self-signup whose first code has not been verified yet. It is what lets a
+    # login code activate the account: `is_active=False` alone means an admin
+    # deactivated it.
+    signup_pending = models.BooleanField(
+        default=False,
+        help_text="Signed up, first code not entered yet. That code activates the account; untick to block it.",
+    )
     language = models.CharField(
         max_length=2,
         choices=LANGUAGE_CHOICES,
@@ -80,6 +87,10 @@ class User(AbstractUser):
     def display_name(self) -> str:
         full = f"{self.first_name} {self.last_name}".strip()
         return full or self.email
+
+    @property
+    def can_start_login(self) -> bool:
+        return self.is_active or self.signup_pending
 
     def __str__(self):
         return self.display_name
