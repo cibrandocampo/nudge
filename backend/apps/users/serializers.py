@@ -53,6 +53,19 @@ class UserSerializer(serializers.ModelSerializer):
         return data
 
 
+class SignupRequestSerializer(serializers.ModelSerializer):
+    requested_at = serializers.DateTimeField(source="approval_requested_at")
+    # The name in the identity provider, for those who came through it.
+    external_username = serializers.SerializerMethodField()
+
+    class Meta:
+        model = User
+        fields = ["id", "email", "external_username", "requested_at"]
+
+    def get_external_username(self, obj):
+        return next((identity.username for identity in obj.external_identities.all()), "")
+
+
 class ContactSerializer(serializers.ModelSerializer):
     # `email` replaces `username` as the visible identifier — the frontend
     # phase-out of `username` (T197) renders display_name (first+last name,

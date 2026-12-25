@@ -8,7 +8,7 @@ from django.views.decorators.csrf import csrf_exempt
 from rest_framework import status
 from rest_framework.decorators import api_view, authentication_classes, permission_classes, throttle_classes
 from rest_framework.exceptions import AuthenticationFailed, ParseError
-from rest_framework.permissions import AllowAny
+from rest_framework.permissions import AllowAny, IsAdminUser
 from rest_framework.response import Response
 from rest_framework_simplejwt.exceptions import InvalidToken, TokenError
 from rest_framework_simplejwt.tokens import AccessToken, RefreshToken
@@ -36,16 +36,26 @@ from .serializers import (
     LoginStartSerializer,
     LoginVerifySerializer,
     SafeTokenRefreshSerializer,
+    SignupRequestSerializer,
     UserSerializer,
     UserUpdateSerializer,
 )
 from .services import (
+    ACTIVE,
+    REFUSED,
+    WAITING,
+    approve_signup,
     clear_failed_logins,
     create_signup_user,
     is_login_locked,
     issue_otp,
     record_failed_login,
+    reject_signup,
     resolve_lang,
+    settle_signup,
+    sign_in_state,
+    signup_policy,
+    signup_requests,
     verify_otp,
 )
 from .throttles import (
@@ -66,7 +76,10 @@ def auth_config(request):
     "Sign in or register"). Kept intentionally small — only knobs the
     pre-login UI must know about belong here.
     """
-    return Response({"allow_self_signup": settings.ALLOW_SELF_SIGNUP})
+    return Response({"allow_self_signup": signup_policy("email") != "closed"})
+
+
+APPROVAL_PENDING = {"error": "approval_pending"}
 
 
 @csrf_exempt
@@ -98,7 +111,8 @@ def login_start(request):
 
     Response shape: ``{"method": "otp" | "password"}`` (200) or
     ``{"error": "user_not_found"}`` (404) when self-signup is disabled or
-    the account is deactivated.
+    the account is deactivated, or ``{"error": "approval_pending"}`` (403)
+    when it waits for an administrator.
     """
     serializer = LoginStartSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
@@ -106,9 +120,13 @@ def login_start(request):
 
     user = User.objects.filter(email__iexact=email).first()
 
+    state = sign_in_state(user, signup_policy("email"))
+    if state == REFUSED:
+        return Response({"error": "user_not_found"}, status=status.HTTP_404_NOT_FOUND)
+    if state == WAITING:
+        return Response(APPROVAL_PENDING, status=status.HTTP_403_FORBIDDEN)
+
     if user is None:
-        if not settings.ALLOW_SELF_SIGNUP:
-            return Response({"error": "user_not_found"}, status=status.HTTP_404_NOT_FOUND)
         # Reject self-signup from throwaway / disposable mailbox services.
         # Only applied to NEW signups — existing users with such an email
         # are not blocked retroactively. Gated by BLOCK_DISPOSABLE_EMAIL
@@ -116,12 +134,9 @@ def login_start(request):
         if settings.BLOCK_DISPOSABLE_EMAIL and is_disposable_email(email):
             return Response({"error": "disposable_email"}, status=status.HTTP_400_BAD_REQUEST)
         lang = resolve_lang(request)
-        user = create_signup_user(email)
+        user = create_signup_user(email, lang)
         issue_otp(user, is_signup=True, lang=lang)
         return Response({"method": "otp"})
-
-    if not user.can_start_login:
-        return Response({"error": "user_not_found"}, status=status.HTTP_404_NOT_FOUND)
 
     if user.auth_method == "password":
         return Response({"method": "password"})
@@ -139,7 +154,9 @@ def login_verify(request):
     """Step 2 of the email-OTP flow. Accepts ``{email, code}`` for OTP
     users or ``{email, password}`` for password users, and on success
     issues an access + refresh JWT pair plus an ``is_new`` flag the
-    frontend uses to decide whether to ask for first/last name.
+    frontend uses to decide whether to ask for first/last name. A new
+    account may have to wait for an administrator instead: 403
+    ``{"error": "approval_pending"}`` and no session.
     """
     serializer = LoginVerifySerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
@@ -148,7 +165,8 @@ def login_verify(request):
     password = serializer.validated_data.get("password")
 
     user = User.objects.filter(email__iexact=email).first()
-    if user is None or not user.can_start_login:
+    policy = signup_policy("email")
+    if user is None or sign_in_state(user, policy) == REFUSED:
         return Response({"error": "invalid"}, status=status.HTTP_400_BAD_REQUEST)
 
     if code is not None:
@@ -156,10 +174,11 @@ def login_verify(request):
             return Response({"error": "method_mismatch"}, status=status.HTTP_400_BAD_REQUEST)
         if not verify_otp(user, code):
             return Response({"error": "invalid"}, status=status.HTTP_400_BAD_REQUEST)
-        if user.signup_pending:
-            user.is_active = True
-            user.signup_pending = False
-            user.save(update_fields=["is_active", "signup_pending"])
+        state = settle_signup(user, policy)
+        if state == WAITING:
+            return Response(APPROVAL_PENDING, status=status.HTTP_403_FORBIDDEN)
+        if state != ACTIVE:  # settled otherwise since the code was checked
+            return Response({"error": "invalid"}, status=status.HTTP_400_BAD_REQUEST)
     else:
         if user.auth_method != "password":
             return Response({"error": "method_mismatch"}, status=status.HTTP_400_BAD_REQUEST)
@@ -349,6 +368,30 @@ def me(request):
         serializer.save()
         return Response(UserSerializer(request.user, context={"request": request}).data)
     return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+
+@api_view(["GET"])
+@permission_classes([IsAdminUser])
+def signup_request_list(request):
+    """The accounts waiting for an administrator, oldest first."""
+    waiting = signup_requests().prefetch_related("external_identities")
+    return Response(SignupRequestSerializer(waiting, many=True).data)
+
+
+@api_view(["POST"])
+@permission_classes([IsAdminUser])
+def signup_request_approve(request, pk):
+    if not approve_signup(pk):
+        return Response({"detail": "Request not found."}, status=status.HTTP_404_NOT_FOUND)
+    return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+@api_view(["POST"])
+@permission_classes([IsAdminUser])
+def signup_request_reject(request, pk):
+    if not reject_signup(pk):
+        return Response({"detail": "Request not found."}, status=status.HTTP_404_NOT_FOUND)
+    return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 @api_view(["GET", "POST"])

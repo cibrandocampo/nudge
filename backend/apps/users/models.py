@@ -11,6 +11,8 @@ LANGUAGE_CHOICES = [("en", "English"), ("es", "Español"), ("gl", "Galego")]
 
 AUTH_METHOD_CHOICES = [("otp", "OTP"), ("password", "Password")]
 
+CODE_PURPOSE_CHOICES = [("login", "Login"), ("link", "Link an external identity")]
+
 # Appearance, applied by the frontend on every device the user signs in to.
 # "system" follows the device's light/dark setting.
 THEME_CHOICES = [("system", "System"), ("light", "Light"), ("dark", "Dark")]
@@ -44,6 +46,9 @@ class User(AbstractUser):
         default=False,
         help_text="Signed up, first code not entered yet. That code activates the account; untick to block it.",
     )
+    # A new account that has proved its email and waits for an administrator. It
+    # is inactive until approved; rejecting it deletes it.
+    approval_requested_at = models.DateTimeField(null=True, blank=True, editable=False)
     language = models.CharField(
         max_length=2,
         choices=LANGUAGE_CHOICES,
@@ -88,10 +93,6 @@ class User(AbstractUser):
         full = f"{self.first_name} {self.last_name}".strip()
         return full or self.email
 
-    @property
-    def can_start_login(self) -> bool:
-        return self.is_active or self.signup_pending
-
     def __str__(self):
         return self.display_name
 
@@ -121,6 +122,8 @@ class LoginCode(models.Model):
     """
 
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="login_codes")
+    # What the code was asked for; it is good for nothing else.
+    purpose = models.CharField(max_length=8, choices=CODE_PURPOSE_CHOICES, default="login")
     code_hash = models.CharField(max_length=64)
     created_at = models.DateTimeField(auto_now_add=True)
     expires_at = models.DateTimeField()
@@ -133,6 +136,25 @@ class LoginCode(models.Model):
     @staticmethod
     def hash_code(raw: str) -> str:
         return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+class ExternalIdentity(models.Model):
+    """The account of an identity provider (OIDC) linked to a user. The provider
+    is known by its issuer and the person by `subject`, never by their email."""
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="external_identities")
+    issuer = models.CharField(max_length=255)
+    subject = models.CharField(max_length=255)
+    username = models.CharField(max_length=255, blank=True)  # informative: shown to administrators
+    created_at = models.DateTimeField(auto_now_add=True)
+    last_login_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        verbose_name_plural = "external identities"
+        constraints = [models.UniqueConstraint(fields=["issuer", "subject"], name="unique_external_identity")]
+
+    def __str__(self):
+        return self.username or self.subject
 
 
 class FailedLoginAttempt(models.Model):

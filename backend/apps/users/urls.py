@@ -12,6 +12,9 @@ from .views import (
     logout,
     me,
     refresh_session,
+    signup_request_approve,
+    signup_request_list,
+    signup_request_reject,
 )
 
 urlpatterns = [
@@ -24,6 +27,9 @@ urlpatterns = [
     path("me/", me, name="auth-me"),
     path("change-password/", change_password, name="change-password"),
     path("admin-access/", admin_access, name="admin-access"),
+    path("signup-requests/", signup_request_list, name="signup-request-list"),
+    path("signup-requests/<int:pk>/approve/", signup_request_approve, name="signup-request-approve"),
+    path("signup-requests/<int:pk>/reject/", signup_request_reject, name="signup-request-reject"),
     path("contacts/", contact_list_create, name="contact-list-create"),
     path("contacts/<int:pk>/", contact_delete, name="contact-delete"),
 ]

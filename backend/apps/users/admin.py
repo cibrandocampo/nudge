@@ -1,11 +1,23 @@
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 
-from .models import User
+from .models import ExternalIdentity, User
+
+
+class ExternalIdentityInline(admin.TabularInline):
+    """Linked by signing in, never by hand; deleting one unlinks it."""
+
+    model = ExternalIdentity
+    extra = 0
+    fields = readonly_fields = ("issuer", "username", "subject", "created_at", "last_login_at")
+
+    def has_add_permission(self, request, obj=None):
+        return False
 
 
 @admin.register(User)
 class UserAdmin(BaseUserAdmin):
+    inlines = [ExternalIdentityInline]
     # Añadir los campos propios al formulario de edición
     fieldsets = BaseUserAdmin.fieldsets + (
         (
@@ -64,4 +76,5 @@ class UserAdmin(BaseUserAdmin):
         # Activated by hand: the sign-up is settled, so a later deactivation holds.
         if obj.is_active:
             obj.signup_pending = False
+            obj.approval_requested_at = None
         super().save_model(request, obj, form, change)

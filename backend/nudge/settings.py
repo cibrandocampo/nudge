@@ -3,6 +3,7 @@ from pathlib import Path
 
 import environ
 from celery.schedules import crontab
+from django.core.exceptions import ImproperlyConfigured
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -295,6 +296,16 @@ DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", default="Nudge <noreply@nudge.loc
 # OTP from the welcome email activates the account.
 ALLOW_SELF_SIGNUP = env.bool("ALLOW_SELF_SIGNUP", default=False)
 
+# Who may open an account, per way in: `closed` (nobody), `approval` (an
+# administrator lets them in) or `open`. Unset, email sign-ups follow
+# ALLOW_SELF_SIGNUP and those from the identity provider follow the email policy.
+# Read through `services.signup_policy`.
+SIGNUP_POLICY = env("SIGNUP_POLICY", default="").strip().lower()
+OIDC_SIGNUP_POLICY = env("OIDC_SIGNUP_POLICY", default="").strip().lower()
+for _name, _policy in (("SIGNUP_POLICY", SIGNUP_POLICY), ("OIDC_SIGNUP_POLICY", OIDC_SIGNUP_POLICY)):
+    if _policy not in ("", "closed", "approval", "open"):
+        raise ImproperlyConfigured(f"{_name} must be closed, approval or open, not {_policy!r}.")
+
 # Disposable / throwaway email blacklist for self-signup. Defaults to ON in
 # production (DEBUG=False) and OFF in dev. The bundled file in
 # `apps/users/disposable_email_domains.txt` is a curated ~80-entry list,
@@ -435,3 +446,6 @@ if "test" in sys.argv:
     # raises `FetchDisabled` instead of silently going to the internet.
     REGULATORY_FETCH_ENABLED = False
     PRODUCT_LOOKUP_ENABLED = False
+
+    # The sign-up policies are the test's to choose, whatever the .env says.
+    SIGNUP_POLICY = OIDC_SIGNUP_POLICY = ""

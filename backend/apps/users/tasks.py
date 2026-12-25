@@ -34,13 +34,40 @@ def send_login_email(user_id: int, code: str, is_signup: bool, lang: str = "en")
     languages fall back to English.
     """
     user = User.objects.get(pk=user_id)
+    _send_email(user, "welcome_signup" if is_signup else "login_code", lang, code=code)
+
+
+# `ignore_result`: nobody reads it, and with Redis down asking the result store
+# first would hold the request for 20 s and raise something else than the broker.
+@shared_task(name="apps.users.tasks.send_account_approved_email", ignore_result=True)
+def send_account_approved_email(user_id: int) -> None:
+    """Tell a person that an administrator let them in: with no session yet, a
+    push notification cannot reach them."""
+    user = User.objects.get(pk=user_id)
+    _send_email(user, "account_approved", user.language)
+
+
+@shared_task(name="apps.users.tasks.notify_signup_request", ignore_result=True)
+def notify_signup_request(user_id: int) -> None:
+    """Push to every administrator: somebody waits for approval."""
+    from apps.notifications.push import notify_signup_request as push
+
+    requester = User.objects.filter(pk=user_id, approval_requested_at__isnull=False).first()
+    if requester is None:  # settled before the task ran
+        return
+    for admin in User.objects.filter(is_active=True, is_staff=True):
+        push(admin, requester)
+
+
+def _send_email(user: User, template: str, lang: str, **extra) -> None:
+    """Render `emails/<template>/` in `lang` (English if unknown) and send it."""
     if lang not in ALLOWED_LANGS:
         lang = "en"
 
-    template_base = "emails/welcome_signup" if is_signup else "emails/login_code"
+    template_base = f"emails/{template}"
     site_url = (settings.NUDGE_SITE_URL or "").strip().rstrip("/")
     ctx = {
-        "code": code,
+        **extra,
         "first_name": user.first_name or "",
         "display_name": user.display_name,
         "lang": lang,

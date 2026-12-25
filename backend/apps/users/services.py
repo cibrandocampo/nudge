@@ -6,14 +6,20 @@ otherwise be duplicated between the "user exists" and "new signup"
 branches.
 """
 
+import logging
 import re
 import secrets
 from datetime import timedelta
 
+from django.conf import settings
+from django.db import transaction
 from django.utils.timezone import now
+from kombu.exceptions import OperationalError
 
 from .models import FailedLoginAttempt, LoginCode, User
-from .tasks import send_login_email
+from .tasks import notify_signup_request, send_account_approved_email, send_login_email
+
+logger = logging.getLogger(__name__)
 
 OTP_TTL = timedelta(minutes=10)
 OTP_MAX_ATTEMPTS = 5
@@ -44,7 +50,93 @@ def _unique_username(base: str) -> str:
     return f"{base}{n}"
 
 
-def create_signup_user(email: str) -> User:
+# What an account may do next when it comes in one way (see `sign_in_state`).
+ACTIVE = "active"
+NEEDS_CODE = "needs_code"
+WAITING = "waiting"
+REFUSED = "refused"
+
+
+def signup_policy(way: str) -> str:
+    """`closed`, `approval` or `open` for new accounts coming by `email` or `oidc`."""
+    policy = settings.SIGNUP_POLICY or ("open" if settings.ALLOW_SELF_SIGNUP else "closed")
+    if way == "oidc":
+        return settings.OIDC_SIGNUP_POLICY or policy
+    return policy
+
+
+def sign_in_state(user: User | None, policy: str) -> str:
+    """Where an account (None: nobody has that email) stands for the policy of
+    the way it comes in. An inactive account that neither has its sign-up under
+    way nor waits for approval was deactivated by an administrator."""
+    if user is not None and user.is_active:
+        return ACTIVE
+    if user is None or user.signup_pending:
+        return REFUSED if policy == "closed" else NEEDS_CODE
+    if user.approval_requested_at:
+        return NEEDS_CODE if policy == "open" else WAITING
+    return REFUSED
+
+
+def _notify(task, user_id: int) -> None:
+    """Enqueue a notice about a decision already saved: with the broker down the
+    notice is lost, but the decision must not be answered as an error."""
+    try:
+        task.delay(user_id)
+    except OperationalError:
+        logger.exception("%s not enqueued (user=%s)", task.name, user_id)
+
+
+def settle_signup(user: User, policy: str) -> str:
+    """The person has proved their email: open the account or leave it waiting
+    for an administrator, as the policy says. Returns the resulting state."""
+    with transaction.atomic():
+        # Read again under lock: an administrator may have settled it meanwhile.
+        locked = User.objects.select_for_update().filter(pk=user.pk).first()
+        state = sign_in_state(locked, policy) if locked else REFUSED
+        if state != NEEDS_CODE:
+            return state
+        locked.signup_pending = False
+        locked.is_active = policy == "open"
+        locked.approval_requested_at = None if locked.is_active else now()
+        locked.save(update_fields=["signup_pending", "is_active", "approval_requested_at"])
+    if locked.is_active:
+        return ACTIVE
+    _notify(notify_signup_request, locked.pk)
+    return WAITING
+
+
+def signup_requests():
+    return User.objects.filter(is_active=False, approval_requested_at__isnull=False).order_by("approval_requested_at")
+
+
+def approve_signup(pk: int) -> bool:
+    """Let a waiting account in. False if there is no such request (any more)."""
+    with transaction.atomic():
+        user = signup_requests().select_for_update().filter(pk=pk).first()
+        if user is None:
+            return False
+        user.is_active = True
+        # The sign-up is settled whatever a stale admin form wrote back, so a
+        # later deactivation holds.
+        user.signup_pending = False
+        user.approval_requested_at = None
+        user.save(update_fields=["is_active", "signup_pending", "approval_requested_at"])
+    _notify(send_account_approved_email, user.pk)
+    return True
+
+
+def reject_signup(pk: int) -> bool:
+    """Delete a waiting account; the person may ask again. False as above."""
+    with transaction.atomic():
+        user = signup_requests().select_for_update().filter(pk=pk).first()
+        if user is None:
+            return False
+        user.delete()
+    return True
+
+
+def create_signup_user(email: str, lang: str) -> User:
     """Create a new user from a self-signup. Inactive until OTP verifies."""
     base = _username_from_email(email)
     username = _unique_username(base)
@@ -52,6 +144,7 @@ def create_signup_user(email: str) -> User:
         username=username,
         email=email,
         auth_method="otp",
+        language=lang,
         is_active=False,
         signup_pending=True,
     )
@@ -60,24 +153,25 @@ def create_signup_user(email: str) -> User:
     return user
 
 
-def issue_otp(user: User, *, is_signup: bool, lang: str) -> None:
+def issue_otp(user: User, *, is_signup: bool, lang: str, purpose: str = "login") -> None:
     """Generate a fresh 6-digit code, store its hash, enqueue the email task."""
     code = f"{secrets.randbelow(1_000_000):06d}"
     LoginCode.objects.create(
         user=user,
+        purpose=purpose,
         code_hash=LoginCode.hash_code(code),
         expires_at=now() + OTP_TTL,
     )
     send_login_email.delay(user.id, code, is_signup, lang)
 
 
-def verify_otp(user: User, raw_code: str) -> bool:
+def verify_otp(user: User, raw_code: str, purpose: str = "login") -> bool:
     """Validate `raw_code` against the user's most recent unconsumed,
-    unexpired LoginCode. Increments `attempts` on failure; marks
+    unexpired LoginCode for that purpose. Increments `attempts` on failure; marks
     `consumed_at` on success. Returns True iff success.
     """
     candidate = (
-        LoginCode.objects.filter(user=user, consumed_at__isnull=True, expires_at__gt=now())
+        LoginCode.objects.filter(user=user, purpose=purpose, consumed_at__isnull=True, expires_at__gt=now())
         .order_by("-created_at")
         .first()
     )
