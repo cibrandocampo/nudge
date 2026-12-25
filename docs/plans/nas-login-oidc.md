@@ -1,7 +1,7 @@
 # Sign in with the NAS (OIDC)
 
-**Status**: implemented (T280–T288). Set-up guide: [nas-login.md](../nas-login.md). Pending: the check on
-real phones with the installed app.
+**Status**: superseded before its release by [sign-in-and-accounts.md](sign-in-and-accounts.md). Kept for
+what it found out about Synology and for the parts still in use (`oidc_core`, the trip and its cookie).
 
 ## Context
 
