@@ -1,0 +1,9 @@
+{% extends "emails/_layout.html" %}
+
+{% block greeting %}{% if first_name %}Hola {{ first_name }}{% else %}Hola{% endif %}{% endblock %}
+
+{% block intro %}Alguien ha iniciado sesión con una cuenta de {{ provider_name }} que tiene esta dirección de correo. Para entrar con ella en Nudge, escribe este código:{% endblock %}
+
+{% block expiry %}Caduca en 10 minutos. Quien lo escriba podrá entrar en Nudge como tú, así que no lo compartas. Si no has sido tú, ignora este correo.{% endblock %}
+
+{% block signoff %}Recibe un saludo,<br>el equipo de Nudge{% endblock %}

@@ -465,13 +465,13 @@ class AuthConfigTest(APITestCase):
     def test_returns_allow_self_signup_true_when_enabled(self):
         response = self.client.get(self.URL)
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json(), {"allow_self_signup": True})
+        self.assertEqual(response.json(), {"allow_self_signup": True, "sso_name": None})
 
     @override_settings(ALLOW_SELF_SIGNUP=False)
     def test_returns_allow_self_signup_false_when_disabled(self):
         response = self.client.get(self.URL)
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json(), {"allow_self_signup": False})
+        self.assertEqual(response.json(), {"allow_self_signup": False, "sso_name": None})
 
     def test_does_not_require_authentication(self):
         # No credentials attached. Endpoint must return 200, not 401/403.

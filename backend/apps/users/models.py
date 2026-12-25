@@ -140,11 +140,14 @@ class LoginCode(models.Model):
 
 class ExternalIdentity(models.Model):
     """The account of an identity provider (OIDC) linked to a user. The provider
-    is known by its issuer and the person by `subject`, never by their email."""
+    is known by its issuer and the person by `subject`, while they come with the same
+    email (see `oidc.py`)."""
 
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="external_identities")
     issuer = models.CharField(max_length=255)
     subject = models.CharField(max_length=255)
+    # The one its code was sent to: with another, the identity is new again.
+    email = models.EmailField()
     username = models.CharField(max_length=255, blank=True)  # informative: shown to administrators
     created_at = models.DateTimeField(auto_now_add=True)
     last_login_at = models.DateTimeField(null=True, blank=True)

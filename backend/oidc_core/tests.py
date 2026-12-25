@@ -128,12 +128,12 @@ class BeginTest(ClientTest):
 
 
 class DiscoveryTest(ClientTest):
-    def test_is_read_once_an_hour(self):
+    def test_is_read_to_begin_and_remembered_to_complete(self):
         self.client.begin()
-        self.client.begin()
+        self.sign()
+        self.complete()
         self.assertEqual(self.provider.count(CONFIG.discovery_url), 1)
-        with patch("oidc_core.client.time.monotonic", return_value=time.monotonic() + 3601):
-            self.client.begin()
+        self.client.begin()
         self.assertEqual(self.provider.count(CONFIG.discovery_url), 2)
 
     def test_a_failure_is_not_remembered(self):
@@ -156,6 +156,12 @@ class DiscoveryTest(ClientTest):
             with self.subTest(name), self.assertRaises(ProviderUnavailable):
                 self.provider.answers[CONFIG.discovery_url] = answer
                 self.client.begin()
+
+    def test_unavailable_after_it_had_answered(self):
+        self.client.begin()
+        self.provider.answers[CONFIG.discovery_url] = requests.ConnectionError()
+        with self.assertRaises(ProviderUnavailable):
+            self.client.begin()
 
     def test_another_issuer_is_refused(self):
         self.provider.metadata["issuer"] = "https://evil.example.com"

@@ -1,5 +1,6 @@
 from django.urls import path
 
+from . import oidc
 from .views import (
     LockedTokenObtainPairView,
     admin_access,
@@ -23,6 +24,9 @@ urlpatterns = [
     path("config/", auth_config, name="auth-config"),
     path("login/start/", login_start, name="login-start"),
     path("login/verify/", login_verify, name="login-verify"),
+    path("oidc/start/", oidc.start, name="oidc-start"),
+    path("oidc/callback/", oidc.callback, name="oidc-callback"),
+    path("oidc/link/", oidc.link, name="oidc-link"),
     path("logout/", logout, name="auth-logout"),
     path("me/", me, name="auth-me"),
     path("change-password/", change_password, name="change-password"),

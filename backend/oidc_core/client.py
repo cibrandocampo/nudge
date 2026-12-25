@@ -50,7 +50,7 @@ class Identity:
 
 
 class OIDCClient:
-    """One provider. Reuse the instance: it remembers the discovery document and
+    """One provider. Reuse the instance: to complete a sign-in it remembers the discovery document and
     the signing keys."""
 
     def __init__(self, config: OIDCConfig):
@@ -76,7 +76,9 @@ class OIDCClient:
             "code_challenge": challenge.decode(),
             "code_challenge_method": "S256",
         }
-        endpoint = self._discover()["authorization_endpoint"]
+        # Asked again each time: a provider that is down must be told before the
+        # browser is sent to it.
+        endpoint = self._discover(fresh=True)["authorization_endpoint"]
         return f"{endpoint}{'&' if '?' in endpoint else '?'}{urlencode(params)}", flow
 
     def complete(self, flow: Flow, code: str, state: str) -> Identity:
@@ -94,8 +96,8 @@ class OIDCClient:
 
     # ── Provider metadata ────────────────────────────────────────────────────
 
-    def _discover(self) -> dict:
-        if self._metadata is None or time.monotonic() >= self._metadata_expires:
+    def _discover(self, fresh: bool = False) -> dict:
+        if fresh or self._metadata is None or time.monotonic() >= self._metadata_expires:
             metadata = self._get_json(self.config.discovery_url)
             self._check_metadata(metadata)
             self._metadata = metadata
@@ -117,16 +119,17 @@ class OIDCClient:
 
     def _key(self, kid: str | None):
         """The signing key of a token. An unknown one may be new: ask once more."""
+        known = self._keys  # a copy: another thread may forget them meanwhile
         for refresh in (False, True):
-            if self._keys is None or refresh:
+            if known is None or refresh:
                 document = self._get_json(self._discover()["jwks_uri"])
                 try:
                     keys = jwt.PyJWKSet.from_dict(document).keys
                 except (jwt.PyJWTError, TypeError, ValueError, AttributeError) as exc:
                     raise ProviderUnavailable("the provider's keys cannot be read") from exc
-                self._keys = [key for key in keys if key.public_key_use in (None, "sig")]
+                known = self._keys = [key for key in keys if key.public_key_use in (None, "sig")]
             # Without a `kid`, only a single published key is unambiguous.
-            matching = [key for key in self._keys if key.key_id == kid or (kid is None and len(self._keys) == 1)]
+            matching = [key for key in known if key.key_id == kid or (kid is None and len(known) == 1)]
             if len(matching) == 1:
                 return matching[0].key
         raise InvalidResponse("the id_token is signed with an unknown key")

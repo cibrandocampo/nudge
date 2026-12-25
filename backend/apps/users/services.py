@@ -12,7 +12,7 @@ import secrets
 from datetime import timedelta
 
 from django.conf import settings
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.utils.timezone import now
 from kombu.exceptions import OperationalError
 
@@ -137,11 +137,10 @@ def reject_signup(pk: int) -> bool:
 
 
 def create_signup_user(email: str, lang: str) -> User:
-    """Create a new user from a self-signup. Inactive until OTP verifies."""
-    base = _username_from_email(email)
-    username = _unique_username(base)
-    user = User.objects.create(
-        username=username,
+    """Create a new user from a self-signup. Inactive until OTP verifies. When
+    two requests sign up the same email at once, both get the same account."""
+    user = User(
+        username=_unique_username(_username_from_email(email)),
         email=email,
         auth_method="otp",
         language=lang,
@@ -149,7 +148,12 @@ def create_signup_user(email: str, lang: str) -> User:
         signup_pending=True,
     )
     user.set_unusable_password()
-    user.save(update_fields=["password"])
+    try:
+        with transaction.atomic():
+            user.save()
+    except IntegrityError:
+        # The email was taken meanwhile, or only the username: then, another one.
+        return User.objects.filter(email__iexact=email).first() or create_signup_user(email, lang)
     return user
 
 
@@ -162,7 +166,7 @@ def issue_otp(user: User, *, is_signup: bool, lang: str, purpose: str = "login")
         code_hash=LoginCode.hash_code(code),
         expires_at=now() + OTP_TTL,
     )
-    send_login_email.delay(user.id, code, is_signup, lang)
+    send_login_email.delay(user.id, code, is_signup, lang, purpose)
 
 
 def verify_otp(user: User, raw_code: str, purpose: str = "login") -> bool:

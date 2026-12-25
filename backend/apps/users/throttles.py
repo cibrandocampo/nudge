@@ -28,6 +28,13 @@ class LoginVerifyThrottle(AnonRateThrottle):
     scope = "login_verify"
 
 
+class OIDCThrottle(AnonRateThrottle):
+    """Per-IP rate on /api/auth/oidc/start/ and callback/: each hit may hold a
+    worker while the provider answers."""
+
+    scope = "oidc"
+
+
 class ChangePasswordThrottle(UserRateThrottle):
     """Per-user rate on /api/auth/change-password/: a stolen session must not
     be able to guess the current password."""

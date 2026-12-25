@@ -211,6 +211,8 @@ REST_FRAMEWORK = {
         # Per-IP rate on /api/auth/login/verify/ — protects the OTP code
         # input from brute force on top of the per-code `attempts` limit.
         "login_verify": "9999/minute" if DEBUG else "10/minute",
+        # Per-IP rate on /api/auth/oidc/start/ and callback/: two hits per sign-in.
+        "oidc": "9999/minute" if DEBUG else "30/minute",
         # Per-email-destination rate on /api/auth/login/start/ — caps
         # how many OTP emails a single address can receive, even if the
         # requests come from different IPs.
@@ -322,6 +324,19 @@ DISPOSABLE_EMAIL_ALLOW_DOMAINS = env.list("DISPOSABLE_EMAIL_ALLOW_DOMAINS", defa
 # and (potentially) future deep-link generation. Leave empty to suppress
 # the "nudge.example.com" line in transactional emails.
 NUDGE_SITE_URL = env("NUDGE_SITE_URL", default="")
+
+# ── Auth: identity provider (OpenID Connect) ──────────────────────────────────
+# The login screen offers it when the three are set. The provider must know
+# `<NUDGE_SITE_URL>/api/auth/oidc/callback/` as the redirect URI.
+OIDC_DISCOVERY_URL = env("OIDC_DISCOVERY_URL", default="").strip()
+OIDC_CLIENT_ID = env("OIDC_CLIENT_ID", default="").strip()
+OIDC_CLIENT_SECRET = env("OIDC_CLIENT_SECRET", default="").strip()
+OIDC_PROVIDER_NAME = env("OIDC_PROVIDER_NAME", default="").strip() or "Synology"
+OIDC_ENABLED = all((OIDC_DISCOVERY_URL, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET))
+if OIDC_ENABLED and not NUDGE_SITE_URL:
+    raise ImproperlyConfigured("OIDC_* needs NUDGE_SITE_URL: the provider sends people back to it.")
+if OIDC_ENABLED and not DEBUG and not OIDC_DISCOVERY_URL.startswith("https://"):
+    raise ImproperlyConfigured("OIDC_DISCOVERY_URL must be https.")
 
 # ── Offline sync safeguards ──────────────────────────────────────────────────
 
@@ -449,3 +464,4 @@ if "test" in sys.argv:
 
     # The sign-up policies are the test's to choose, whatever the .env says.
     SIGNUP_POLICY = OIDC_SIGNUP_POLICY = ""
+    OIDC_ENABLED = False

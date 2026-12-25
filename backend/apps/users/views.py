@@ -76,7 +76,12 @@ def auth_config(request):
     "Sign in or register"). Kept intentionally small — only knobs the
     pre-login UI must know about belong here.
     """
-    return Response({"allow_self_signup": signup_policy("email") != "closed"})
+    return Response(
+        {
+            "allow_self_signup": signup_policy("email") != "closed",
+            "sso_name": settings.OIDC_PROVIDER_NAME if settings.OIDC_ENABLED else None,
+        }
+    )
 
 
 APPROVAL_PENDING = {"error": "approval_pending"}
@@ -191,6 +196,11 @@ def login_verify(request):
             return Response({"error": "invalid"}, status=status.HTTP_400_BAD_REQUEST)
         clear_failed_logins(user)
 
+    return session_response(user)
+
+
+def session_response(user):
+    """A new session: the answer of every way in that ends in a request of the page."""
     refresh = new_session_token(user)
     is_new = not (user.first_name or user.last_name)
     response = Response(

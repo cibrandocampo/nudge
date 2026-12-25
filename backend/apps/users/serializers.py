@@ -108,6 +108,10 @@ class LoginVerifySerializer(serializers.Serializer):
         return attrs
 
 
+class LinkSerializer(serializers.Serializer):
+    code = serializers.CharField()
+
+
 class UserUpdateSerializer(serializers.ModelSerializer):
     settings_updated_at = serializers.DateTimeField(read_only=True)
 

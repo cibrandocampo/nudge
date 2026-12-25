@@ -22,8 +22,10 @@ What other projects report of Synology SSO Server on DSM 7.4.1
 
 Checked on the user's own NAS (discovery document and keys): the same claims, scopes and PKCE methods;
 `id_token` signed with RS256 and one published RSA key with `kid`; the token endpoint takes
-`client_secret_basic` and `client_secret_post`; the development backend container reaches it. Still
-open: the format of `sub`, which needs a real sign-in.
+`client_secret_basic` and `client_secret_post`; the development backend container reaches it. A real
+sign-in worked end to end (PKCE, nonce, `client_secret_basic`, verified `id_token`, valid for 180 s):
+**`sub` is the username**. The token endpoint accepted the same code twice, so Nudge does not rely on
+the provider to stop a replay: the callback needs the cookie of that sign-in, which is spent on return.
 
 ## Decisions confirmed with the user
 
@@ -33,7 +35,7 @@ open: the format of `sub`, which needs a real sign-in.
 | Login screen | Two ways in: local (email) or NAS | |
 | Local sign-in | Code or password: the administrator sets it per account, as today (`auth_method`); the person does not choose | |
 | NAS down | The person types their email and gets a code. An account the administrator set to password is asked for its password | Nobody is locked out when the NAS is down |
-| First sign-in from the NAS | Match by email, then a one-time code sent to that email; from then on, by `sub` | The provider does not vouch for the email |
+| First sign-in from the NAS | Match by email, then a one-time code sent to that email; from then on, by `sub` while the NAS account keeps that email | The provider does not vouch for the email |
 | New accounts from the NAS | The same one-time code | One flow; contacts are found by email, so it must be the person's own |
 | Sign-up policy | `closed`, `approval` or `open`, one for email and one for the NAS; the NAS one defaults to the email one | Allows "any NAS user, no strangers by email" |
 | Where to approve | One screen in Nudge for both, for administrators | Handy from the phone |
@@ -94,7 +96,8 @@ A FastAPI project can call it from a thread. Turning it into a package is a late
 
 ### Accounts (`backend/apps/users/`)
 
-- `ExternalIdentity`: user, issuer, subject, username, dates; unique on (issuer, subject).
+- `ExternalIdentity`: user, issuer, subject, email, username, dates; unique on (issuer, subject). `email`
+  is the one the code was sent to: the same `sub` with another email is a new identity.
 - `User.approval_requested_at` (nullable): set when a new account has proved its email and waits for
   an administrator. It complements `signup_pending` (first code not entered yet). Such an account is
   inactive: it does not appear in contacts and gets no code.
@@ -230,8 +233,8 @@ Alternatives rejected:
   for an account once their email is proven. `closed` with `OIDC_SIGNUP_POLICY=open` avoids it.
 - **Different emails** in Nudge and the NAS create a second account or request instead of linking.
   Documented: match them before enabling OIDC.
-- **Reused NAS usernames**: if `sub` is the username, a new person given an old username would get the
-  old account. Step 0 checks it; if so, a changed email asks for a new code.
+- **Reused NAS usernames**: `sub` is the username, so a new person given an old username would get the
+  old account. A NAS account that comes with another email is treated as new: it needs a code again.
 - **Installed PWA**, iOS above all: the trip to DSM may open outside the app. Email sign-in remains.
 - **Backend to NAS**: the container must resolve and reach the public domain from inside the network.
 - **Mail server on the same NAS**: if the NAS is down, codes do not arrive either. Keep one

@@ -22,7 +22,7 @@ LOGO_PATH = Path(__file__).resolve().parent / "email_assets" / "logo.png"
 
 
 @shared_task(name="apps.users.tasks.send_login_email")
-def send_login_email(user_id: int, code: str, is_signup: bool, lang: str = "en") -> None:
+def send_login_email(user_id: int, code: str, is_signup: bool, lang: str = "en", purpose: str = "login") -> None:
     """Email a 6-digit OTP to the user.
 
     Sends multipart/alternative: a plain-text body (broad client support,
@@ -34,6 +34,9 @@ def send_login_email(user_id: int, code: str, is_signup: bool, lang: str = "en")
     languages fall back to English.
     """
     user = User.objects.get(pk=user_id)
+    if purpose == "link":
+        _send_email(user, "link_code", lang, code=code, provider_name=settings.OIDC_PROVIDER_NAME)
+        return
     _send_email(user, "welcome_signup" if is_signup else "login_code", lang, code=code)
 
 
