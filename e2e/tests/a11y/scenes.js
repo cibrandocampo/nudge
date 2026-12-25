@@ -6,7 +6,7 @@
  *
  * A scene is `{ id, user, widths?, camera?, run({ page, context, ids }) }`:
  *   - `id`     area__state, as in the audit;
- *   - `user`   'user1' | 'user2' | 'user3' (SEED.userN) or null for signed out;
+ *   - `user`   'user1' | 'user2' | 'user3' | 'admin' (SEED) or null for signed out;
  *   - `widths` the widths it exists at (default: every width);
  *   - `camera` true when it needs the fake camera (launch flags);
  *   - `run`    drives the app to the state and returns an optional cleanup.
@@ -120,6 +120,38 @@ export const SCENES = [
       await page.getByPlaceholder('Password').fill('wrong-password')
       await page.getByRole('button', { name: 'Sign in' }).click()
       await expect(page.getByText('Invalid email or password.')).toBeVisible()
+    },
+  },
+  {
+    id: 'login__sso-unavailable',
+    user: null,
+    run: async ({ page }) => {
+      await go(page, '/login?sso=unavailable')
+      await expect(page.getByRole('alert')).toContainText('Synology is not available')
+    },
+  },
+  {
+    id: 'login__sso-code',
+    user: null,
+    run: async ({ page }) => {
+      await go(page, '/login?sso=code')
+      await expect(page.getByText('of your Synology account')).toBeVisible()
+    },
+  },
+  {
+    id: 'login__waiting',
+    user: null,
+    run: async ({ page }) => {
+      await go(page, '/login?sso=pending')
+      await expect(page.getByRole('heading', { name: 'Waiting for approval' })).toBeVisible()
+    },
+  },
+  {
+    id: 'settings__requests',
+    user: 'admin',
+    run: async ({ page }) => {
+      await go(page, '/settings/requests')
+      await expect(page.getByRole('button', { name: `Approve ${SEED.waiting.nerea.email}` })).toBeVisible()
     },
   },
 

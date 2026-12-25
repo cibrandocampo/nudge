@@ -21,6 +21,11 @@ export const SEED = {
   user1: { username: 'cibran', email: 'cibran@nudge.test', name: 'Cibrán Docampo', password: SHARED_PASSWORD },
   user2: { username: 'maria', email: 'maria@nudge.test', name: 'María García', password: SHARED_PASSWORD },
   user3: { username: 'laura', email: 'laura@nudge.test', name: 'Laura Vázquez', password: SHARED_PASSWORD },
+  // Two sign-ups that wait for an administrator; nerea came from the fake provider.
+  waiting: {
+    nerea: { username: 'nerea', email: 'nerea@nudge.test' },
+    xoan: { username: 'xoan', email: 'xoan@nudge.test' },
+  },
   routines: {
     takeVitaminD: 'Take Vitamin D',
     changePumpCannula: 'Change pump cannula',

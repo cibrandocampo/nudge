@@ -70,6 +70,7 @@ from apps.routines.models import (
     UserStockPin,
     set_user_stock_groups,
 )
+from apps.users.models import ExternalIdentity
 
 User = get_user_model()
 
@@ -128,6 +129,7 @@ class Command(BaseCommand):
             self._wipe()
             users = self._create_users()
             self._create_contacts(users)
+            self._create_signup_requests()
             groups = self._create_groups(users)
             stocks = self._create_stocks(users, groups)
             self._create_regulatory(stocks)
@@ -237,6 +239,24 @@ class Command(BaseCommand):
             user.save(update_fields=["password"])
             users[spec["username"]] = user
         return users
+
+    def _create_signup_requests(self):
+        # Two people wait for an administrator: one came from the dev stack's
+        # identity provider (so the account is linked already), one by email.
+        for username, hours, language in (("nerea", 3, "en"), ("xoan", 1, "gl")):
+            user = User.objects.create_user(
+                username=username,
+                email=f"{username}@nudge.test",
+                first_name={"nerea": "Nerea", "xoan": "Xoán"}[username],
+                last_name="Castro",
+                language=language,
+                is_active=False,
+                approval_requested_at=timezone.now() - timedelta(hours=hours),
+            )
+            if username == "nerea":
+                ExternalIdentity.objects.create(
+                    user=user, issuer="http://oidc:9000", subject=username, email=user.email, username=username
+                )
 
     def _create_contacts(self, users):
         # User.contacts is symmetrical — adding u1→u2 also creates u2→u1.

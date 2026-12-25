@@ -34,6 +34,7 @@ from apps.routines.models import (
     StockConsumption,
     StockLot,
 )
+from apps.users.services import signup_requests
 
 User = get_user_model()
 
@@ -284,7 +285,8 @@ class SeedCommandTest(TestCase):
         self.assertFalse(User.objects.filter(pk=doomed.pk).exists())
 
         # 3 demo users (cibran/maria/laura) plus the seeded admin = 4 total.
-        self.assertEqual(User.objects.filter(is_superuser=False).count(), 3)
+        self.assertEqual(User.objects.filter(is_superuser=False, is_active=True).count(), 3)
+        self.assertEqual(signup_requests().count(), 2)
         # 11 and 15 since the container stocks added "Eye drops", Emadine and Avancort;
         # 16 with CGM sensors, the single-unit product consumed by serial (T258).
         self.assertEqual(Routine.objects.count(), 11)

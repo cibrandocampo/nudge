@@ -119,6 +119,7 @@ services:
       OIDC_DISCOVERY_URL: "http://oidc:9000/.well-known/openid-configuration"
       OIDC_CLIENT_ID: "nudge-dev"
       OIDC_CLIENT_SECRET: "nudge-dev-secret"
+      OIDC_PROVIDER_NAME: "Synology"
     volumes:
       - ../backend:/app
     ports:
