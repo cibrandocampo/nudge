@@ -47,6 +47,7 @@ with other local projects on the standard ports):
 | Frontend      | http://localhost:15173           |
 | Django Admin  | http://localhost:18000/admin     |
 | Mailpit (UI)  | http://localhost:18025           |
+| Fake NAS (OIDC) | http://localhost:19000         |
 | PostgreSQL    | localhost:15432                  |
 | Redis         | localhost:16379                  |
 | Mailpit (SMTP) | localhost:11025                 |
@@ -91,7 +92,7 @@ EMAIL_HOST_PASSWORD=…
 EMAIL_USE_TLS=True
 ```
 
-A faster alternative used by the test smokes (no SMTP at all): open `manage.py shell` and overwrite `LoginCode.code_hash` for the most recent unconsumed row with a known value (see [`docs/tasks/evidence/T198/smoke_signup.txt`](../docs/tasks/evidence/T198/smoke_signup.txt) for the snippet).
+A faster alternative used by the test smokes (no SMTP at all): open `manage.py shell` and overwrite `LoginCode.code_hash` for the most recent unconsumed row with a known value.
 
 The disposable-email blocklist is **off** by default in dev (`DJANGO_DEBUG=True`), so you can self-sign-up freely with throwaway addresses while testing. To exercise the rejection locally, export `BLOCK_DISPOSABLE_EMAIL=True` in `.env` and try signing up with e.g. `someone@yopmail.com`. The bundled list lives at `backend/apps/users/disposable_email_domains.txt`; `DISPOSABLE_EMAIL_EXTRA_DOMAINS` / `DISPOSABLE_EMAIL_ALLOW_DOMAINS` let you extend or override it from `.env`. See [`docs/configuration.md#self-signup`](../docs/configuration.md#self-signup) for the full reference.
 
@@ -219,3 +220,22 @@ default.
 ## Landing site
 
 The public project site lives in [`/site/`](../site/README.md) (Astro + Tailwind) and deploys to [`cibrandocampo.github.io/nudge/`](https://cibrandocampo.github.io/nudge/) on every merge to `main` and on every published release, via `.github/workflows/site-deploy.yml`. See [site/README.md](../site/README.md) for how to run it locally, regenerate screenshots (`make screenshots`), and where to edit content.
+
+## Signing in with the fake NAS
+
+The dev stack includes a small OpenID Connect provider that behaves like Synology's SSO
+Server (`dev/oidc_provider/server.py`). Press **Sign in with Synology** at `/login`, type any
+username and an email, and enter the code from Mailpit. It works only from
+http://localhost:15173.
+
+To see what happens when the NAS is down, stop it, and set it back afterwards:
+
+```bash
+curl -X POST http://localhost:19000/control -d '{"down": true}'
+curl -X POST http://localhost:19000/control -d '{"down": false}'
+```
+
+`make seed` leaves two people waiting for approval: sign in as the administrator and open
+**Settings → Review requests**. To try the policies, set `SIGNUP_POLICY` and
+`OIDC_SIGNUP_POLICY` in `.env`; remove them before running the E2E tests, which expect
+sign-ups to be open.

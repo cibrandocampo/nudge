@@ -102,9 +102,12 @@ What makes it more than a checklist:
   and English, Spanish or Galician — chosen once in Settings, applied on every
   device you sign in to, with an automated accessibility check (axe, WCAG 2.2
   AA rules) on every change.
-- **Yours.** No SaaS, no public registration, no telemetry. Backend and database
-  never leave the Docker network, and the session lives in a cookie the page's
-  scripts cannot read.
+- **Your household's accounts.** Sign in with a code by email, a password, or the
+  account people already have on your Synology NAS. New accounts can wait until you
+  approve them from the phone.
+- **Yours.** No SaaS, no telemetry, and registration closed unless you open it.
+  Backend and database never leave the Docker network, and the session lives in a
+  cookie the page's scripts cannot read.
 
 ## Up and running in 5 minutes
 
@@ -138,6 +141,7 @@ proxy, image tags, installing it on a phone.
 |---|---|
 | [Installation](docs/install.md) | The complete walkthrough, from download to phone |
 | [Configuration](docs/configuration.md) | Every environment variable |
+| [Sign in with a NAS](docs/nas-login.md) | Synology SSO Server, step by step |
 | [Upgrading](docs/upgrade.md) | Version-to-version notes, including the v1.x → v2.0.0 Postgres migration |
 | [Backup & restore](docs/backup.md) | Dumping and restoring the database |
 | [Troubleshooting](docs/troubleshooting.md) | Logs, restarts, common failures |

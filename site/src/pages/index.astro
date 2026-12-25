@@ -78,7 +78,8 @@ const features = [
   { icon: 'globe', title: 'Timezone-aware', body: 'Notification schedule follows your local time and adjusts automatically for daylight saving.' },
   { icon: 'languages', title: 'Multilingual', body: 'English, Spanish, and Galician. Auto-detected from the browser, overridable per user.' },
   { icon: 'sun-moon', title: 'Easy to read', body: 'Light or dark theme, or follow the phone, and three text sizes, applied on every device you sign in to. An automated accessibility check runs on every change.' },
-  { icon: 'shield', title: 'Private by design', body: 'No public registration. No SaaS. No telemetry. Backend and database never leave the Docker network.' },
+  { icon: 'log-in', title: 'The accounts you already have', body: 'Sign in with a code by email, a password, or your Synology NAS account. New accounts can wait until you approve them from the phone.' },
+  { icon: 'shield', title: 'Private by design', body: 'Registration closed unless you open it. No SaaS. No telemetry. Backend and database never leave the Docker network.' },
   { icon: 'smartphone', title: 'Install like an app', body: 'Add to home screen on iOS and Android. Opens from the icon, runs like a native app, push notifications included.' },
 ] as const
 
@@ -109,7 +110,7 @@ const faqItems = [
   },
   {
     q: 'Can I use it without running my own server?',
-    a: "Not today — Nudge is self-hosted on purpose. There is no managed SaaS, no public registration, and no plan to add one. You run it yourself on any host that can run Docker (a NAS, a cheap VPS, a home server) and it is yours.",
+    a: "Not today — Nudge is self-hosted on purpose. There is no managed SaaS and no plan to add one. You run it yourself on any host that can run Docker (a NAS, a cheap VPS, a home server) and it is yours.",
   },
   {
     q: 'Why no iOS app?',
@@ -204,8 +205,8 @@ const faqItems = [
     <div class="text-center">
       <h2 class="text-3xl sm:text-4xl font-semibold tracking-tight">Your server, your rules</h2>
       <p class="mt-6 text-lg text-slate-300 leading-relaxed">
-        Nudge runs entirely in your Docker stack. No managed service, no public
-        registration, no telemetry, no third-party analytics. Backups are a
+        Nudge runs entirely in your Docker stack. No managed service, no
+        telemetry, no third-party analytics. Backups are a
         <code class="rounded bg-slate-800 px-1.5 py-0.5 text-sm text-slate-200">pg_dump</code>
         away. The backend and database never leave the Docker network — only the
         frontend container exposes a port, and even that is typically behind your

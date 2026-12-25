@@ -1,5 +1,19 @@
 # Upgrading Nudge
 
+## v2.14.x → v2.15.0 — sign in with a Synology NAS, approve new accounts
+
+Nothing to run: `docker compose pull && docker compose up -d`. The migrations
+apply on start. Without new variables, signing in and signing up work as before.
+
+- **Sign in with the NAS (optional).** Set it up with [nas-login.md](nas-login.md).
+  Give each person the same email in Nudge and on the NAS **before** turning it on,
+  or Nudge takes them for somebody new: refused, waiting for approval or with an empty
+  account, depending on the policy.
+- **Approve new accounts (optional).** `SIGNUP_POLICY=approval` makes people who sign
+  up by email wait until an administrator lets them in, from Settings.
+  `ALLOW_SELF_SIGNUP` still works; `SIGNUP_POLICY` wins when both are set. See
+  [configuration.md](configuration.md#self-signup).
+
 ## v2.14.0 → v2.14.1 — signing out clears the offline copies
 
 Nothing to run: `docker compose pull && docker compose up -d`. No migrations and

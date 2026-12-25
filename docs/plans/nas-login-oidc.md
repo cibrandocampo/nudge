@@ -1,5 +1,8 @@
 # Sign in with the NAS (OIDC)
 
+**Status**: implemented (T280–T288). Set-up guide: [nas-login.md](../nas-login.md). Pending: the check on
+real phones with the installed app.
+
 ## Context
 
 Nudge signs people in with a code sent by email or with a password. Many installations run on a

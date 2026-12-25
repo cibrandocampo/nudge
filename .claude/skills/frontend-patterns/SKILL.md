@@ -242,7 +242,8 @@ impact verdict. The problems are issues #163–#173: read the document before to
 areas.
 
 - **Amber beyond the brand mark**: `--c-brand` on the pending dot (`cards.dotBrand`), including the
-  bottom nav's Routines icon when another tab is current. Also kept, after the screen pass:
+  bottom nav's Routines icon when another tab is current, and its Settings icon for administrators
+  while sign-up requests wait. Also kept, after the screen pass:
   - the «View» CTA and its icons on the dark navy notices (`Notice`, `PendingActions`), where a
     primary button would vanish;
   - amber as "consume one unit" (the consume arrow, the armed swipe, History's consumption border);

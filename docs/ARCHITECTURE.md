@@ -280,7 +280,7 @@ Every user carries an `auth_method` field — either `'otp'` or `'password'` —
 
 **Login is a two-step wizard, identical on the frontend regardless of method**:
 
-1. `POST /api/auth/login/start/ { email }` — the backend looks up the user by email and answers with `{ method: 'otp' | 'password' }`. For OTP users (and for self-signups when `ALLOW_SELF_SIGNUP=True`) a 6-digit code is hashed, persisted as a `LoginCode` row, and enqueued for email delivery via Celery. Password users get the method back with no email side-effect.
+1. `POST /api/auth/login/start/ { email }` — the backend looks up the user by email and answers with `{ method: 'otp' | 'password' }`. For OTP users (and for sign-ups, when the policy below allows them) a 6-digit code is hashed, persisted as a `LoginCode` row, and enqueued for email delivery via Celery. Password users get the method back with no email side-effect.
 2. `POST /api/auth/login/verify/ { email, code | password }` — validates the proof and returns `{ access, is_new }` and sets the refresh token as the `nudge_refresh` cookie (httpOnly, `SameSite=Strict`, path `/api/auth/`). The body still carries `refresh` for one version, for installed PWAs that keep it in `localStorage`. `is_new` is true when the user has no `first_name` / `last_name` yet, signalling that the frontend should render the onboarding step (capture name + last name → `PATCH /api/auth/me/`) before the dashboard.
 
 **OTP codes** are 6 digits, expire in 10 minutes, allow 5 attempts. Only the SHA-256 hash is stored. A daily Celery beat task (`cleanup_login_codes`) sweeps rows past their `expires_at`.
@@ -290,11 +290,21 @@ Every user carries an `auth_method` field — either `'otp'` or `'password'` —
 - `login/start/`: 10/hour per IP (every hit can send an email) plus a separate 3/hour per email destination (defends against an attacker rotating IPs to spam a single inbox).
 - `login/verify/`: 10/minute per IP.
 
-**Self-signup** is gated by the `ALLOW_SELF_SIGNUP` env var (default `False`). When False, unknown emails on `login/start/` return `404 user_not_found`. When True, unknown emails create an `is_active=False`, `signup_pending=True` user with `auth_method='otp'` and trigger a welcome email containing the OTP — the first successful verify activates the account and clears `signup_pending`. An inactive account without that mark was deactivated by an administrator: it gets no code and cannot sign in until it is activated again in Django Admin.
+**Self-signup** follows a policy per way in, `closed`, `approval` or `open`: `SIGNUP_POLICY` for email (unset: `open` if `ALLOW_SELF_SIGNUP=True`, else `closed`) and `OIDC_SIGNUP_POLICY` for the identity provider (unset: the email one). `services.signup_policy` reads them. When closed, unknown emails on `login/start/` return `404 user_not_found`. Otherwise, unknown emails create an `is_active=False`, `signup_pending=True` user with `auth_method='otp'` and trigger a welcome email containing the OTP — the first successful verify activates the account and clears `signup_pending`. An inactive account without that mark was deactivated by an administrator: it gets no code and cannot sign in until it is activated again in Django Admin.
+
+With `approval`, that first code proves the email but does not activate the account: it stays inactive with `approval_requested_at` set, the person is told to wait, and every active `is_staff` user gets a push. They settle it in `/settings/requests`, which needs the server (never queued, never cached): approving activates the account and emails the person, rejecting deletes it.
+
+**Identity provider (OpenID Connect)**: optional, on when `OIDC_DISCOVERY_URL`, `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET` are set. `backend/oidc_core/` speaks the protocol (discovery, PKCE, code exchange, `id_token` checks) and imports nothing from Django, so other projects can reuse it; `apps/users/oidc.py` decides what a proven identity may do:
+
+1. `start/` asks the provider for its discovery document every time, so one that is down is noticed before the browser leaves, and redirects to it.
+2. `callback/` always ends in a redirect to `/login?sso=<result>` (`done`, `code`, `pending`, `denied`, `failed`, `unavailable`, `no_email`, `limited`), never with an email or a token in the URL.
+3. The first time, a code sent to the identity's email links it to the account with that email, or to a new one if the policy allows it (`link/`). From then on, the same issuer, subject **and email** sign in directly; with another email the identity counts as new, because a provider may use the username as `sub` and give it to somebody else later.
+
+The trip and the pending link travel in one signed httpOnly cookie, `nudge_oidc` (`SameSite=Lax`, path `/api/auth/oidc/`, 10 minutes). The refresh cookie stays `Strict`. A login code and a link code are not interchangeable (`LoginCode.purpose`). `auth_method` stays as the way in when the provider is down; accounts created through the provider get `otp`. Setup: [nas-login.md](nas-login.md).
 
 **Disposable email blocking**: when self-signup is open, registrations from throwaway providers (yopmail, mailinator, guerrillamail, 10minutemail, …) are rejected with `400 disposable_email`. The blocklist lives at `backend/apps/users/disposable_email_domains.txt` — a curated ~80-entry subset of the community-maintained [`disposable-email-domains`](https://github.com/disposable-email-domains/disposable-email-domains) project (CC0-1.0, thanks to its maintainers). It is gated by `BLOCK_DISPOSABLE_EMAIL` (default ON in production, OFF in `DJANGO_DEBUG=True`) and can be extended or trimmed via `DISPOSABLE_EMAIL_EXTRA_DOMAINS` / `DISPOSABLE_EMAIL_ALLOW_DOMAINS`. The check only applies to **new** signups — pre-existing users with such an email keep their account.
 
-**Frontend config probe**: `GET /api/auth/config/` is public and unauthenticated. It returns `{ allow_self_signup: bool }` so `/login` can render "Sign in" or "Sign in or create an account" without baking the flag into the build. The query inherits the global `staleTime: 30s`, so a server-side flip is picked up on the next page load without manual cache invalidation.
+**Frontend config probe**: `GET /api/auth/config/` is public and unauthenticated. It returns `{ allow_self_signup: bool, sso_name: string | null }` so `/login` can render "Sign in" or "Sign in or create an account" without baking the flag into the build. The query inherits the global `staleTime: 30s`, so a server-side flip is picked up on the next page load without manual cache invalidation.
 
 **Branding**: outbound emails (welcome + login code) are sent as multipart text/HTML with the Nudge logo embedded as CID. The HTML footer links back to `NUDGE_SITE_URL` (env var); leave it empty to render just "Nudge" without a link. Templates live in `backend/templates/emails/{login_code,welcome_signup}/{en,es,gl}.body.html` and extend a shared `_layout.html`.
 
@@ -308,9 +318,13 @@ The legacy endpoint `POST /api/auth/token/` (username + password) is kept operat
 
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/api/auth/config/` | Public, unauthenticated. Returns `{ allow_self_signup }` so `/login` can adapt its copy |
+| GET | `/api/auth/config/` | Public, unauthenticated. Returns `{ allow_self_signup, sso_name }` so `/login` can adapt its copy |
 | POST | `/api/auth/login/start/` | Step 1 of the email-OTP / password wizard — returns `{ method }` |
 | POST | `/api/auth/login/verify/` | Step 2 — accepts `{ code }` or `{ password }`, returns `{ access, is_new }` + the refresh cookie (and `refresh` in the body for one version) |
+| GET | `/api/auth/oidc/start/` · `/callback/` | The trip to the identity provider and back. Page loads: they answer with redirects, `404` when it is not configured |
+| POST | `/api/auth/oidc/link/` | `{ code }` — links the identity in the signed cookie; answers as `login/verify/` |
+| GET | `/api/auth/signup-requests/` | `is_staff` only: people waiting for approval |
+| POST | `/api/auth/signup-requests/<id>/approve/` · `/reject/` | `is_staff` only: activate and email the person, or delete the request |
 | POST | `/api/auth/token/` | Legacy username+password login (kept for `admin-access`) |
 | POST | `/api/auth/refresh/` | Rotates the refresh token: `{ access }` + a new cookie. From the cookie (Origin checked) or, for one version, the body (then `refresh` comes back in the body too). A token rotated in the last 10 s (its successor lost on the way, or two tabs at once) is accepted once more within its own session (reuse window, tracked by the `sid` claim every token of a login carries); `401` clears the cookie |
 | POST | `/api/auth/logout/` | Revokes the session: blacklists the refresh token, revokes its `sid` (no token of that login refreshes again) and clears the cookie. Always `204` |

@@ -92,6 +92,10 @@ them.
 
 ### Backend
 
+- **`backend` alone gets `OIDC_*` in the dev stack**: they are blanked for celery and beat, which would
+  otherwise read the real ones from `.env` and refuse to start without `NUDGE_SITE_URL` (T284).
+- **Splitting the suite over processes hides leaks between tests** (T286): a test that changed `os.environ`
+  passed split and failed in CI's single process. Run it once in one process before a PR.
 - **WARNING logs are disabled during tests** (`logging.disable(logging.WARNING)` in `settings.py` when
   `test` is in argv): `assertLogs(level="WARNING")` never captures. Only ERROR is assertable; assert a
   WARNING path by its outcome.
@@ -240,6 +244,10 @@ them.
 
 ### E2E
 
+- **The fake NAS** (`dev/oidc_provider/`, port 19000, T282/T287) copies Synology: `sub` is whatever username is
+  typed, no `email_verified`, `form_post` refused. It redirects only to port 15173, so the preview project can
+  check the way there but not the way back. `POST /control {"down": true}` stops it **for everyone**: set it
+  back. The seed leaves two people waiting (nerea, linked to it, and xoan).
 - **An a11y scene must not leave a timer running** (T278): the scenes share one seed per pass, and
   a bottle's gauge released on Empty finishes it 2 s later, changing what the next scenes read.
   `product__bottle-emptying` holds the needle with `page.mouse.down()` and lets go back on Reserve in
@@ -424,6 +432,9 @@ them.
   (T229 lost and recovered them this way).
 
 ## Current context
+- **Sign in with the NAS and approval of new accounts** (`docs/plans/nas-login-oidc.md`, T280–T288, branch
+  `feat/nas-login-oidc`, for v2.15.0). Real-phone check pending (`docs/tasks/PHONE_QA_PENDING.md`). Next step,
+  its own plan: `oidc_core` as a package shared with the FastAPI template.
 - **Master plan `docs/plans/template-alignment-and-release.md`** (2026-11-28): phases 1–3 merged
   (#155, #162, #174; the differences inventory is `docs/design/template-differences.md`, issues
   #163–#173, the 6 bugs fixed in #177). Phase 4a (idempotency reserve-first) merged in #178; phase 4b

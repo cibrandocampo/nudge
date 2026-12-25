@@ -108,11 +108,15 @@ required to get in.
 That bootstrap runs only while no superuser exists: changing `ADMIN_PASSWORD` in
 `.env` later does **not** rotate the password. Change it from `/admin/` instead.
 
-To let other people register themselves you need `ALLOW_SELF_SIGNUP=True` **and**
-working SMTP, because that path delivers a one-time code by email. Both are
-covered in [configuration.md](configuration.md#self-signup) and
-[configuration.md](configuration.md#email-smtp); the login flow itself is
-described in [ARCHITECTURE.md](ARCHITECTURE.md#authentication).
+To let other people register themselves you need `ALLOW_SELF_SIGNUP=True` (or
+`SIGNUP_POLICY=approval`, to decide on each one) **and** working SMTP, because
+that path delivers a one-time code by email. Both are covered in
+[configuration.md](configuration.md#self-signup) and
+[configuration.md](configuration.md#email-smtp); the login flow itself is described
+in [ARCHITECTURE.md](ARCHITECTURE.md#authentication).
+
+Do your users have an account on a Synology NAS? They can sign in with it: see
+[nas-login.md](nas-login.md).
 
 ## Which tag to run
 
