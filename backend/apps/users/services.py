@@ -53,6 +53,7 @@ def create_signup_user(email: str) -> User:
         email=email,
         auth_method="otp",
         is_active=False,
+        signup_pending=True,
     )
     user.set_unusable_password()
     user.save(update_fields=["password"])

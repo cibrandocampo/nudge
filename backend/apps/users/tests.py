@@ -1,4 +1,5 @@
 import os
+import re
 from datetime import timedelta
 from io import StringIO
 from unittest.mock import patch
@@ -604,6 +605,32 @@ class LoginStartTest(APITestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), {"method": "otp"})
 
+    def test_deactivated_account_gets_no_code(self):
+        from django.core import mail
+
+        for method in ("otp", "password"):
+            with self.subTest(method=method):
+                user = User.objects.create_user(
+                    username=f"off-{method}",
+                    password="pw",
+                    email=f"off-{method}@example.com",
+                    auth_method=method,
+                    is_active=False,
+                )
+                response = self._post(user.email)
+                self.assertEqual(response.status_code, 404)
+                self.assertEqual(response.json(), {"error": "user_not_found"})
+                self.assertEqual(user.login_codes.count(), 0)
+        self.assertEqual(len(mail.outbox), 0)
+
+    @override_settings(ALLOW_SELF_SIGNUP=True)
+    def test_unfinished_signup_can_ask_for_another_code(self):
+        self._post("again@example.com")
+        response = self._post("again@example.com")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"method": "otp"})
+        self.assertEqual(User.objects.get(email="again@example.com").login_codes.count(), 2)
+
 
 # ── /api/auth/login/verify/ ──────────────────────────────────────────────────
 
@@ -629,8 +656,6 @@ class LoginVerifyTest(APITestCase):
 
         issue_otp(user, is_signup=is_signup, lang=lang)
         # The 6-digit code is the only run of digits in the body.
-        import re
-
         m = re.search(r"\b(\d{6})\b", mail.outbox[-1].body)
         self.assertIsNotNone(m, f"No 6-digit code in body: {mail.outbox[-1].body!r}")
         return m.group(1)
@@ -642,6 +667,7 @@ class LoginVerifyTest(APITestCase):
             email="v1@example.com",
             auth_method="otp",
             is_active=False,
+            signup_pending=True,
         )
         code = self._issue_code_for(user, is_signup=True)
         response = self.client.post(
@@ -656,6 +682,54 @@ class LoginVerifyTest(APITestCase):
         self.assertTrue(body["is_new"])  # no first/last name set
         user.refresh_from_db()
         self.assertTrue(user.is_active)
+        self.assertFalse(user.signup_pending)
+
+    def test_code_of_a_deactivated_account_is_refused(self):
+        # Deactivated between asking for the code and typing it.
+        user = User.objects.create_user(username="off", password="pw", email="off@example.com", auth_method="otp")
+        code = self._issue_code_for(user)
+        User.objects.filter(pk=user.pk).update(is_active=False)
+        response = self.client.post(self.URL_VERIFY, {"email": user.email, "code": code}, format="json")
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json(), {"error": "invalid"})
+        user.refresh_from_db()
+        self.assertFalse(user.is_active)
+
+    def test_password_of_a_deactivated_account_is_refused(self):
+        user = User.objects.create_user(
+            username="off-pw", password="pw", email="off-pw@example.com", auth_method="password", is_active=False
+        )
+        response = self.client.post(self.URL_VERIFY, {"email": user.email, "password": "pw"}, format="json")
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json(), {"error": "invalid"})
+
+    def test_password_does_not_open_an_unfinished_signup(self):
+        user = User.objects.create_user(
+            username="half",
+            password="pw",
+            email="half@example.com",
+            auth_method="password",
+            is_active=False,
+            signup_pending=True,
+        )
+        response = self.client.post(self.URL_VERIFY, {"email": user.email, "password": "pw"}, format="json")
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json(), {"error": "invalid"})
+
+    @override_settings(ALLOW_SELF_SIGNUP=True)
+    def test_a_finished_signup_stays_out_once_deactivated(self):
+        from django.core import mail
+
+        self.client.post(self.URL_START, {"email": "whole@example.com"}, format="json")
+        code = re.search(r"\b(\d{6})\b", mail.outbox[-1].body).group(1)
+        response = self.client.post(self.URL_VERIFY, {"email": "whole@example.com", "code": code}, format="json")
+        self.assertEqual(response.status_code, 200)
+        user = User.objects.get(email="whole@example.com")
+        self.assertTrue(user.is_active)
+
+        User.objects.filter(pk=user.pk).update(is_active=False)
+        response = self.client.post(self.URL_START, {"email": "whole@example.com"}, format="json")
+        self.assertEqual(response.status_code, 404)
 
     def test_is_new_false_when_first_name_set(self):
         user = User.objects.create_user(
@@ -1681,6 +1755,21 @@ class ChangePasswordTest(APITestCase):
             },
         )
         self.assertEqual(response.status_code, 401)
+
+
+# ── Django admin: users ──────────────────────────────────────────────────────
+
+
+class UserAdminTest(TestCase):
+    def test_activating_a_signup_by_hand_settles_it(self):
+        from django.contrib.admin.sites import site
+
+        user = User.objects.create_user(username="p", email="p@example.com", is_active=False, signup_pending=True)
+        user.is_active = True
+        site.get_model_admin(User).save_model(request=None, obj=user, form=None, change=True)
+        user.refresh_from_db()
+        self.assertTrue(user.is_active)
+        self.assertFalse(user.signup_pending)
 
 
 # ── /api/auth/admin-access/ ─────────────────────────────────────────────────

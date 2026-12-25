@@ -97,7 +97,8 @@ def login_start(request):
     when OTP is in play, fire off the email via Celery.
 
     Response shape: ``{"method": "otp" | "password"}`` (200) or
-    ``{"error": "user_not_found"}`` (404) when self-signup is disabled.
+    ``{"error": "user_not_found"}`` (404) when self-signup is disabled or
+    the account is deactivated.
     """
     serializer = LoginStartSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
@@ -118,6 +119,9 @@ def login_start(request):
         user = create_signup_user(email)
         issue_otp(user, is_signup=True, lang=lang)
         return Response({"method": "otp"})
+
+    if not user.can_start_login:
+        return Response({"error": "user_not_found"}, status=status.HTTP_404_NOT_FOUND)
 
     if user.auth_method == "password":
         return Response({"method": "password"})
@@ -144,7 +148,7 @@ def login_verify(request):
     password = serializer.validated_data.get("password")
 
     user = User.objects.filter(email__iexact=email).first()
-    if user is None:
+    if user is None or not user.can_start_login:
         return Response({"error": "invalid"}, status=status.HTTP_400_BAD_REQUEST)
 
     if code is not None:
@@ -152,12 +156,15 @@ def login_verify(request):
             return Response({"error": "method_mismatch"}, status=status.HTTP_400_BAD_REQUEST)
         if not verify_otp(user, code):
             return Response({"error": "invalid"}, status=status.HTTP_400_BAD_REQUEST)
-        if not user.is_active:
+        if user.signup_pending:
             user.is_active = True
-            user.save(update_fields=["is_active"])
+            user.signup_pending = False
+            user.save(update_fields=["is_active", "signup_pending"])
     else:
         if user.auth_method != "password":
             return Response({"error": "method_mismatch"}, status=status.HTTP_400_BAD_REQUEST)
+        if not user.is_active:  # only a code activates an unfinished sign-up
+            return Response({"error": "invalid"}, status=status.HTTP_400_BAD_REQUEST)
         if is_login_locked(user):
             return Response({"error": "locked"}, status=status.HTTP_429_TOO_MANY_REQUESTS)
         if not user.check_password(password):

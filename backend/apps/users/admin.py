@@ -11,7 +11,7 @@ class UserAdmin(BaseUserAdmin):
         (
             "Auth method",
             {
-                "fields": ("auth_method",),
+                "fields": ("auth_method", "signup_pending"),
                 "description": (
                     "OTP users log in with a 6-digit code emailed to them. "
                     "Password users log in with username + password. Admins "
@@ -59,3 +59,9 @@ class UserAdmin(BaseUserAdmin):
     ]
     list_filter = ["auth_method", "is_staff", "is_active", "timezone"]
     search_fields = ["username", "email", "first_name", "last_name"]
+
+    def save_model(self, request, obj, form, change):
+        # Activated by hand: the sign-up is settled, so a later deactivation holds.
+        if obj.is_active:
+            obj.signup_pending = False
+        super().save_model(request, obj, form, change)
