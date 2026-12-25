@@ -58,6 +58,8 @@ export const queryClient = new NudgeQueryClient({
       retry: (failureCount, error) => {
         // Answered by the service worker, not the server: asking again gets the same copy.
         if (error?.fromCache) return false
+        // The query knows that retrying is no use (contexts/AuthContext.jsx).
+        if (error?.noRetry) return false
         const status = error?.status ?? error?.response?.status
         if (status >= 400 && status < 500) return false
         return failureCount < 2
