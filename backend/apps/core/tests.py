@@ -1031,7 +1031,9 @@ class CeleryLoggingTests(TestCase):
         before = list(celery_logger.handlers)
         self.assertTrue(before, "LOGGING should give the celery logger a handler")
 
-        app.log.setup(loglevel="INFO", redirect_stdouts=False)
+        # Celery leaves CELERY_LOG_LEVEL in the environment, and later tests start subprocesses.
+        with mock.patch.dict(os.environ):
+            app.log.setup(loglevel="INFO", redirect_stdouts=False)
 
         self.assertEqual(celery_logger.handlers, before)
         self.assertFalse(celery_logger.propagate)
