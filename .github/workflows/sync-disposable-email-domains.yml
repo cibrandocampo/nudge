@@ -74,7 +74,7 @@ jobs:
           # To add or remove domains for THIS deployment without forking
           # the file, use the DISPOSABLE_EMAIL_EXTRA_DOMAINS and
           # DISPOSABLE_EMAIL_ALLOW_DOMAINS env vars (see
-          # docs/configuration.md#self-signup).
+          # docs/configuration.md#ways-to-sign-in).
           #
           HEADER
           cat /tmp/upstream.txt >> "$target"
@@ -109,7 +109,7 @@ jobs:
             `DISPOSABLE_EMAIL_EXTRA_DOMAINS` and
             `DISPOSABLE_EMAIL_ALLOW_DOMAINS` let each deployment extend or
             trim the effective blocklist via `.env` without touching the
-            bundled file (see `docs/configuration.md#self-signup`).
+            bundled file (see `docs/configuration.md#ways-to-sign-in`).
           labels: |
             dependencies
             automated

@@ -45,7 +45,7 @@ with other local projects on the standard ports):
 |---------------|----------------------------------|
 | Backend       | http://localhost:18000           |
 | Frontend      | http://localhost:15173           |
-| Django Admin  | http://localhost:18000/admin     |
+| Django Admin  | the **Admin** button of the app, signed in as the administrator |
 | Mailpit (UI)  | http://localhost:18025           |
 | Fake NAS (OIDC) | http://localhost:19000         |
 | PostgreSQL    | localhost:15432                  |
@@ -60,17 +60,21 @@ The backend runs migrations and creates the admin user automatically on first st
 
 ## Logging in (dev)
 
-The wizard at `/login` keys off the user's email. Two methods coexist:
+Each account signs in one way (SSO, PIN or password). The seeded ones to use every day:
 
 | User | Email | Method | Password / OTP |
 |------|-------|--------|----------------|
-| `admin` | value of `ADMIN_EMAIL` (`admin@example.com` by default) | password | value of `ADMIN_PASSWORD` (`change-me` by default) |
+| `admin` | value of `ADMIN_EMAIL` (`admin@example.com` by default) | password | value of `ADMIN_PASSWORD` (`change-me` by default); before the first seed it asks you to set the account up |
 | Demo seed users (`cibran` / `maria` / `laura`) | `<name>@nudge.test` | password | `DEMO_USERS_PASSWORD` (`change-me` by default) |
 
-All four arrive with `auth_method="password"`, so you can log in via the email-wizard without setting up SMTP or Celery. If you want to test the OTP flow:
+They need neither SMTP nor Celery. To try the PIN:
 
-1. Open the user in Django Admin (`http://localhost:18000/admin/users/user/`) and flip their `Auth method` to `OTP`, OR
-2. Sign up with any new email — the dev compose enables `ALLOW_SELF_SIGNUP=True` by default, so the `/login` wizard advertises "Sign in or create an account" and unknown emails create an OTP user on the fly. Override to `False` in `.env` if you want to exercise the admin-only login path locally.
+1. As the administrator, change the way somebody signs in, in **Settings → Manage users**, or
+2. sign up at `/login` with any new email: the seed sets PIN to *self-registration and access*.
+
+The seed also leaves accounts in every other state: two that wait for approval, one that has not
+chosen a password and one deactivated. `manage.py seed --setup-pending` leaves the administrator as
+on a new installation.
 
 For the OTP path to deliver the code, bring Celery up (the `send_login_email` task fires via `.delay()`) — the dev compose has Mailpit wired in by default, so the message lands in its inbox without ever touching the public internet:
 
@@ -94,7 +98,7 @@ EMAIL_USE_TLS=True
 
 A faster alternative used by the test smokes (no SMTP at all): open `manage.py shell` and overwrite `LoginCode.code_hash` for the most recent unconsumed row with a known value.
 
-The disposable-email blocklist is **off** by default in dev (`DJANGO_DEBUG=True`), so you can self-sign-up freely with throwaway addresses while testing. To exercise the rejection locally, export `BLOCK_DISPOSABLE_EMAIL=True` in `.env` and try signing up with e.g. `someone@yopmail.com`. The bundled list lives at `backend/apps/users/disposable_email_domains.txt`; `DISPOSABLE_EMAIL_EXTRA_DOMAINS` / `DISPOSABLE_EMAIL_ALLOW_DOMAINS` let you extend or override it from `.env`. See [`docs/configuration.md#self-signup`](../docs/configuration.md#self-signup) for the full reference.
+The disposable-email blocklist is **off** by default in dev (`DJANGO_DEBUG=True`), so you can self-sign-up freely with throwaway addresses while testing. To exercise the rejection locally, export `BLOCK_DISPOSABLE_EMAIL=True` in `.env` and try signing up with e.g. `someone@yopmail.com`. The bundled list lives at `backend/apps/users/disposable_email_domains.txt`; `DISPOSABLE_EMAIL_EXTRA_DOMAINS` / `DISPOSABLE_EMAIL_ALLOW_DOMAINS` let you extend or override it from `.env`. See [`docs/configuration.md#ways-to-sign-in`](../docs/configuration.md#ways-to-sign-in) for the full reference.
 
 ## Run tests
 
@@ -225,8 +229,8 @@ The public project site lives in [`/site/`](../site/README.md) (Astro + Tailwind
 
 The dev stack includes a small OpenID Connect provider that behaves like Synology's SSO
 Server (`dev/oidc_provider/server.py`). Press **Sign in with Synology** at `/login`, type any
-username and an email, and enter the code from Mailpit. It works only from
-http://localhost:15173.
+username and an email: a new person waits for approval. `nerea` with `nerea@nudge.test` is
+one of the seeded ones who wait. It works only from http://localhost:15173.
 
 To see what happens when the NAS is down, stop it, and set it back afterwards:
 
@@ -235,7 +239,5 @@ curl -X POST http://localhost:19000/control -d '{"down": true}'
 curl -X POST http://localhost:19000/control -d '{"down": false}'
 ```
 
-`make seed` leaves two people waiting for approval: sign in as the administrator and open
-**Settings → Review requests**. To try the policies, set `SIGNUP_POLICY` and
-`OIDC_SIGNUP_POLICY` in `.env`; remove them before running the E2E tests, which expect
-sign-ups to be open.
+To see the sign-in screen with other ways on, change **Settings → Ways to sign in**; `make seed` puts the
+table back.

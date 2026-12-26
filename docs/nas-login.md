@@ -2,7 +2,11 @@
 
 Nudge can let people in with the account they already have on a Synology NAS, through
 OpenID Connect (OIDC) and Synology's **SSO Server** package. Their NAS password never
-reaches Nudge. Signing in by email stays as it was, and is the way in when the NAS is down.
+reaches Nudge.
+
+Each Nudge account signs in **one way only**: with the NAS, with a PIN by email, or with a
+password. An account of the NAS has no other way in, so while the NAS is down that person
+waits.
 
 Checked with DSM 7. Another OIDC provider should work too: see
 [Other providers](#other-providers).
@@ -19,14 +23,11 @@ Checked with DSM 7. Another OIDC provider should work too: see
 
 - **Nudge and the NAS both need a domain with valid HTTPS.** The Nudge backend must also
   reach the NAS at its public address from inside the container.
-- **Email must work** ([configuration.md](configuration.md#email-smtp)): the first sign-in
-  sends a code.
-- **Give each person the same email in Nudge and on the NAS** (DSM: Control Panel → User &
-  Group). It is how Nudge finds the account the first time. With different emails
-  Nudge takes the person for a new one: they are refused, or get a second, empty account or
-  request, depending on [the policy](#who-can-open-an-account).
-- **Keep one administrator that signs in with a password.** If your mail server runs on the
-  same NAS, codes do not arrive while it is down.
+- **Each person needs an email on the NAS** (DSM: Control Panel → User & Group). An email
+  belongs to one Nudge account: somebody who already has one with a PIN or a password cannot
+  come in from the NAS with the same email.
+- **Keep one administrator that signs in with a password**, so a NAS that is down does not
+  keep everybody out.
 
 ## 1. Set up SSO Server
 
@@ -54,7 +55,6 @@ NUDGE_SITE_URL=https://nudge.example.com
 OIDC_DISCOVERY_URL=https://nas.example.com/webman/sso/.well-known/openid-configuration
 OIDC_CLIENT_ID=<Application ID>
 OIDC_CLIENT_SECRET=<Application Secret>
-OIDC_SIGNUP_POLICY=approval
 ```
 
 Then apply it with `docker compose up -d`. The variables are described in
@@ -62,49 +62,41 @@ Then apply it with `docker compose up -d`. The variables are described in
 
 ## 3. Try it
 
-1. Open `/login`: there is a **Sign in with Synology** button under the email form.
-2. Sign in on the NAS. Nudge sends a 6-digit code to the email of that NAS account.
-3. Enter the code. The two accounts are now linked, and the next sign-in asks for no code.
-
-The code is there because the NAS does not state that the email is really that person's.
-
-**To change somebody's email, change it in Nudge (Django Admin) and on the NAS.** The next
-sign-in asks for a code again and keeps the account. Changed only on the NAS, the person
-counts as a new one.
+1. Open `/login` signed out: there is a **Sign in with Synology** button.
+2. Sign in on the NAS with an account whose email is not in Nudge yet. Nudge says that an
+   administrator has to approve it.
+3. As the administrator, open **Settings → Manage users** and approve it.
+4. Press the button again: that person is in.
 
 ## Who can open an account
 
-Someone with a NAS account but none in Nudge is a new sign-up. There are two policies, one
-for each way in, and each can be `closed`, `approval` or `open`:
+An administrator decides it in **Settings → Ways to sign in**, on the **SSO** row:
 
-| You want | `SIGNUP_POLICY` (email) | `OIDC_SIGNUP_POLICY` (NAS) |
-|---|---|---|
-| Only the accounts you create | `closed` | `closed` |
-| Anyone on the NAS, no strangers | `closed` | `open` |
-| Anyone on the NAS, once you agree | `closed` | `approval` |
-| Anyone may ask, you decide | `approval` | `approval` |
+| Ticked | A person of the NAS without a Nudge account |
+|---|---|
+| Nothing | Nobody signs in with the NAS |
+| *Sign in* | Is refused |
+| *Self-registration* (as it comes) | Registers and waits for an administrator |
+| *Self-registration and access* | Comes in at once |
 
-With `approval`, the person confirms their email and waits. Administrators (accounts with
-**Staff status**) get a push notification and see how many are waiting on **Settings**, where
-**Review requests** lets them approve or reject. Approving sends the person an email;
-rejecting deletes the request, and they may ask again.
+When somebody waits, the administrators get a push notification and see how many there are in
+**Settings**. Approving sends the person an email; rejecting deletes the request, and they may
+ask again. An account that signs in with the NAS begins when the person presses the button: an
+administrator cannot create it beforehand.
 
-An account that already exists and is active never needs approval to be linked.
-
-A NAS account counts as trusted: the block on disposable email addresses applies only to
-sign-ups by email.
+The block on disposable email addresses applies only to registering by email.
 
 ## Day to day
 
-- **When the NAS is down**, the button says so and the person types their email. They get a
-  code, or are asked for their password if that is how you set up their account. With email
-  sign-ups `closed`, a new person has to wait for the NAS.
-- **Taking access away**: disabling the NAS account does not end a session that is already
-  open in Nudge, nor stop the person from signing in by email. Deactivate the account in
-  Django Admin (untick **Active**).
-- **Before you give a NAS username to somebody else**, deactivate the Nudge account of the
-  person who had it, or delete its link (Django Admin → the user → external identities).
-  Synology identifies people by their username.
+- **When the NAS is down**, the button says so. People with a PIN or a password sign in as
+  always.
+- **Taking access away**: disabling the NAS account does not end a session that is already open
+  in Nudge. Deactivate the account in **Manage users**: that closes its sessions.
+- **If somebody's email changes on the NAS**, they cannot come in until an administrator writes
+  the new one in **Manage users**. Synology identifies people by their username, which can be
+  given to somebody else later; the email tells them apart.
+- **Before you give a NAS username to somebody else**, deactivate or delete the Nudge account of
+  the person who had it.
 - **Signing out of Nudge does not sign out of the NAS.** On a shared device, sign out of DSM
   too.
 
@@ -112,14 +104,17 @@ sign-ups by email.
 
 | What you see | What to check |
 |---|---|
-| No button | `OIDC_DISCOVERY_URL`, `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET` must all be set, and the containers recreated |
-| The backend does not start | Its log names the variable: `NUDGE_SITE_URL` is missing, the discovery URL is not `https`, or a policy has an unknown value |
+| No button | `OIDC_DISCOVERY_URL`, `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET` must all be set, the containers recreated, and *Sign in* ticked for SSO in **Ways to sign in** |
+| The backend does not start | Its log names the variable: `NUDGE_SITE_URL` is missing, or the discovery URL is not `https` |
 | "Not available right now" | `docker compose logs backend` has the reason. "… belongs to another issuer": the Server URL in SSO Server and the address in `OIDC_DISCOVERY_URL` are not the same. Otherwise the backend may not reach the NAS: this must print 200: `docker compose exec backend python -c "import requests; print(requests.get('<OIDC_DISCOVERY_URL>', timeout=5).status_code)"` |
 | The NAS refuses the request | The redirect URI must match exactly, final slash included |
-| "That Synology account can't get into Nudge" | It has no active account in Nudge with that email and `OIDC_SIGNUP_POLICY` is `closed` (the default), or the account was deactivated |
+| "There is no Nudge account for that Synology account" | Self-registration is off for SSO: turn it on in **Ways to sign in** so that they can register |
+| The email belongs to an account that signs in another way | That person already has a Nudge account with a PIN or a password, and uses that |
+| The email of the Synology account has changed | Write the new one in **Manage users** |
+| "That Synology account can't get into Nudge" | The account is deactivated |
 | "We couldn't sign you in" | The person cancelled or took over 10 minutes. If the log of the backend says "oidc answer refused", the reason follows: a wrong ID or secret, for example |
 | The NAS account has no email | Add it in DSM |
-| A second, empty account | The emails are different. Delete the new account in Django Admin, match the emails and sign in again |
+| No administrator can sign in | [Let one back in from the server](troubleshooting.md#no-administrator-can-sign-in) |
 
 ## Other providers
 

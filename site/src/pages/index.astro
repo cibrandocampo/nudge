@@ -78,7 +78,7 @@ const features = [
   { icon: 'globe', title: 'Timezone-aware', body: 'Notification schedule follows your local time and adjusts automatically for daylight saving.' },
   { icon: 'languages', title: 'Multilingual', body: 'English, Spanish, and Galician. Auto-detected from the browser, overridable per user.' },
   { icon: 'sun-moon', title: 'Easy to read', body: 'Light or dark theme, or follow the phone, and three text sizes, applied on every device you sign in to. An automated accessibility check runs on every change.' },
-  { icon: 'log-in', title: 'The accounts you already have', body: 'Sign in with a code by email, a password, or your Synology NAS account. New accounts can wait until you approve them from the phone.' },
+  { icon: 'log-in', title: 'The accounts you already have', body: 'A code by email, a password, or the Synology NAS account: each person has theirs. Create accounts, or approve who registers, from the phone.' },
   { icon: 'shield', title: 'Private by design', body: 'Registration closed unless you open it. No SaaS. No telemetry. Backend and database never leave the Docker network.' },
   { icon: 'smartphone', title: 'Install like an app', body: 'Add to home screen on iOS and Android. Opens from the icon, runs like a native app, push notifications included.' },
 ] as const
@@ -246,7 +246,7 @@ cp .env.example .env
 mkdir -p data
 docker compose up -d
 
-# Admin panel is at /nudge-admin/, the app at your configured port.</code></pre>
+# Open the app at your configured port and sign in with ADMIN_EMAIL.</code></pre>
     </div>
     <p class="mt-6 text-center text-sm text-slate-400">
       Full setup + configuration reference:
