@@ -24,7 +24,9 @@ from .accounts import (
     SIGNUP,
     SIGNUP_ACCESS,
     SSO,
+    EmailTaken,
     approve_signup,
+    complete_setup,
     finish_pin_registration,
     is_on,
     register_by_pin,
@@ -54,6 +56,7 @@ from .serializers import (
     LoginVerifySerializer,
     PasswordLinkSerializer,
     SafeTokenRefreshSerializer,
+    SetupSerializer,
     SignupRequestSerializer,
     UserSerializer,
     UserUpdateSerializer,
@@ -85,6 +88,7 @@ def auth_config(request):
 
 
 APPROVAL_PENDING = {"error": "approval_pending"}
+INVALID = {"error": "invalid"}
 METHOD_OFF = {"error": "method_off"}
 
 
@@ -154,12 +158,13 @@ def login_start(request):
 def login_verify(request):
     """Step 2 of the email form: `{email, code}` or `{email, password}`, whichever
     the account uses. Answers with a session (`session_response`), or 403
-    `approval_pending` for a new account that waits for an administrator.
+    `approval_pending` for a new account that waits for an administrator and
+    `setup_required` for the administrator made from `.env` (see `setup`).
     """
     serializer = LoginVerifySerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
     code = serializer.validated_data.get("code")
-    invalid = Response({"error": "invalid"}, status=status.HTTP_400_BAD_REQUEST)
+    invalid = Response(INVALID, status=status.HTTP_400_BAD_REQUEST)
 
     user = User.objects.filter(email__iexact=serializer.validated_data["email"]).first()
     if user is None or user.state in (User.WAITING, User.DEACTIVATED):
@@ -177,15 +182,65 @@ def login_verify(request):
             return Response(APPROVAL_PENDING, status=status.HTTP_403_FORBIDDEN)
         return session_response(user) if state == User.ACTIVE else invalid
 
+    refusal = _wrong_password(user, serializer.validated_data["password"])
+    if refusal:
+        return refusal
+    if user.setup_pending:
+        return Response({"error": "setup_required"}, status=status.HTTP_403_FORBIDDEN)
+    return session_response(user)
+
+
+def _wrong_password(user, password):
+    """The answer to a password that does not open the account, or None. Wrong ones
+    are counted, and too many lock it for a while."""
     if user.state != User.ACTIVE:
-        return invalid
+        return Response(INVALID, status=status.HTTP_400_BAD_REQUEST)
     if is_login_locked(user):
         return Response({"error": "locked"}, status=status.HTTP_429_TOO_MANY_REQUESTS)
-    if not user.check_password(serializer.validated_data["password"]):
+    if not user.check_password(password):
         record_failed_login(user)
-        return invalid
+        return Response(INVALID, status=status.HTTP_400_BAD_REQUEST)
     clear_failed_logins(user)
-    return session_response(user)
+    return None
+
+
+@api_view(["POST"])
+@authentication_classes([])
+@permission_classes([AllowAny])
+@throttle_classes([LoginVerifyThrottle])
+def setup(request):
+    """The first administrator: the email and password of `.env`, their details and
+    a password of their own. Works once, and answers with a session."""
+    serializer = SetupSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    data = serializer.validated_data
+    invalid = Response(INVALID, status=status.HTTP_400_BAD_REQUEST)
+
+    user = User.objects.filter(email__iexact=data["email"], setup_pending=True).first()
+    if user is None:
+        return invalid
+    if not is_on(PASSWORD):
+        return Response(METHOD_OFF, status=status.HTTP_403_FORBIDDEN)
+    refusal = _wrong_password(user, data["password"])
+    if refusal:
+        return refusal
+    if data["new_password"] == data["password"]:
+        return Response({"error": "same_password"}, status=status.HTTP_400_BAD_REQUEST)
+    user.email, user.first_name, user.last_name = data["new_email"], data["first_name"], data["last_name"]
+    try:
+        validate_password(data["new_password"], user)  # not like the new details either
+        user = complete_setup(
+            user.pk,
+            data["new_email"],
+            data["new_password"],
+            first_name=data["first_name"],
+            last_name=data["last_name"],
+        )
+    except ValidationError as exc:
+        return Response({"error": "weak_password", "detail": exc.messages[0]}, status=status.HTTP_400_BAD_REQUEST)
+    except EmailTaken:
+        return Response({"error": "email_taken"}, status=status.HTTP_409_CONFLICT)
+    return session_response(user) if user else invalid
 
 
 @api_view(["POST"])

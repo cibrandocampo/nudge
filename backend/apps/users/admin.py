@@ -18,7 +18,7 @@ class ExternalIdentityInline(admin.TabularInline):
     model = ExternalIdentity
     extra = 0
     can_delete = False  # nothing could put it back
-    fields = readonly_fields = ("issuer", "username", "subject", "created_at", "last_login_at")
+    fields = readonly_fields = ("issuer", "username", "subject", "created_at")
 
     def has_add_permission(self, request, obj=None):
         return False

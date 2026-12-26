@@ -183,7 +183,7 @@ class MemberTest(OIDCTestCase):
         user = self.member()
         self.assert_result(self.sign_in(), "done")
         self.assertEqual(mail.outbox, [])
-        self.assertIsNotNone(ExternalIdentity.objects.get().last_login_at)
+        self.assertIsNotNone(User.objects.get().last_login)
         # What the login screen does next: the cookie is a session of that account.
         access = self.client.post("/api/auth/refresh/", {}, format="json").json()["access"]
         me = self.client.get("/api/auth/me/", HTTP_AUTHORIZATION=f"Bearer {access}")

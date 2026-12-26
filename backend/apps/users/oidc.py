@@ -14,7 +14,6 @@ from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
 from django.db import IntegrityError, transaction
 from django.http import Http404, HttpResponseRedirect
-from django.utils.timezone import now
 from django.views.decorators.http import require_GET
 
 from oidc_core import Flow, Identity, InvalidResponse, OIDCClient, OIDCConfig, ProviderUnavailable
@@ -161,8 +160,6 @@ def _admit(request, identity: Identity) -> HttpResponseRedirect:
         return _to_login("pending", user)
     if user.state != User.ACTIVE:
         return _to_login("denied", user)
-    known.last_login_at = now()
-    known.save(update_fields=["last_login_at"])
     return _signed_in(user)
 
 
@@ -187,7 +184,6 @@ def _register(request, identity: Identity) -> HttpResponseRedirect:
                 issuer=identity.issuer,
                 subject=identity.subject,
                 username=identity.username[:255],
-                last_login_at=now() if user.is_active else None,
             )
     except EmailTaken, IntegrityError:
         # The same person at the same time in another tab, or somebody with that

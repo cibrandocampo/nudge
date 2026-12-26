@@ -181,8 +181,11 @@ class Command(BaseCommand):
         StockGroup.objects.all().delete()
         PushSubscription.objects.all().delete()
         IdempotencyRecord.objects.all().delete()
-        # Preserve the admin superuser (created by `ensure_admin` at boot).
-        User.objects.filter(is_superuser=False).delete()
+        # Keep the first administrator (created by `ensure_admin` at boot), set up
+        # and as it was: the specs sign in with the password of `.env`.
+        admin = User.objects.filter(is_superuser=True).order_by("pk").first()
+        User.objects.exclude(pk=admin and admin.pk).delete()
+        User.objects.filter(is_superuser=True).update(setup_pending=False, is_active=True, auth_method="password")
 
     # ── Sign-in methods ─────────────────────────────────────────────────────
 

@@ -230,6 +230,7 @@ def _set_method(user: User, method: str) -> None:
         raise MethodOff
     user.auth_method = method
     user.set_unusable_password()
+    user.setup_pending = False
     if user.state in (User.ACTIVE, User.UNFINISHED):
         _let_in(user)
 
@@ -318,4 +319,29 @@ def restore_administrator(email: str) -> User:
             user.set_unusable_password()
         _let_in(user)
         user.save()
+    return user
+
+
+# ── The first administrator ───────────────────────────────────────────────────
+
+
+def complete_setup(pk: int, email: str, password: str, **names) -> User | None:
+    """Turn the account made from `.env` into a normal administrator. None if that
+    is done already. Raises `EmailTaken`."""
+    with transaction.atomic():
+        user = User.objects.select_for_update().filter(pk=pk, setup_pending=True).first()
+        if user is None:
+            return None
+        email = email.lower()
+        _release_email(email)
+        if User.objects.filter(email__iexact=email).exclude(pk=pk).exists():
+            raise EmailTaken
+        user.email, user.first_name, user.last_name = email, names["first_name"], names["last_name"]
+        user.set_password(password)
+        user.setup_pending = False
+        try:
+            with transaction.atomic():
+                user.save()
+        except IntegrityError as exc:
+            raise EmailTaken from exc
     return user

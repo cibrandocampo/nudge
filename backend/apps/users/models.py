@@ -41,6 +41,9 @@ class User(AbstractUser):
     # An account that nobody has used yet: its first code has not been entered
     # (PIN) or its password has not been set. See `state`.
     signup_pending = models.BooleanField(default=False, editable=False)
+    # The administrator made from `.env` until they give their details and a password
+    # of their own. The one in `.env` is good only for that.
+    setup_pending = models.BooleanField(default=False, editable=False)
     # A new account that has proved its email and waits for an administrator. It
     # is inactive until approved; rejecting it deletes it.
     approval_requested_at = models.DateTimeField(null=True, blank=True, editable=False)
@@ -177,7 +180,6 @@ class ExternalIdentity(models.Model):
     subject = models.CharField(max_length=255)
     username = models.CharField(max_length=255, blank=True)  # informative: shown to administrators
     created_at = models.DateTimeField(auto_now_add=True)
-    last_login_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         verbose_name_plural = "external identities"

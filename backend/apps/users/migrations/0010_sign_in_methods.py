@@ -28,6 +28,11 @@ class Migration(migrations.Migration):
             name="signup_pending",
             field=models.BooleanField(default=False, editable=False),
         ),
+        migrations.AddField(
+            model_name="user",
+            name="setup_pending",
+            field=models.BooleanField(default=False, editable=False),
+        ),
         migrations.CreateModel(
             name="SignInMethod",
             fields=[
@@ -72,7 +77,6 @@ class Migration(migrations.Migration):
                 ("subject", models.CharField(max_length=255)),
                 ("username", models.CharField(blank=True, max_length=255)),
                 ("created_at", models.DateTimeField(auto_now_add=True)),
-                ("last_login_at", models.DateTimeField(blank=True, null=True)),
                 (
                     "user",
                     models.OneToOneField(

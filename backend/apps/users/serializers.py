@@ -105,6 +105,15 @@ class LoginVerifySerializer(serializers.Serializer):
         return attrs
 
 
+class SetupSerializer(serializers.Serializer):
+    email = serializers.EmailField()
+    password = serializers.CharField(trim_whitespace=False)
+    new_email = serializers.EmailField(max_length=User._meta.get_field("email").max_length)
+    first_name = serializers.CharField(max_length=User._meta.get_field("first_name").max_length)
+    last_name = serializers.CharField(max_length=User._meta.get_field("last_name").max_length)
+    new_password = serializers.CharField(trim_whitespace=False)
+
+
 class PasswordLinkSerializer(serializers.Serializer):
     uid = serializers.IntegerField()
     token = serializers.CharField()

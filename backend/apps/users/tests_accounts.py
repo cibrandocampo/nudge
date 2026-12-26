@@ -6,11 +6,14 @@ import subprocess
 import sys
 import threading
 from datetime import timedelta
+from io import StringIO
 from unittest.mock import patch
 
 from django.conf import settings
+from django.contrib.auth.tokens import default_token_generator
 from django.core import mail
 from django.core.cache import cache
+from django.core.management import call_command
 from django.db import IntegrityError, connection, transaction
 from django.test import TestCase, TransactionTestCase, override_settings
 from django.utils.timezone import now
@@ -19,7 +22,8 @@ from rest_framework.test import APITestCase
 
 from . import accounts
 from .models import ExternalIdentity, LoginCode, SignInMethod, User
-from .services import issue_otp, verify_otp
+from .password_link import set_password
+from .services import LOGIN_LOCKOUT_ATTEMPTS, issue_otp, verify_otp
 from .tasks import notify_signup_request, send_account_approved_email
 
 
@@ -468,3 +472,132 @@ class SignupRequestsTest(APITestCase):
                 html = message.alternatives[0][0]
                 self.assertNotIn("letter-spacing", html)
                 self.assertIn(f'lang="{lang}"', html)
+
+
+class SetupTest(APITestCase):
+    """The first administrator: the password of `.env` works once."""
+
+    ENV = {"ADMIN_USERNAME": "admin", "ADMIN_EMAIL": "admin@example.com", "ADMIN_PASSWORD": "from-the-env"}
+    NEW = {
+        "email": "admin@example.com",
+        "password": "from-the-env",
+        "new_email": "Uxia@example.com",
+        "first_name": "Uxía",
+        "last_name": "Rey",
+        "new_password": "a-Long-one-91",
+    }
+
+    def setUp(self):
+        cache.clear()
+        self.ensure_admin()
+        self.admin = User.objects.get()
+
+    def ensure_admin(self):
+        with patch.dict(os.environ, self.ENV):
+            call_command("ensure_admin", stdout=StringIO())
+
+    def verify(self, email="admin@example.com", password="from-the-env"):
+        return self.client.post("/api/auth/login/verify/", {"email": email, "password": password}, format="json")
+
+    def set_up(self, **changes):
+        response = self.client.post("/api/auth/setup/", {**self.NEW, **changes}, format="json")
+        self.admin.refresh_from_db()
+        return response
+
+    def assert_error(self, response, status, error):
+        self.assertEqual((response.status_code, response.json()), (status, {"error": error}))
+        self.assertNotIn("nudge_refresh", response.cookies)
+
+    def test_the_email_is_stored_as_people_are_looked_up(self):
+        User.objects.all().delete()
+        with patch.dict(self.ENV, {"ADMIN_EMAIL": "Admin@Example.com"}):
+            self.ensure_admin()
+        self.assertEqual(User.objects.get().email, "admin@example.com")
+
+    def test_an_email_stored_with_capitals_is_taken(self):
+        other = make_account("active", "x@example.com")
+        User.objects.filter(pk=other.pk).update(email="Taken@example.com")
+        self.assert_error(self.set_up(new_email="taken@example.com"), 409, "email_taken")
+
+    def test_its_password_opens_no_session(self):
+        self.assert_error(self.verify(), 403, "setup_required")
+        self.assert_error(self.verify(password="wrong"), 400, "invalid")
+
+    def test_the_same_account_becomes_a_normal_administrator(self):
+        response = self.set_up()
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertIn("nudge_refresh", response.cookies)
+        self.assertFalse(response.json()["is_new"])
+        self.assertEqual((self.admin.email, self.admin.first_name), ("uxia@example.com", "Uxía"))
+        self.assertTrue(self.admin.is_staff and self.admin.is_superuser and not self.admin.setup_pending)
+        self.assertEqual(self.verify("uxia@example.com", "a-Long-one-91").status_code, 200)
+
+    def test_the_password_of_the_env_dies(self):
+        self.set_up(new_email="admin@example.com")
+        self.ensure_admin()  # the next start of the server
+        self.assertEqual(User.objects.count(), 1)
+        self.assert_error(self.verify(), 400, "invalid")
+        self.assert_error(self.set_up(), 400, "invalid")  # nor a second setup
+
+    def test_the_new_password_does_not_look_like_the_new_details(self):
+        response = self.set_up(last_name="Reymondez", new_password="reymondez1")
+        self.assertEqual(response.json()["error"], "weak_password")
+
+    def test_an_email_somebody_began_to_register_is_free(self):
+        make_account("unfinished", "uxia@example.com")
+        self.assertEqual(self.set_up().status_code, 200)
+        self.assertEqual(User.objects.count(), 1)
+
+    def test_an_email_taken_while_saving(self):
+        other = make_account("active", "other@example.com")
+        save = User.save
+
+        def after_another(user, **kwargs):
+            User.objects.filter(pk=other.pk).update(email=user.email)
+            save(user, **kwargs)
+
+        with patch.object(User, "save", after_another):
+            self.assert_error(self.set_up(), 409, "email_taken")
+        self.assertTrue(self.admin.setup_pending)
+
+    def test_too_many_attempts_from_one_address(self):
+        with patch("apps.users.throttles.LoginVerifyThrottle.get_rate", return_value="1/minute"):
+            self.assertEqual(self.set_up(password="wrong").status_code, 400)
+            self.assertEqual(self.set_up().status_code, 429)
+
+    def test_two_setups_at_once(self):
+        self.assertIsNotNone(accounts.complete_setup(self.admin.pk, "a@x.com", "1", first_name="A", last_name="A"))
+        self.assertIsNone(accounts.complete_setup(self.admin.pk, "b@x.com", "2", first_name="B", last_name="B"))
+        self.assertEqual(User.objects.get().email, "a@x.com")
+
+    def test_refusals(self):
+        make_account("active", "taken@example.com")
+        self.assert_error(self.set_up(password="wrong"), 400, "invalid")
+        self.assert_error(self.set_up(email="nobody@example.com"), 400, "invalid")
+        self.assert_error(self.set_up(new_password="from-the-env"), 400, "same_password")
+        self.assert_error(self.set_up(new_email="TAKEN@example.com"), 409, "email_taken")
+        for weak in ("12345678", "uxia@example.com"):
+            self.assertEqual(self.set_up(new_password=weak).json()["error"], "weak_password")
+        for missing in ("first_name", "last_name", "new_email"):
+            self.assertEqual(self.set_up(**{missing: " "}).status_code, 400)
+        set_level("password", "off")
+        self.assert_error(self.set_up(), 403, "method_off")
+        self.assertTrue(self.admin.setup_pending)
+
+    def test_wrong_passwords_lock_it_too(self):
+        for _ in range(LOGIN_LOCKOUT_ATTEMPTS):
+            self.set_up(password="wrong")
+        self.assert_error(self.set_up(), 429, "locked")
+
+    def test_only_the_account_of_the_env(self):
+        make_account("active", "plain@example.com", "password")
+        self.assert_error(self.set_up(email="plain@example.com", password="pw"), 400, "invalid")
+
+    def test_another_password_or_method_settles_it(self):
+        token = default_token_generator.make_token(self.admin)
+        set_password(self.admin.pk, token, "a-Long-one-91")
+        self.assertEqual(self.verify(password="a-Long-one-91").status_code, 200)
+        User.objects.update(setup_pending=True)
+        other = User.objects.create_superuser("other", "other@example.com", "pw", auth_method="password")
+        accounts.change_account(self.admin.pk, {"auth_method": "otp"})
+        self.assertFalse(User.objects.exclude(pk=other.pk).get().setup_pending)

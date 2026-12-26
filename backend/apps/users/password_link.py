@@ -65,7 +65,7 @@ def set_password(uid: int, token: str, password: str) -> User:
             raise InvalidLink
         validate_password(password, user)
         user.set_password(password)
-        user.is_active, user.signup_pending = True, False
-        user.save(update_fields=["password", "is_active", "signup_pending"])
+        user.is_active, user.signup_pending, user.setup_pending = True, False, False
+        user.save(update_fields=["password", "is_active", "signup_pending", "setup_pending"])
     clear_failed_logins(user)
     return user
