@@ -57,7 +57,8 @@ describe('isCacheableApiRequest', () => {
     expect(ask('/api/auth/oidc/start/', { mode: 'navigate' })).toBe(false)
   })
 
-  it('never keeps the accounts', () => {
+  it('never keeps what administrators see', () => {
     expect(ask('/api/auth/users/')).toBe(false)
+    expect(ask('/api/auth/access/')).toBe(false)
   })
 })

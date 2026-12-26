@@ -38,6 +38,7 @@ it.each([
   ['/settings/users', 'Users'], // where the push of somebody waiting leads
   ['/settings/users/new', 'New user'],
   ['/settings/users/7', 'Ana Gil'],
+  ['/settings/access', 'Ways to sign in'],
 ])('takes an administrator to %s', async (path, title) => {
   window.history.pushState(null, '', path)
   render(<App />)

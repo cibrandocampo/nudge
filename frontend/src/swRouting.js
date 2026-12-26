@@ -22,17 +22,19 @@ export function notificationTargetUrl(data, action) {
   return '/'
 }
 
+const NOT_KEPT = ['/api/auth/users/', '/api/auth/access/']
+
 /**
  * Whether the service worker keeps a copy of this API answer. Not a page load
  * (signing in with an external provider goes through `/api/`: the browser must
- * follow those redirects itself), nor the accounts, which carry other people's
- * emails.
+ * follow those redirects itself), nor what administrators see: the accounts, with
+ * other people's emails, and the access table.
  */
 export function isCacheableApiRequest({ url, request }) {
   return (
     request.method === 'GET' &&
     request.mode !== 'navigate' &&
     url.pathname.startsWith('/api/') &&
-    !url.pathname.startsWith('/api/auth/users/')
+    !NOT_KEPT.some((path) => url.pathname.startsWith(path))
   )
 }

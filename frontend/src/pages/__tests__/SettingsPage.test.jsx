@@ -126,6 +126,7 @@ describe('SettingsPage', () => {
     renderWithProviders(<SettingsPage />, { auth: { user: { id: 1, email: 'boss@example.com', is_staff: true } } })
     expect(await screen.findByText(text)).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Manage users' })).toHaveAttribute('href', '/settings/users')
+    expect(screen.getByRole('link', { name: 'Ways to sign in' })).toHaveAttribute('href', '/settings/access')
   })
 
   it.each(['otp', 'sso', undefined])('offers no password to change to an account without one (%s)', async (method) => {

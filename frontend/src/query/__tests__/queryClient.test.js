@@ -53,9 +53,10 @@ describe('queryClient', () => {
     expect((await saved(second, new Error('other'))).queries).toHaveLength(0)
   })
 
-  it("never saves the accounts: they are other people's emails", () => {
+  it('never saves what administrators see', () => {
     const client = new QueryClient()
     client.setQueryData(['accounts'], [{ id: 1, email: 'ana@example.com' }])
+    client.setQueryData(['access'], { levels: {} })
     client.setQueryData(['contacts'], [])
     const saved = dehydrate(client, persistOptions.dehydrateOptions).queries
     expect(saved.map((query) => query.queryKey)).toEqual([['contacts']])

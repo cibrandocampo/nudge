@@ -646,6 +646,9 @@ function UsersSection() {
       <Link to="/settings/users" className={cx(buttons.btn, waiting ? buttons.primary : buttons.secondary)}>
         {t('users.manage')}
       </Link>
+      <Link to="/settings/access" className={cx(buttons.btn, buttons.secondary)}>
+        {t('access.title')}
+      </Link>
     </Section>
   )
 }

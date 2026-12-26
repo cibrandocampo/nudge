@@ -793,5 +793,20 @@
   "users.savedLinkSent": "Gardado. {{email}} recibirá unha ligazón para elixir contrasinal.",
   "users.savedLinkFailed": "Gardado, pero non se puido enviar o email. Volve enviar a ligazón desde a páxina do usuario.",
   "users.emailInvalid": "Ese email non é válido.",
-  "users.notFound": "Ese usuario xa non existe."
+  "users.notFound": "Ese usuario xa non existe.",
+  "access.title": "Formas de entrar",
+  "access.method": "Sistema",
+  "access.login": "Entrar",
+  "access.signup": "Autorrexistro",
+  "access.signup_access": "Autorrexistro e acceso",
+  "access.hint.login": "Quen ten conta pode entrar con ese sistema.",
+  "access.hint.signup": "Ademais, calquera pode rexistrarse, e un administrador déixao entrar.",
+  "access.hint.signup_access": "Ademais, calquera pode rexistrarse e usar Nudge ao momento. Con SSO, Nudge fíase dos emails do provedor.",
+  "access.hint.password": "Un administrador crea a conta en Usuarios, e a persoa elixe o contrasinal cunha ligazón que recibe por email.",
+  "access.notPossible": "Non é posible",
+  "access.notConfigured": "Sen configurar no servidor.",
+  "access.guide": "Como facelo",
+  "access.turnOff": "Desactivar",
+  "access.turnOffConfirm_one": "Desactivar {{method}}? {{count}} conta entra así e non poderá facelo ata que o actives de novo. As sesións abertas seguen.",
+  "access.turnOffConfirm_other": "Desactivar {{method}}? {{count}} contas entran así e non poderán facelo ata que o actives de novo. As sesións abertas seguen."
 }

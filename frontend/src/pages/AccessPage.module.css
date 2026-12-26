@@ -1,0 +1,142 @@
+.box {
+  container-type: inline-size;
+  margin: 1rem 0 0;
+}
+
+.table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+}
+
+.table th {
+  padding: 0.75rem 0.5rem;
+  color: var(--c-text);
+  font-size: var(--fs-md);
+  font-weight: 600;
+  text-align: start;
+}
+
+.table thead th {
+  color: var(--c-text-2);
+  font-size: var(--fs-xs);
+  vertical-align: bottom;
+}
+
+.table tr > :first-child {
+  padding-inline-start: 1rem;
+}
+
+.table tr > :not(:first-child) {
+  text-align: center;
+}
+
+.table tbody tr {
+  border-top: 1px solid var(--c-border-inner);
+}
+
+.table td {
+  padding: 0;
+}
+
+/* The whole cell is the target. */
+.option {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 3rem;
+  cursor: pointer;
+}
+
+.option:has(input:disabled) {
+  cursor: not-allowed;
+}
+
+.option input {
+  width: 1.25rem;
+  height: 1.25rem;
+  flex-shrink: 0;
+  margin: 0;
+  accent-color: var(--c-primary);
+  cursor: inherit;
+}
+
+.optionText {
+  display: none;
+}
+
+.none {
+  color: var(--c-text-2);
+}
+
+.missing {
+  display: block;
+  color: var(--c-text-2);
+  font-size: var(--fs-xs);
+  font-weight: 400;
+}
+
+.missing a {
+  color: inherit;
+}
+
+.notes {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin: 1.25rem 0 0;
+}
+
+.notes dt {
+  color: var(--c-text);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+
+.notes dd {
+  margin: 0;
+}
+
+/* No room for four columns: one block per method, each tick with its name. */
+@container (max-width: 21rem) {
+  .table thead {
+    display: none;
+  }
+
+  .table,
+  .table tbody,
+  .table tr,
+  .table tbody th,
+  .table td {
+    display: block;
+  }
+
+  .table tbody tr {
+    padding: 0.25rem 1rem 0.5rem;
+  }
+
+  .table tbody tr:first-child {
+    border-top: 0;
+  }
+
+  .table tr > :first-child {
+    padding-inline: 0;
+  }
+
+  .option {
+    justify-content: flex-start;
+    gap: 0.75rem;
+    min-height: 2.75rem;
+    text-align: start;
+  }
+
+  .optionText {
+    display: inline;
+    color: var(--c-text);
+    font-size: var(--fs-sm);
+  }
+
+  .table .none {
+    display: none;
+  }
+}

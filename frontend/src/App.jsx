@@ -21,6 +21,7 @@ import RoutineFormPage from './pages/RoutineFormPage'
 import HistoryPage from './pages/HistoryPage'
 import InventoryPage from './pages/InventoryPage'
 import SettingsPage from './pages/SettingsPage'
+import AccessPage from './pages/AccessPage'
 import UserFormPage from './pages/UserFormPage'
 import UsersPage from './pages/UsersPage'
 import StockDetailPage from './pages/StockDetailPage'
@@ -87,6 +88,14 @@ export default function App() {
                         element={
                           <OfflineRouteGuard key="users">
                             <UsersPage />
+                          </OfflineRouteGuard>
+                        }
+                      />
+                      <Route
+                        path="/settings/access"
+                        element={
+                          <OfflineRouteGuard key="access">
+                            <AccessPage />
                           </OfflineRouteGuard>
                         }
                       />

@@ -793,5 +793,20 @@
   "users.savedLinkSent": "Guardado. {{email}} recibirá un enlace para elegir contraseña.",
   "users.savedLinkFailed": "Guardado, pero no se pudo enviar el email. Vuelve a enviar el enlace desde la página del usuario.",
   "users.emailInvalid": "Ese email no es válido.",
-  "users.notFound": "Ese usuario ya no existe."
+  "users.notFound": "Ese usuario ya no existe.",
+  "access.title": "Formas de entrar",
+  "access.method": "Sistema",
+  "access.login": "Entrar",
+  "access.signup": "Autorregistro",
+  "access.signup_access": "Autorregistro y acceso",
+  "access.hint.login": "Quien tiene cuenta puede entrar con ese sistema.",
+  "access.hint.signup": "Además, cualquiera puede registrarse, y un administrador le deja entrar.",
+  "access.hint.signup_access": "Además, cualquiera puede registrarse y usar Nudge al momento. Con SSO, Nudge se fía de los emails del proveedor.",
+  "access.hint.password": "Un administrador crea la cuenta en Usuarios, y la persona elige la contraseña con un enlace que recibe por email.",
+  "access.notPossible": "No es posible",
+  "access.notConfigured": "Sin configurar en el servidor.",
+  "access.guide": "Cómo hacerlo",
+  "access.turnOff": "Desactivar",
+  "access.turnOffConfirm_one": "¿Desactivar {{method}}? {{count}} cuenta entra así y no podrá hacerlo hasta que lo actives de nuevo. Las sesiones abiertas siguen.",
+  "access.turnOffConfirm_other": "¿Desactivar {{method}}? {{count}} cuentas entran así y no podrán hacerlo hasta que lo actives de nuevo. Las sesiones abiertas siguen."
 }

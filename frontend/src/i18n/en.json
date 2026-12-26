@@ -793,5 +793,20 @@
   "users.savedLinkSent": "Saved. {{email}} will get a link to choose a password.",
   "users.savedLinkFailed": "Saved, but the email couldn't be sent. Send the link again from the user's page.",
   "users.emailInvalid": "That email is not valid.",
-  "users.notFound": "That user no longer exists."
+  "users.notFound": "That user no longer exists.",
+  "access.title": "Ways to sign in",
+  "access.method": "Method",
+  "access.login": "Sign in",
+  "access.signup": "Self-registration",
+  "access.signup_access": "Self-registration and access",
+  "access.hint.login": "Those who have an account can sign in with it.",
+  "access.hint.signup": "Anybody can also register, and an administrator lets them in.",
+  "access.hint.signup_access": "Anybody can also register and use Nudge at once. With SSO, Nudge trusts the emails of the provider.",
+  "access.hint.password": "An administrator creates the account in Users, and the person chooses the password with a link they get by email.",
+  "access.notPossible": "Not possible",
+  "access.notConfigured": "Not set up on the server.",
+  "access.guide": "How to do it",
+  "access.turnOff": "Turn off",
+  "access.turnOffConfirm_one": "Turn off {{method}}? {{count}} account signs in that way and won't be able to until you turn it on again. Open sessions go on.",
+  "access.turnOffConfirm_other": "Turn off {{method}}? {{count}} accounts sign in that way and won't be able to until you turn it on again. Open sessions go on."
 }
