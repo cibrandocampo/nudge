@@ -28,11 +28,13 @@ const defaultAuth = {
   userIsLive: true,
   loading: false,
   isNewUser: false,
+  emailForm: true,
   allowSelfSignup: null,
   ssoName: null,
   ssoResult: null,
   clearSsoResult: vi.fn(),
-  loginLink: vi.fn().mockResolvedValue({ is_new: false }),
+  setUp: vi.fn().mockResolvedValue({ is_new: false }),
+  choosePassword: vi.fn().mockResolvedValue({ is_new: false }),
 }
 
 /**

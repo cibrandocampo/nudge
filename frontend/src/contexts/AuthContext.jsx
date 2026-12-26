@@ -69,6 +69,16 @@ function dropUserQueries(queryClient) {
   return removed
 }
 
+// Somebody signs in where a person already was: that person's writes still queued
+// are theirs (see `claimQueue`), and their other tabs end too.
+function endPreviousUser(queryClient) {
+  const previous = queryClient.getQueryData(['me'])
+  if (previous) localStorage.setItem(ENDED_USER_KEY, String(previous.id))
+  endLocalSession()
+  clearApiCache()
+  queryClient.setQueryData(['me'], null)
+}
+
 // Source of truth for the authenticated user. Reads from the TanStack
 // Query cache key ['me']; any mutation that writes or invalidates that
 // key is automatically reflected here — do not recreate a standalone
@@ -127,10 +137,9 @@ export function AuthProvider({ children }) {
     if (fromSso) {
       // A new session, whoever was here before. Before the check below, which
       // would revoke it.
+      endPreviousUser(queryClient)
       localStorage.removeItem(SIGNED_OUT_KEY)
       dropLegacySession()
-      clearApiCache()
-      queryClient.setQueryData(['me'], null)
       dropUserQueries(queryClient)
     }
     if (localStorage.getItem(SIGNED_OUT_KEY)) {
@@ -170,9 +179,8 @@ export function AuthProvider({ children }) {
 
   const query = useQuery({ queryKey: ['me'], queryFn: fetchMe, enabled: session === 'active', networkMode: 'always' })
 
-  // Public, unauthenticated server-side feature flags. Currently just
-  // `allow_self_signup`, used by /login to switch between "Sign in" and
-  // "Sign in or register" copy. Inherits the global `staleTime: 30_000`
+  // Public, unauthenticated server-side feature flags. They say
+  // which ways in /login shows. Inherits the global `staleTime: 30_000`
   // (see query/queryClient.js): the persisted snapshot in IndexedDB is
   // always older than 30 s on a fresh page load, so the query refetches
   // and picks up server-side flips after a restart without needing to
@@ -193,6 +201,9 @@ export function AuthProvider({ children }) {
   // copy at all while loading instead of flickering between the two
   // alternatives.
   const allowSelfSignup = configQuery.data?.allow_self_signup ?? null
+  // Whether signing in starts with an email. Unknown until the server answers;
+  // if it fails to, the form is there all the same.
+  const emailForm = configQuery.data?.email_form ?? (configQuery.failureCount > 0 ? true : null)
   // The identity provider's name, or null when there is none to sign in with.
   const ssoName = configQuery.data?.sso_name ?? null
 
@@ -227,44 +238,38 @@ export function AuthProvider({ children }) {
     claimQueue().catch(() => {})
   }, [userId])
 
-  // Step 1 of the email-OTP flow. Returns `{ method: 'otp' | 'password' }`.
-  // Throws `Error('user_not_found')` on 404 (self-signup disabled), or
-  // `Error('disposable_email')` when self-signup tried to register from a
-  // throwaway provider (yopmail, mailinator, …), or `Error('approval_pending')`
-  // when the account waits for an administrator.
+  // What the server answered instead of what was asked: its code as the message.
+  const refusal = async (res, fallback) => {
+    const { error, detail } = await res.json().catch(() => ({}))
+    return Object.assign(new Error(error ?? fallback), { status: res.status, detail })
+  }
+
+  // Step 1 of the email form. Returns `{ method: 'otp' | 'password' | 'sso' }`, how
+  // that account signs in, or throws why it cannot: `user_not_found`,
+  // `disposable_email`, `approval_pending`, `method_off` or `not_activated`.
   const loginStart = async (email) => {
     const res = await fetch(`${BASE_URL}/auth/login/start/`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email }),
     })
-    if (res.status === 404) throw new Error('user_not_found')
-    if (res.status === 403) throw new Error('approval_pending')
-    if (res.status === 400) {
-      const body = await res.json().catch(() => ({}))
-      if (body?.error === 'disposable_email') throw new Error('disposable_email')
-      const err = new Error('login_start_failed')
-      err.status = 400
-      throw err
-    }
-    if (!res.ok) {
-      const err = new Error('login_start_failed')
-      err.status = res.status
-      throw err
-    }
+    if (!res.ok) throw await refusal(res, 'login_start_failed')
     return res.json()
   }
 
   // Step 2. `payload` is either `{ code }` (OTP user) or `{ password }`
   // (password user). On success persists tokens, primes the `me` cache,
   // and resolves with `{ is_new }` so the caller can route to the
-  // onboarding step when appropriate. Throws `Error('approval_pending')` when a
-  // new account has to wait for an administrator.
+  // onboarding step when appropriate. Throws `approval_pending` when a new account
+  // has to wait for an administrator, and `setup_required` for the first
+  // administrator, who goes on with `setUp`.
   const loginVerify = (email, payload) => signInWith('/auth/login/verify/', { email, ...payload })
 
-  // The same for the code that links the identity provider's account; which one
-  // it is travels in a cookie. Throws `Error('expired')` when that is gone.
-  const loginLink = (code) => signInWith('/auth/oidc/link/', { code })
+  // The first administrator's details and password, with those of `.env`.
+  const setUp = (payload) => signInWith('/auth/setup/', payload)
+
+  // `{ uid, token, password }`, from the link of the email.
+  const choosePassword = (payload) => signInWith('/auth/password-link/', payload)
 
   const signInWith = async (path, payload) => {
     const res = await fetch(`${BASE_URL}${path}`, {
@@ -272,15 +277,14 @@ export function AuthProvider({ children }) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     })
-    if (!res.ok) {
-      const { error } = await res.json().catch(() => ({}))
-      const err = new Error(['approval_pending', 'expired'].includes(error) ? error : 'login_verify_failed')
-      err.status = res.status
-      throw err
-    }
+    if (!res.ok) throw await refusal(res, 'login_verify_failed')
     // The refresh token arrives as an httpOnly cookie; the body's copy (kept
     // for installed PWAs a version behind) is ignored.
     const { access, is_new } = await res.json()
+    if (queryClient.getQueryData(['me'])) {
+      await refreshSettled() // one on its way would bring the previous session back
+      endPreviousUser(queryClient)
+    }
     // Whatever a session the server ended left or wrote back late (a rollback).
     await dropUserQueries(queryClient)
     setAccessToken(access)
@@ -355,13 +359,15 @@ export function AuthProvider({ children }) {
         userIsLive,
         loading,
         isNewUser,
+        emailForm,
         allowSelfSignup,
         ssoName,
         ssoResult,
         clearSsoResult: () => setSsoResult(null),
         loginStart,
         loginVerify,
-        loginLink,
+        setUp,
+        choosePassword,
         completeProfile,
         logout,
         pendingChangesCount,

@@ -28,6 +28,35 @@ function click(link) {
   return !stopped
 }
 
+const button = () => screen.queryByRole('link', { name: 'Sign in with Synology' })
+const emailField = () => screen.queryByPlaceholderText('Email')
+
+describe('LoginPage — the ways in that are on', () => {
+  it.each([
+    ['only the provider', { emailForm: false }, true, false],
+    ['the provider and the form', { emailForm: true }, true, true],
+    ['only the form', { ssoName: null, emailForm: true }, false, true],
+    ['none known yet', { ssoName: null, emailForm: null }, false, false],
+    ['the provider, the form not known yet', { emailForm: null }, true, false],
+  ])('%s', (_, auth, withButton, withForm) => {
+    render(auth)
+    expect(Boolean(button())).toBe(withButton)
+    expect(Boolean(emailField())).toBe(withForm)
+    expect(Boolean(screen.queryByText('or'))).toBe(withButton && withForm)
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Sign in')
+  })
+
+  it('the button comes before the form', () => {
+    render()
+    expect(button().compareDocumentPosition(emailField())).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+  })
+
+  it('with everything off, says so', () => {
+    render({ ssoName: null, emailForm: false })
+    expect(screen.getByText(/No way to sign in is turned on/)).toBeInTheDocument()
+  })
+})
+
 describe('LoginPage — identity provider', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -35,11 +64,10 @@ describe('LoginPage — identity provider', () => {
   })
   afterEach(() => sessionStorage.clear())
 
-  it('offers it under the email form, as a page load that marks the tab', () => {
+  it('its button is a page load that marks the tab', () => {
     render()
-    const link = screen.getByRole('link', { name: 'Sign in with Synology' })
-    expect(link).toHaveAttribute('href', '/api/auth/oidc/start/')
-    expect(click(link)).toBe(true)
+    expect(button()).toHaveAttribute('href', '/api/auth/oidc/start/')
+    expect(click(button())).toBe(true)
     expect(sessionStorage.getItem('nudge_sso_trip')).toBe('1')
   })
 
@@ -57,13 +85,17 @@ describe('LoginPage — identity provider', () => {
   })
 
   it.each([
-    ['unavailable', 'Synology is not available right now. Enter your email to get in without it.'],
+    ['unavailable', 'Synology is not available right now. Try again in a while.'],
+    ['no_account', 'There is no Nudge account for that Synology account.'],
+    ['email_taken', 'belongs to a Nudge account that signs in another way'],
+    ['email_changed', 'The email of your Synology account has changed.'],
+    ['off', 'Signing in with Synology is turned off.'],
     ['denied', "That Synology account can't get into Nudge. Ask your administrator."],
     ['no_email', 'Your Synology account has no email address.'],
     ['limited', 'Too many attempts. Try again later.'],
     ['failed', "We couldn't sign you in with Synology."],
     ['anything-else', "We couldn't sign you in with Synology."],
-  ])('back with «%s»: explains it over the email form, which is not in error', (ssoResult, text) => {
+  ])('back with «%s»: explains it, and the email form is not in error', (ssoResult, text) => {
     const { authValue } = render({ ssoResult })
     expect(screen.getByRole('alert')).toHaveTextContent(text)
     expect(screen.getByPlaceholderText('Email')).not.toHaveAttribute('aria-invalid')
@@ -75,6 +107,15 @@ describe('LoginPage — identity provider', () => {
     await user.type(screen.getByPlaceholderText('Email'), 'ana@example.com')
     await user.click(screen.getByRole('button', { name: 'Continue' }))
     expect(await screen.findByRole('alert')).not.toHaveTextContent('not available')
+  })
+
+  it('an email of an account that uses it: points to its button', async () => {
+    const { user } = render({ loginStart: vi.fn().mockResolvedValue({ method: 'sso' }) })
+    await user.type(emailField(), 'nerea@example.com')
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('That account signs in with Synology: use its button.')
+    expect(button()).toBeInTheDocument()
+    expect(screen.queryByLabelText('6-digit code')).toBeNull()
   })
 
   it('back with «done»: says so while the session is picked up, and offers no form', () => {
@@ -89,33 +130,104 @@ describe('LoginPage — identity provider', () => {
     await user.click(screen.getByRole('button', { name: 'Back' }))
     expect(screen.getByPlaceholderText('Email')).toBeInTheDocument()
   })
+})
 
-  it('back with «code»: the code links the account and signs in, with no resend', async () => {
-    const { user, authValue } = render({ ssoResult: 'code' })
-    expect(screen.getByText(/email address of your Synology account/)).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /Resend/ })).toBeNull()
-    await typeCode(user)
-    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/'))
-    expect(authValue.loginLink).toHaveBeenCalledWith('123456')
-    expect(authValue.loginVerify).not.toHaveBeenCalled()
+describe('LoginPage — an email that does not go on', () => {
+  it.each([
+    ['method_off', 'The way that account signs in is turned off.'],
+    ['not_activated', 'That account has no password yet.'],
+    ['disposable_email', 'Please use a permanent email address'],
+  ])('%s', async (message, text) => {
+    const { user } = render({ loginStart: vi.fn().mockRejectedValue(refusal(message, 403)) })
+    await user.type(emailField(), 'ana@example.com')
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(text)
+    expect(emailField()).toHaveAttribute('aria-invalid', 'true')
+  })
+})
+
+describe('LoginPage — a method turned off after the email', () => {
+  it.each([
+    ['password', 'Password', 'pw'],
+    ['otp', '6-digit code', '123456'],
+  ])('%s', async (method, field, value) => {
+    const { user } = render({
+      loginStart: vi.fn().mockResolvedValue({ method }),
+      loginVerify: vi.fn().mockRejectedValue(refusal('method_off', 403)),
+    })
+    await user.type(emailField(), 'ana@example.com')
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    await user.type(await screen.findByPlaceholderText(field), value)
+    if (method === 'password') await user.click(screen.getByRole('button', { name: 'Sign in' }))
+    expect(await screen.findByText(/The way that account signs in is turned off/)).toBeInTheDocument()
+  })
+})
+
+describe('LoginPage — the first administrator', () => {
+  const reachSetup = async (auth, newEmail) => {
+    const rendered = render({
+      ssoName: null,
+      loginStart: vi.fn().mockResolvedValue({ method: 'password' }),
+      loginVerify: vi.fn().mockRejectedValue(refusal('setup_required', 403)),
+      ...auth,
+    })
+    const { user } = rendered
+    await user.type(emailField(), 'admin@example.com')
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    await user.type(await screen.findByPlaceholderText('Password'), 'from-env')
+    await user.click(screen.getByRole('button', { name: 'Sign in' }))
+    await screen.findByRole('heading', { level: 1, name: 'Set up your account' })
+    if (newEmail) {
+      await user.clear(screen.getByLabelText('Email'))
+      await user.type(screen.getByLabelText('Email'), newEmail)
+    }
+    await user.type(screen.getByLabelText('First name'), ' Uxía ')
+    await user.type(screen.getByLabelText('Last name'), 'Rey')
+    await user.type(screen.getByLabelText('New password'), 'a-Long-one')
+    await user.click(screen.getByRole('button', { name: 'Save and enter' }))
+    return rendered
+  }
+
+  beforeEach(() => vi.clearAllMocks())
+
+  it('can change the email of `.env` for their own', async () => {
+    const { authValue } = await reachSetup({}, 'uxia@example.com')
+    await waitFor(() => expect(authValue.setUp).toHaveBeenCalled())
+    expect(authValue.setUp.mock.calls[0][0]).toMatchObject({
+      email: 'admin@example.com',
+      new_email: 'uxia@example.com',
+    })
   })
 
-  it('a new account goes on to its name', async () => {
-    const { user } = render({ ssoResult: 'code', loginLink: vi.fn().mockResolvedValue({ is_new: true }) })
-    await typeCode(user)
-    expect(await screen.findByPlaceholderText('First name')).toBeInTheDocument()
+  it('gives their details and a password of their own, and is in', async () => {
+    const { authValue } = await reachSetup()
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/'))
+    expect(authValue.setUp).toHaveBeenCalledWith({
+      email: 'admin@example.com',
+      password: 'from-env',
+      new_email: 'admin@example.com',
+      first_name: 'Uxía',
+      last_name: 'Rey',
+      new_password: 'a-Long-one',
+    })
   })
 
   it.each([
-    ['approval_pending', 403, 'Waiting for approval'],
-    ['login_verify_failed', 400, 'Invalid or expired code.'],
-    ['login_verify_failed', 429, 'Too many attempts. Try again later.'],
-    ['expired', 400, 'That took too long. Sign in with Synology again.'],
-  ])('the link is refused with %s (%i)', async (message, status, text) => {
-    const { user } = render({ ssoResult: 'code', loginLink: vi.fn().mockRejectedValue(refusal(message, status)) })
-    await typeCode(user)
-    expect(await screen.findByText(text)).toBeInTheDocument()
+    [refusal('email_taken', 409), 'That email belongs to another account.', 'Email'],
+    [refusal('same_password'), 'Choose a different one', 'New password'],
+    [Object.assign(refusal('weak_password'), { detail: 'Too common.' }), 'Too common.', 'New password'],
+    [refusal('locked', 429), 'Too many attempts. Try again later.', null],
+    [new TypeError('Failed to fetch'), "We couldn't save your account.", null],
+  ])('refused: %s', async (error, text, field) => {
+    await reachSetup({ setUp: vi.fn().mockRejectedValue(error) })
+    expect(await screen.findByText(new RegExp(text))).toBeInTheDocument()
+    if (field) await waitFor(() => expect(screen.getByLabelText(field)).toHaveFocus())
     expect(mockNavigate).not.toHaveBeenCalled()
+  })
+
+  it('done by somebody else meanwhile: starts again', async () => {
+    await reachSetup({ setUp: vi.fn().mockRejectedValue(refusal('invalid')) })
+    expect(await screen.findByPlaceholderText('Email')).toBeInTheDocument()
   })
 })
 

@@ -2,7 +2,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
-import { getAccessToken, setAccessToken, SIGNED_OUT_KEY } from '../../api/client'
+import { ENDED_USER_KEY, getAccessToken, setAccessToken, SIGNED_OUT_KEY } from '../../api/client'
+import { enqueue, list } from '../../offline/queue'
 import { server } from '../../test/mocks/server'
 import { markSsoTrip } from '../../utils/sso'
 import { AuthProvider, useAuth } from '../AuthContext'
@@ -108,6 +109,15 @@ describe('AuthContext — back from the identity provider', () => {
     await waitFor(() => expect(result.current.user).not.toBeNull())
   })
 
+  it('«done» in place of somebody else keeps their queued writes out of the new session', async () => {
+    qc.setQueryData(['me'], { id: 99, username: 'previous' })
+    await enqueue({ id: 'previous', method: 'POST', endpoint: '/routines/1/log/', body: {} })
+    const { result } = arriveWith('done')
+    await waitFor(() => expect(result.current.ssoResult).toBeNull())
+    await waitFor(() => expect(localStorage.getItem(ENDED_USER_KEY)).toBeNull())
+    expect(await list()).toEqual([])
+  })
+
   it('names the provider the server offers', async () => {
     server.use(
       http.get(`${BASE}/auth/config/`, () => HttpResponse.json({ allow_self_signup: false, sso_name: 'Synology' })),
@@ -116,34 +126,6 @@ describe('AuthContext — back from the identity provider', () => {
     expect(result.current.ssoName).toBeNull()
     await waitFor(() => expect(result.current.ssoName).toBe('Synology'))
     await waitFor(() => expect(result.current.user).not.toBeNull())
-  })
-
-  it('loginLink sends the code and starts the session', async () => {
-    let body
-    server.use(
-      http.post(`${BASE}/auth/oidc/link/`, async ({ request }) => {
-        body = await request.json()
-        return HttpResponse.json({ access: 'link-access', refresh: 'r', is_new: true })
-      }),
-      http.post(`${BASE}/auth/refresh/`, () => new HttpResponse(null, { status: 401 })),
-    )
-    const { result } = arriveWith('code')
-    await waitFor(() => expect(result.current.loading).toBe(false))
-    await act(async () => expect(await result.current.loginLink('123456')).toEqual({ is_new: true }))
-    expect(body).toEqual({ code: '123456' })
-    expect(getAccessToken()).toBe('link-access')
-    expect(result.current.user.username).toBe('testuser')
-  })
-
-  it.each([
-    ['expired', 400, 'expired'],
-    ['approval_pending', 403, 'approval_pending'],
-    ['invalid', 400, 'login_verify_failed'],
-  ])('loginLink refused with %s', async (error, status, message) => {
-    server.use(http.post(`${BASE}/auth/oidc/link/`, () => HttpResponse.json({ error }, { status })))
-    const { result } = arriveWith('code')
-    await waitFor(() => expect(result.current.user).not.toBeNull())
-    await expect(result.current.loginLink('123456')).rejects.toMatchObject({ message, status })
   })
 
   it('loginStart tells that the account waits for approval', async () => {

@@ -13,6 +13,7 @@ import { ToastProvider } from './components/Toast'
 import { useSyncToasts } from './hooks/useSyncToasts'
 import { forceSync, initSyncWorker } from './offline/sync'
 import { persistOptions, queryClient, refreshRestoredCache } from './query/queryClient'
+import ActivatePage from './pages/ActivatePage'
 import LoginPage from './pages/LoginPage'
 import DashboardPage from './pages/DashboardPage'
 import RoutineDetailPage from './pages/RoutineDetailPage'
@@ -52,6 +53,7 @@ export default function App() {
                 <OverlayHistory />
                 <Routes>
                   <Route path="/login" element={<LoginPage />} />
+                  <Route path="/activate" element={<ActivatePage />} />
                   <Route element={<ProtectedRoute />}>
                     <Route element={<Layout />}>
                       <Route path="/" element={<DashboardPage />} />
