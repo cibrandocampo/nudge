@@ -123,11 +123,15 @@ export async function logout(page) {
  * Hits the same internal endpoint as `global-setup.js`. No authentication
  * required — the backend gate is either `DEBUG=True` or
  * `E2E_SEED_ALLOWED=true`.
+ *
+ * `setupPending` leaves the administrator as on a new installation.
  */
-export async function resetSeed(context) {
+export async function resetSeed(context, { setupPending = false } = {}) {
   const base = process.env.BASE_URL ?? 'http://localhost:15173'
   const apiBase = base.replace(/:\d+(?=\b|\/|$)/, ':18000')
-  const res = await context.request.post(`${apiBase}/api/internal/seed/`)
+  const res = await context.request.post(`${apiBase}/api/internal/seed/`, {
+    data: { setup_pending: setupPending },
+  })
   if (res.status() !== 204) {
     throw new Error(`resetSeed failed: expected 204, got ${res.status()}`)
   }

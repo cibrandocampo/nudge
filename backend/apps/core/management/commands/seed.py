@@ -118,6 +118,9 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument("--force", action="store_true", help="Seed even if the database looks real.")
+        parser.add_argument(
+            "--setup-pending", action="store_true", help="Leave the first administrator as `ensure_admin` makes it."
+        )
 
     def handle(self, *args, **options):
         self._assert_gate()
@@ -127,10 +130,11 @@ class Command(BaseCommand):
 
         with transaction.atomic():
             self._wipe()
+            self._reset_administrator(options["setup_pending"])
             self._set_sign_in_methods()
             users = self._create_users()
             self._create_contacts(users)
-            self._create_signup_requests()
+            self._create_other_accounts()
             groups = self._create_groups(users)
             stocks = self._create_stocks(users, groups)
             self._create_regulatory(stocks)
@@ -181,11 +185,22 @@ class Command(BaseCommand):
         StockGroup.objects.all().delete()
         PushSubscription.objects.all().delete()
         IdempotencyRecord.objects.all().delete()
-        # Keep the first administrator (created by `ensure_admin` at boot), set up
-        # and as it was: the specs sign in with the password of `.env`.
+        # The first administrator stays (created by `ensure_admin` at boot).
         admin = User.objects.filter(is_superuser=True).order_by("pk").first()
         User.objects.exclude(pk=admin and admin.pk).delete()
-        User.objects.filter(is_superuser=True).update(setup_pending=False, is_active=True, auth_method="password")
+
+    def _reset_administrator(self, setup_pending):
+        """As `.env` says: the specs sign in with that password, and the one that
+        sets the account up changes it."""
+        admin = User.objects.filter(is_superuser=True).first()
+        if admin is None:
+            return
+        admin.setup_pending, admin.is_active, admin.auth_method = setup_pending, True, User.PASSWORD
+        if os.environ.get("ADMIN_EMAIL") and os.environ.get("ADMIN_PASSWORD"):
+            admin.email = os.environ["ADMIN_EMAIL"].lower()
+            if not admin.check_password(os.environ["ADMIN_PASSWORD"]):
+                admin.set_password(os.environ["ADMIN_PASSWORD"])
+        admin.save()
 
     # ── Sign-in methods ─────────────────────────────────────────────────────
 
@@ -252,7 +267,7 @@ class Command(BaseCommand):
             users[spec["username"]] = user
         return users
 
-    def _create_signup_requests(self):
+    def _create_other_accounts(self):
         # Two people wait for an administrator: one came from the dev stack's
         # identity provider, one by email.
         for username, hours, language in (("nerea", 3, "en"), ("xoan", 1, "gl")):
@@ -270,6 +285,24 @@ class Command(BaseCommand):
                 ExternalIdentity.objects.create(
                     user=user, issuer="http://oidc:9000", subject=username, username=username
                 )
+        # One has not chosen her password yet; the other was deactivated.
+        User.objects.create_user(
+            username="antia",
+            email="antia@nudge.test",
+            first_name="Antía",
+            last_name="Lema",
+            auth_method=User.PASSWORD,
+            is_active=False,
+            signup_pending=True,
+        )
+        User.objects.create_user(
+            username="brais",
+            email="brais@nudge.test",
+            first_name="Brais",
+            last_name="Souto",
+            auth_method=User.PIN,
+            is_active=False,
+        )
 
     def _create_contacts(self, users):
         # User.contacts is symmetrical — adding u1→u2 also creates u2→u1.

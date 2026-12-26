@@ -290,6 +290,9 @@ class SeedCommandTest(TestCase):
         # 3 demo users (cibran/maria/laura) plus the seeded admin = 4 total.
         self.assertEqual(User.objects.filter(is_superuser=False, is_active=True).count(), 3)
         self.assertEqual(signup_requests().count(), 2)
+        self.assertEqual(
+            {user.state for user in User.objects.all()}, {"active", "waiting", "unfinished", "deactivated"}
+        )
         # 11 and 15 since the container stocks added "Eye drops", Emadine and Avancort;
         # 16 with CGM sensors, the single-unit product consumed by serial (T258).
         self.assertEqual(Routine.objects.count(), 11)
@@ -347,6 +350,16 @@ class SeedCommandTest(TestCase):
         bcp_routine = Routine.objects.get(name="Take birth control pill")
         self.assertEqual(bcp_routine.user, maria)
         self.assertEqual(bcp_routine.shared_with.count(), 0)
+
+    def test_the_administrator_is_the_one_of_env_again(self):
+        admin = User.objects.create_superuser("admin", "changed@example.com", "changed")
+        with mock.patch.dict(os.environ, {"ADMIN_EMAIL": "Boss@example.com", "ADMIN_PASSWORD": "from-the-env"}):
+            for setup_pending in (True, False):
+                with self.subTest(setup_pending=setup_pending):
+                    call_command("seed", setup_pending=setup_pending)
+                    admin.refresh_from_db()
+                    self.assertEqual((admin.email, admin.setup_pending), ("boss@example.com", setup_pending))
+                    self.assertTrue(admin.check_password("from-the-env"))
 
     def test_metformin_seeds_scanned_packs(self):
         """The fixture must exercise what serials unlock, not just store them.

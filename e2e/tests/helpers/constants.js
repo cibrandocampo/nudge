@@ -26,6 +26,8 @@ export const SEED = {
     nerea: { username: 'nerea', email: 'nerea@nudge.test' },
     xoan: { username: 'xoan', email: 'xoan@nudge.test' },
   },
+  unfinished: { email: 'antia@nudge.test', name: 'Antía Lema' },
+  deactivated: { email: 'brais@nudge.test', name: 'Brais Souto' },
   routines: {
     takeVitaminD: 'Take Vitamin D',
     changePumpCannula: 'Change pump cannula',
