@@ -235,7 +235,7 @@ docker compose -f dev/docker-compose.yml exec backend python manage.py migrate
 ## Testing
 
 - Tests use Django's `TestCase` with `self.client`
-- URLs are hardcoded as full paths (e.g., `/api/auth/token/`)
+- URLs are hardcoded as full paths (e.g., `/api/auth/login/start/`)
 - No `reverse()` usage — tests verify the actual URLs clients use
 - Run: `docker compose -f dev/docker-compose.yml exec backend python manage.py test`
 

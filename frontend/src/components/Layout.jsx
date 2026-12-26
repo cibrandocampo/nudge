@@ -7,6 +7,7 @@ import { useKeyboardOpen } from '../hooks/useKeyboardOpen'
 import { useRoutines } from '../hooks/useRoutines'
 import { useNow } from '../hooks/useNow'
 import { useServerReachable } from '../hooks/useServerReachable'
+import { useWaitingCount } from '../hooks/useAccounts'
 import AutoUpdater from './AutoUpdater'
 import Header from './Header'
 import Icon from './Icon'
@@ -67,6 +68,7 @@ function useSlidingPill(listRef, current) {
 export default function Layout() {
   const { t } = useTranslation()
   const { data: routines = [] } = useRoutines()
+  const waitingCount = useWaitingCount() ?? 0
   const now = useNow()
   const hasPendingRoutines = routines.some((r) => routineStatus(r, now).is_due)
   const reachable = useServerReachable()
@@ -101,7 +103,14 @@ export default function Layout() {
     { to: '/', icon: 'list-checks', label: t('nav.home'), match: ['/', '/routines/*'] },
     { to: '/inventory', icon: 'nav-inventory', label: t('nav.inventory'), match: ['/inventory/*'] },
     { to: '/history', icon: 'history', label: t('nav.history'), match: ['/history/*'] },
-    { to: '/settings', icon: 'nav-settings', label: t('nav.settings'), match: ['/settings/*'] },
+    {
+      to: '/settings',
+      icon: 'nav-settings',
+      label: t('nav.settings'),
+      match: ['/settings/*'],
+      // For administrators: somebody waits for them (the dot; its count, in the name).
+      waiting: waitingCount,
+    },
   ]
 
   // The pill sits on the current tab. A locked tab cannot be the current one,
@@ -113,12 +122,12 @@ export default function Layout() {
 
   // The dot hangs off `iconWrap`: it belongs on the icon's corner, on the
   // icon-only tab and on the pill alike.
-  const renderInner = (icon, label, to) => (
+  const renderInner = ({ icon, label, to, waiting }) => (
     <>
       <span className={s.iconWrap}>
         <Icon name={icon} size="lg" className={s.iconLine} />
         <Icon name={`${icon}-fill`} size="lg" className={s.iconFill} />
-        {to === '/' && hasPendingRoutines && (
+        {((to === '/' && hasPendingRoutines) || waiting > 0) && (
           <span className={cx(cards.dot, cards.dotBrand, s.badge)} aria-hidden="true" />
         )}
       </span>
@@ -138,31 +147,33 @@ export default function Layout() {
       </main>
       <nav className={s.nav} aria-label={t('nav.label')}>
         <ul className={s.list} ref={listRef}>
-          {NAV.map(({ to, icon, label }, index) => {
+          {NAV.map((item, index) => {
+            const { to, label, waiting } = item
             const isLocked = !reachable && LOCKED_OFFLINE_ROUTES.has(to)
             const isCurrent = index === activeTab
+            const name = waiting > 0 ? `${label}, ${t('users.waiting', { count: waiting })}` : label
             return (
               <li key={to}>
                 {isLocked ? (
                   <button
                     type="button"
-                    aria-label={label}
+                    aria-label={name}
                     aria-disabled="true"
                     title={t('offline.requiresConnection')}
                     className={cx(s.tab, buttons.disabledText)}
                     onClick={() => showToast({ type: 'error', message: t('offline.pageUnavailable') })}
                   >
-                    {renderInner(icon, label, to)}
+                    {renderInner(item)}
                   </button>
                 ) : (
                   <Link
                     to={to}
-                    aria-label={label}
+                    aria-label={name}
                     aria-current={isCurrent ? 'page' : undefined}
                     data-current={isCurrent || undefined}
                     className={s.tab}
                   >
-                    {renderInner(icon, label, to)}
+                    {renderInner(item)}
                   </Link>
                 )}
               </li>

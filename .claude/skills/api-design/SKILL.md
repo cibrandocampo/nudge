@@ -103,14 +103,15 @@ rows to prove there is no N+1.
 - `Authorization: Bearer <access token>` (SimpleJWT) on every protected call; the default
   permission is `IsAuthenticated` (`REST_FRAMEWORK` in `settings.py`). Object access through
   filtered querysets and `apps/core/permissions.py` (`IsOwner`).
-- `auth/login/start/` → email code or password; `auth/login/verify/`; `auth/refresh/`;
+- `auth/login/start/` → `otp`, `password` or `sso`; `auth/login/verify/`; `auth/oidc/`; `auth/refresh/`;
+  `auth/users/` and `auth/access/` are for administrators (`is_staff`);
   `auth/logout/` revokes the refresh token and clears its cookie; `auth/me/` reads and updates the
   profile. The refresh token travels in the httpOnly `nudge_refresh` cookie (path `/api/auth/`);
   `auth/refresh/` answers `{access}`; a token rotated in the last 10 s (its successor lost on
   the way, or sent by two tabs at once) is accepted once more within its own session (the `sid`
   claim). `auth/logout/` revokes the whole session (`RevokedRefreshSession`), so no token of it
   refreshes again, forks included. The body path (`refresh` in and out) stays for one version.
-- Throttles: the scopes in `DEFAULT_THROTTLE_RATES` (`auth`, `login_start`, `login_verify`,
+- Throttles: the scopes in `DEFAULT_THROTTLE_RATES` (`refresh`, `login_start`, `login_verify`, `password_link`, `oidc`,
   `email_dest`, `change_password`, `product_lookup`), raised to `9999/…` under `DEBUG`.
 
 ## Checklist for a new endpoint

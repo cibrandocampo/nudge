@@ -118,6 +118,29 @@ describe('SettingsPage', () => {
     expect(screen.queryByText('jdoe')).not.toBeInTheDocument()
   })
 
+  it.each([
+    ['active', 'Who can use Nudge and how each person signs in.'],
+    ['waiting', '1 person is waiting'],
+  ])('takes an administrator to the users (one is %s)', async (state, text) => {
+    server.use(http.get('http://localhost/api/auth/users/', () => HttpResponse.json([{ id: 1, state }])))
+    renderWithProviders(<SettingsPage />, { auth: { user: { id: 1, email: 'boss@example.com', is_staff: true } } })
+    expect(await screen.findByText(text)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Manage users' })).toHaveAttribute('href', '/settings/users')
+    expect(screen.getByRole('link', { name: 'Ways to sign in' })).toHaveAttribute('href', '/settings/access')
+  })
+
+  it.each(['otp', 'sso', undefined])('offers no password to change to an account without one (%s)', async (method) => {
+    renderWithProviders(<SettingsPage />, { auth: { user: { id: 1, email: 'ana@example.com', method } } })
+    await screen.findByText('No contacts yet')
+    expect(screen.queryByRole('button', { name: 'Change password' })).toBeNull()
+  })
+
+  it('says nothing of the users to anyone else', async () => {
+    renderWithProviders(<SettingsPage />)
+    await screen.findByText('No contacts yet')
+    expect(screen.queryByText('Manage users')).toBeNull()
+  })
+
   it('renders language buttons', async () => {
     renderWithProviders(<SettingsPage />)
     expect(await screen.findByText('English')).toBeInTheDocument()

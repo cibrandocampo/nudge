@@ -70,6 +70,7 @@ from apps.routines.models import (
     UserStockPin,
     set_user_stock_groups,
 )
+from apps.users.models import ExternalIdentity, SignInMethod
 
 User = get_user_model()
 
@@ -108,8 +109,8 @@ def _consumed(lot_number, expiry_date, quantity, serial_number=None):
     }
 
 
-# Demo users sign in with a password, so OTP accounts are real signups.
-MAX_OTP_USERS_TO_WIPE = 10
+# Demo users sign in with a password: accounts with another method are real people.
+MAX_REAL_USERS_TO_WIPE = 10
 
 
 class Command(BaseCommand):
@@ -117,6 +118,9 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument("--force", action="store_true", help="Seed even if the database looks real.")
+        parser.add_argument(
+            "--setup-pending", action="store_true", help="Leave the first administrator as `ensure_admin` makes it."
+        )
 
     def handle(self, *args, **options):
         self._assert_gate()
@@ -126,8 +130,11 @@ class Command(BaseCommand):
 
         with transaction.atomic():
             self._wipe()
+            self._reset_administrator(options["setup_pending"])
+            self._set_sign_in_methods()
             users = self._create_users()
             self._create_contacts(users)
+            self._create_other_accounts()
             groups = self._create_groups(users)
             stocks = self._create_stocks(users, groups)
             self._create_regulatory(stocks)
@@ -146,10 +153,10 @@ class Command(BaseCommand):
         raise CommandError("seed refused to run: DEBUG is False and E2E_SEED_ALLOWED is not 'true'.")
 
     def _assert_not_real_database(self):
-        real_users = User.objects.filter(auth_method="otp").count()
-        if real_users > MAX_OTP_USERS_TO_WIPE:
+        real_users = User.objects.exclude(auth_method="password").count()
+        if real_users > MAX_REAL_USERS_TO_WIPE:
             raise CommandError(
-                f"Refusing to seed: {real_users} OTP users found, this looks like a real database. "
+                f"Refusing to seed: {real_users} users with a PIN or SSO found, this looks like a real database. "
                 "Pass --force to override."
             )
 
@@ -178,8 +185,30 @@ class Command(BaseCommand):
         StockGroup.objects.all().delete()
         PushSubscription.objects.all().delete()
         IdempotencyRecord.objects.all().delete()
-        # Preserve the admin superuser (created by `ensure_admin` at boot).
-        User.objects.filter(is_superuser=False).delete()
+        # The first administrator stays (created by `ensure_admin` at boot).
+        admin = User.objects.filter(is_superuser=True).order_by("pk").first()
+        User.objects.exclude(pk=admin and admin.pk).delete()
+
+    def _reset_administrator(self, setup_pending):
+        """As `.env` says: the specs sign in with that password, and the one that
+        sets the account up changes it."""
+        admin = User.objects.filter(is_superuser=True).first()
+        if admin is None:
+            return
+        admin.setup_pending, admin.is_active, admin.auth_method = setup_pending, True, User.PASSWORD
+        if os.environ.get("ADMIN_EMAIL") and os.environ.get("ADMIN_PASSWORD"):
+            admin.email = os.environ["ADMIN_EMAIL"].lower()
+            if not admin.check_password(os.environ["ADMIN_PASSWORD"]):
+                admin.set_password(os.environ["ADMIN_PASSWORD"])
+        admin.save()
+
+    # ── Sign-in methods ─────────────────────────────────────────────────────
+
+    def _set_sign_in_methods(self):
+        SignInMethod.objects.all().delete()
+        # Anybody can register with a PIN; with SSO, they wait for an administrator.
+        SignInMethod.objects.create(method=User.PIN, level="signup_access")
+        SignInMethod.objects.create(method=User.SSO, level="signup")
 
     # ── Users ───────────────────────────────────────────────────────────────
 
@@ -237,6 +266,43 @@ class Command(BaseCommand):
             user.save(update_fields=["password"])
             users[spec["username"]] = user
         return users
+
+    def _create_other_accounts(self):
+        # Two people wait for an administrator: one came from the dev stack's
+        # identity provider, one by email.
+        for username, hours, language in (("nerea", 3, "en"), ("xoan", 1, "gl")):
+            user = User.objects.create_user(
+                username=username,
+                auth_method=User.SSO if username == "nerea" else User.PIN,
+                email=f"{username}@nudge.test",
+                first_name={"nerea": "Nerea", "xoan": "Xoán"}[username],
+                last_name="Castro",
+                language=language,
+                is_active=False,
+                approval_requested_at=timezone.now() - timedelta(hours=hours),
+            )
+            if username == "nerea":
+                ExternalIdentity.objects.create(
+                    user=user, issuer="http://oidc:9000", subject=username, username=username
+                )
+        # One has not chosen her password yet; the other was deactivated.
+        User.objects.create_user(
+            username="antia",
+            email="antia@nudge.test",
+            first_name="Antía",
+            last_name="Lema",
+            auth_method=User.PASSWORD,
+            is_active=False,
+            signup_pending=True,
+        )
+        User.objects.create_user(
+            username="brais",
+            email="brais@nudge.test",
+            first_name="Brais",
+            last_name="Souto",
+            auth_method=User.PIN,
+            is_active=False,
+        )
 
     def _create_contacts(self, users):
         # User.contacts is symmetrical — adding u1→u2 also creates u2→u1.

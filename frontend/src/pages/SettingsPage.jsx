@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useLocation, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { Info } from 'lucide-react'
 import { api } from '../api/client'
@@ -13,6 +13,7 @@ import { useUpdateMe } from '../hooks/mutations/useUpdateMe'
 import { notifyPushChanged, usePushStatus } from '../hooks/usePushStatus'
 import { useEditMode } from '../hooks/useEditMode'
 import { useServerReachable } from '../hooks/useServerReachable'
+import { useWaitingCount } from '../hooks/useAccounts'
 import AlertBanner from '../components/AlertBanner'
 import ChangePasswordModal from '../components/ChangePasswordModal'
 import Combobox from '../components/Combobox'
@@ -20,6 +21,7 @@ import ConfirmModal from '../components/ConfirmModal'
 import EditToggle from '../components/EditToggle'
 import Icon from '../components/Icon'
 import PendingActions from '../components/PendingActions'
+import ToggleSwitch from '../components/ToggleSwitch'
 import { useToast } from '../components/useToast'
 import { subscribeToPush, unsubscribeFromPush } from '../utils/push'
 import cx from '../utils/cx'
@@ -369,17 +371,21 @@ export default function SettingsPage() {
             <h3 className={s.displayName}>{fullName(user)}</h3>
             {user?.email && <p className={forms.helpText}>{user.email}</p>}
           </div>
-          <button
-            type="button"
-            className={cx(buttons.icon, buttons.outlined)}
-            onClick={() => setShowPwModal(true)}
-            aria-label={t('header.changePassword')}
-            title={t('header.changePassword')}
-          >
-            <Icon name="user-key" />
-          </button>
+          {user?.method === 'password' && (
+            <button
+              type="button"
+              className={cx(buttons.icon, buttons.outlined)}
+              onClick={() => setShowPwModal(true)}
+              aria-label={t('header.changePassword')}
+              title={t('header.changePassword')}
+            >
+              <Icon name="user-key" />
+            </button>
+          )}
         </div>
       </Section>
+
+      {user?.is_staff && <UsersSection />}
 
       <Section
         title={t('settings.contacts')}
@@ -631,6 +637,22 @@ export default function SettingsPage() {
   )
 }
 
+function UsersSection() {
+  const { t } = useTranslation()
+  const waiting = useWaitingCount()
+  return (
+    <Section title={t('users.title')}>
+      <p className={forms.helpText}>{waiting ? t('users.waiting', { count: waiting }) : t('users.settingsHint')}</p>
+      <Link to="/settings/users" className={cx(buttons.btn, waiting ? buttons.primary : buttons.secondary)}>
+        {t('users.manage')}
+      </Link>
+      <Link to="/settings/access" className={cx(buttons.btn, buttons.secondary)}>
+        {t('access.title')}
+      </Link>
+    </Section>
+  )
+}
+
 function PushStatus({ permission, subscribed, loading, onToggle, disabled = false }) {
   const { t } = useTranslation()
   const [testLoading, setTestLoading] = useState(false)
@@ -805,23 +827,5 @@ function OptionGroup({ label, options, value, onChange, disabled }) {
         </button>
       ))}
     </div>
-  )
-}
-
-function ToggleSwitch({ checked, onChange, ariaLabel, disabled = false }) {
-  return (
-    <label className={cx(buttons.hit, forms.formToggleSwitch)}>
-      <input
-        type="checkbox"
-        role="switch"
-        checked={checked}
-        onChange={(e) => onChange(e.target.checked)}
-        disabled={disabled}
-        aria-label={ariaLabel}
-      />
-      <span className={forms.formToggleTrack}>
-        <span className={forms.formToggleThumb} />
-      </span>
-    </label>
   )
 }

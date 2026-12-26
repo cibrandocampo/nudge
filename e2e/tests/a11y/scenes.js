@@ -6,7 +6,7 @@
  *
  * A scene is `{ id, user, widths?, camera?, run({ page, context, ids }) }`:
  *   - `id`     area__state, as in the audit;
- *   - `user`   'user1' | 'user2' | 'user3' (SEED.userN) or null for signed out;
+ *   - `user`   'user1' | 'user2' | 'user3' | 'admin' (SEED) or null for signed out;
  *   - `widths` the widths it exists at (default: every width);
  *   - `camera` true when it needs the fake camera (launch flags);
  *   - `run`    drives the app to the state and returns an optional cleanup.
@@ -74,6 +74,10 @@ async function go(page, path) {
   await page.waitForLoadState('networkidle', { timeout: 8_000 }).catch(() => {})
 }
 
+/** Answer an endpoint from here: a state that the seed does not have. */
+const answer = (page, url, status, body) =>
+  page.route(url, (route) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) }))
+
 /** Colour transitions are 150 ms; axe reads computed colours, so let them land. */
 const settle = (page) => page.waitForTimeout(350)
 
@@ -120,6 +124,104 @@ export const SCENES = [
       await page.getByPlaceholder('Password').fill('wrong-password')
       await page.getByRole('button', { name: 'Sign in' }).click()
       await expect(page.getByText('Invalid email or password.')).toBeVisible()
+    },
+  },
+  {
+    id: 'login__sso-unavailable',
+    user: null,
+    run: async ({ page }) => {
+      await go(page, '/login?sso=unavailable')
+      await expect(page.getByRole('alert')).toContainText('Synology is not available')
+    },
+  },
+  {
+    id: 'login__only-sso',
+    user: null,
+    run: async ({ page }) => {
+      await answer(page, '**/api/auth/config/', 200, { email_form: false, allow_self_signup: false, sso_name: 'Synology' })
+      await go(page, '/login')
+      await expect(page.getByRole('link', { name: 'Sign in with Synology' })).toBeVisible()
+      await expect(page.getByPlaceholder('Email')).toBeHidden()
+    },
+  },
+  {
+    id: 'login__only-form',
+    user: null,
+    run: async ({ page }) => {
+      await answer(page, '**/api/auth/config/', 200, { email_form: true, allow_self_signup: false, sso_name: null })
+      await go(page, '/login')
+      await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible()
+    },
+  },
+  {
+    id: 'login__setup',
+    user: null,
+    run: async ({ page }) => {
+      await answer(page, '**/api/auth/login/verify/', 403, { error: 'setup_required' })
+      await go(page, '/login')
+      await page.getByPlaceholder('Email').fill(SEED.user1.email)
+      await page.getByRole('button', { name: 'Continue' }).click()
+      await page.getByPlaceholder('Password').fill('from-the-env')
+      await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+      await expect(page.getByRole('heading', { name: 'Set up your account' })).toBeVisible()
+    },
+  },
+  {
+    id: 'activate__form',
+    user: null,
+    run: async ({ page }) => {
+      await go(page, '/activate#1.token')
+      await expect(page.getByRole('heading', { name: 'Choose your password' })).toBeVisible()
+    },
+  },
+  {
+    id: 'activate__invalid',
+    user: null,
+    run: async ({ page }) => {
+      await go(page, '/activate')
+      await expect(page.getByRole('heading', { name: 'This link no longer works' })).toBeVisible()
+    },
+  },
+  {
+    id: 'login__waiting',
+    user: null,
+    run: async ({ page }) => {
+      await go(page, '/login?sso=pending')
+      await expect(page.getByRole('heading', { name: 'Waiting for approval' })).toBeVisible()
+    },
+  },
+  {
+    id: 'settings__users',
+    user: 'admin',
+    run: async ({ page }) => {
+      await go(page, '/settings/users')
+      await expect(page.getByRole('button', { name: `Approve ${SEED.waiting.nerea.email}` })).toBeVisible()
+      await expect(page.getByRole('link', { name: SEED.deactivated.name })).toBeVisible()
+    },
+  },
+  {
+    id: 'settings__user',
+    user: 'admin',
+    run: async ({ page }) => {
+      await go(page, '/settings/users')
+      await page.getByRole('link', { name: SEED.user2.name }).click()
+      await expect(page.getByRole('button', { name: 'Send link to choose a password' })).toBeVisible()
+    },
+  },
+  {
+    id: 'settings__user-new',
+    user: 'admin',
+    run: async ({ page }) => {
+      await go(page, '/settings/users/new')
+      await expect(page.getByRole('button', { name: 'Create user' })).toBeVisible()
+    },
+  },
+  {
+    id: 'settings__access',
+    user: 'admin',
+    run: async ({ page }) => {
+      await go(page, '/settings/access')
+      await expect(page.getByRole('checkbox', { name: 'SSO: Self-registration', exact: true })).toBeChecked()
     },
   },
 

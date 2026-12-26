@@ -92,6 +92,10 @@ them.
 
 ### Backend
 
+- **`backend` alone gets `OIDC_*` in the dev stack**: they are blanked for celery and beat, which would
+  otherwise read the real ones from `.env` and refuse to start without `NUDGE_SITE_URL` (T284).
+- **Splitting the suite over processes hides leaks between tests** (T286): a test that changed `os.environ`
+  passed split and failed in CI's single process. Run it once in one process before a PR.
 - **WARNING logs are disabled during tests** (`logging.disable(logging.WARNING)` in `settings.py` when
   `test` is in argv): `assertLogs(level="WARNING")` never captures. Only ERROR is assertable; assert a
   WARNING path by its outcome.
@@ -240,6 +244,16 @@ them.
 
 ### E2E
 
+- **The fake NAS** (`dev/oidc_provider/`, port 19000, T282/T287) copies Synology: `sub` is whatever username is
+  typed, no `email_verified`, `form_post` refused. It redirects only to port 15173, so the preview project can
+  check the way there but not the way back. `POST /control {"down": true}` stops it **for everyone**: set it
+  back. The seed leaves accounts in every state (nerea waits and is linked to it).
+- **Specs that change accounts or the access table call `resetSeed` before and after** (T298): it also puts the
+  administrator back with the password of `.env`. `asAdmin` (`helpers/accounts.js`) calls the API in a
+  session of its own.
+- **`npm run build` in the `frontend` container breaks the preview** (T298): both mount the same `dist`, and
+  that build lacks `VITE_E2E_MODE`, so specs that use the reachability hooks wait for the offline banner
+  forever. Restart `frontend-preview` (it builds again) before an E2E run.
 - **An a11y scene must not leave a timer running** (T278): the scenes share one seed per pass, and
   a bottle's gauge released on Empty finishes it 2 s later, changing what the next scenes read.
   `product__bottle-emptying` holds the needle with `page.mouse.down()` and lets go back on Reserve in
@@ -364,7 +378,7 @@ them.
   origin/main` when the tree equals `origin/main` (true after a squash merge).
 - **Local production compose** (`docker-compose.yml` as a throwaway project): `postgres_data` is a
   bind mount of `DATA_PATH` (default `./data`), so export `DATA_PATH` to a scratch dir or it leaves
-  a database in the repo. The login probe `/api/auth/token/` takes `username`; admin static is under
+  a database in the repo. Admin static is under
   `/django-static/`. Celery concurrency is capped (`CELERY_CONCURRENCY`, default 2) and the frontend
   healthcheck uses `127.0.0.1` since #152.
 - **Testing `src/i18n/index.js`** (#176): `vi.resetModules()` re-runs the module but not `i18next`
@@ -378,10 +392,11 @@ them.
 ## Environment
 
 - **Dev URLs** (host ports): app http://localhost:15173, preview :14173, API
-  http://localhost:**18000**/api/ (8000 is the internal port), admin :18000/admin/, Mailpit
+  http://localhost:**18000**/api/ (8000 is the internal port), Django Admin from the app's Admin button
+  (it has no sign-in of its own), Mailpit
   http://localhost:18025 (SMTP 11025). Mailpit starts with a plain `up -d` (no profile; `celery`
   depends on it) and catches every dev email, OTP codes included.
-- **Seed accounts** (`manage.py seed`): `admin@example.com` / `adminpass` (`ADMIN_PASSWORD`),
+- **Seed accounts** (`manage.py seed`): `ADMIN_EMAIL` / `ADMIN_PASSWORD`, already set up,
   `cibran@nudge.test`, `maria@nudge.test`, `laura@nudge.test` / `change-me`
   (`DEMO_USERS_PASSWORD`). Demo users have `auth_method="password"`. `manage.py test` exercises the
   seed, so re-run the backend suite after touching it.
@@ -424,6 +439,11 @@ them.
   (T229 lost and recovered them this way).
 
 ## Current context
+- **One sign-in method per account** (`docs/plans/sign-in-and-accounts.md`, T289–T299, branch
+  `feat/nas-login-oidc`, PR #287, a draft). It replaces `nas-login-oidc.md` (T280–T288). **Not to be released
+  until moving existing installations is agreed with the user** (v2.15.0): `ALLOW_SELF_SIGNUP` is no longer
+  read. Phone checks in `docs/tasks/PHONE_QA_PENDING.md`. Later, its own plan: `oidc_core` as a package
+  shared with the FastAPI template.
 - **Master plan `docs/plans/template-alignment-and-release.md`** (2026-11-28): phases 1–3 merged
   (#155, #162, #174; the differences inventory is `docs/design/template-differences.md`, issues
   #163–#173, the 6 bugs fixed in #177). Phase 4a (idempotency reserve-first) merged in #178; phase 4b

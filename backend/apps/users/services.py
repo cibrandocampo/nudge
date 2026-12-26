@@ -1,15 +1,9 @@
-"""Helpers for the email-OTP auth flow.
+"""The codes sent by email and the lock after too many wrong passwords."""
 
-Kept out of `views.py` so the two endpoints (`login_start`,
-`login_verify`) stay short and free of business logic that would
-otherwise be duplicated between the "user exists" and "new signup"
-branches.
-"""
-
-import re
 import secrets
 from datetime import timedelta
 
+from django.db.models import F
 from django.utils.timezone import now
 
 from .models import FailedLoginAttempt, LoginCode, User
@@ -21,43 +15,6 @@ LOGIN_LOCKOUT_ATTEMPTS = 5
 LOGIN_LOCKOUT_WINDOW = timedelta(minutes=15)
 ALLOWED_LANGS = ("en", "es", "gl")
 DEFAULT_LANG = "en"
-
-# Strips characters that aren't allowed in Django's AbstractUser.username
-# field (max 150 chars, alphanumeric + @/./+/-/_). The signup helper falls
-# back to a numeric suffix if the slugified local-part collides.
-_USERNAME_SAFE = re.compile(r"[^A-Za-z0-9._+\-]")
-
-
-def _username_from_email(email: str) -> str:
-    local = email.split("@", 1)[0]
-    cleaned = _USERNAME_SAFE.sub("", local) or "user"
-    return cleaned[:140]  # leave headroom for a numeric suffix
-
-
-def _unique_username(base: str) -> str:
-    """Return `base` if free, else `base{n}` with the smallest free n."""
-    if not User.objects.filter(username=base).exists():
-        return base
-    n = 2
-    while User.objects.filter(username=f"{base}{n}").exists():
-        n += 1
-    return f"{base}{n}"
-
-
-def create_signup_user(email: str) -> User:
-    """Create a new user from a self-signup. Inactive until OTP verifies."""
-    base = _username_from_email(email)
-    username = _unique_username(base)
-    user = User.objects.create(
-        username=username,
-        email=email,
-        auth_method="otp",
-        is_active=False,
-        signup_pending=True,
-    )
-    user.set_unusable_password()
-    user.save(update_fields=["password"])
-    return user
 
 
 def issue_otp(user: User, *, is_signup: bool, lang: str) -> None:
@@ -72,10 +29,8 @@ def issue_otp(user: User, *, is_signup: bool, lang: str) -> None:
 
 
 def verify_otp(user: User, raw_code: str) -> bool:
-    """Validate `raw_code` against the user's most recent unconsumed,
-    unexpired LoginCode. Increments `attempts` on failure; marks
-    `consumed_at` on success. Returns True iff success.
-    """
+    """Whether `raw_code` is the last code sent to the account, still good. A
+    right one is spent; a wrong one counts as an attempt."""
     candidate = (
         LoginCode.objects.filter(user=user, consumed_at__isnull=True, expires_at__gt=now())
         .order_by("-created_at")
@@ -83,12 +38,14 @@ def verify_otp(user: User, raw_code: str) -> bool:
     )
     if candidate is None or candidate.attempts >= OTP_MAX_ATTEMPTS:
         return False
+    # Written on the row as it is now: it may have been used, or gone, meanwhile.
+    row = LoginCode.objects.filter(pk=candidate.pk, consumed_at__isnull=True)
     if LoginCode.hash_code(raw_code) != candidate.code_hash:
-        candidate.attempts += 1
-        candidate.save(update_fields=["attempts"])
+        row.update(attempts=F("attempts") + 1)
         return False
-    candidate.consumed_at = now()
-    candidate.save(update_fields=["consumed_at"])
+    if row.update(consumed_at=now()) != 1:
+        return False
+    LoginCode.objects.filter(user=user, consumed_at__isnull=True).update(consumed_at=now())  # the older ones too
     return True
 
 

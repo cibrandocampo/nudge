@@ -1,0 +1,32 @@
+.page {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.5rem;
+  background: var(--c-bg);
+}
+
+.card {
+  width: 100%;
+  max-width: 360px;
+  background: var(--c-surface);
+  border-radius: var(--radius-xxl);
+  box-shadow: var(--shadow-card);
+  padding: 2.5rem 2rem;
+  border: 1px solid var(--c-border);
+  text-align: center;
+}
+
+.logoImg {
+  width: 72px;
+  height: 72px;
+  border-radius: var(--radius-xxl);
+  margin-bottom: 1rem;
+}
+
+.tagline {
+  margin: 0 0 2rem;
+  color: var(--c-text-3);
+  font-size: var(--fs-sm);
+}

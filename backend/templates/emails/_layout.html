@@ -39,13 +39,18 @@ Email-safe rules followed throughout:
               {% block intro %}{% endblock %}
             </td>
           </tr>
-          <tr>
+          {% if code %}<tr>
             <td style="padding:8px 32px 16px;" align="center">
               <div style="display:inline-block;padding:18px 32px;background:#f4f4f7;border:1px solid #e5e7eb;border-radius:12px;font-family:'SF Mono',Menlo,Consolas,'Liberation Mono',monospace;font-size:32px;font-weight:700;letter-spacing:8px;color:#454961;">
                 {{ code }}
               </div>
             </td>
-          </tr>
+          </tr>{% endif %}
+          {% if link %}<tr>
+            <td style="padding:8px 32px 16px;" align="center">
+              <a href="{{ link }}" style="display:inline-block;padding:14px 28px;background:#454961;border-radius:12px;font-size:16px;font-weight:600;color:#ffffff;text-decoration:none;">{% block button %}{% endblock %}</a>
+            </td>
+          </tr>{% endif %}
           <tr>
             <td style="padding:8px 32px 24px;text-align:center;color:#6b7280;font-size:13px;line-height:1.5;">
               {% block expiry %}{% endblock %}

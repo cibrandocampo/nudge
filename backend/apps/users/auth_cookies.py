@@ -11,12 +11,13 @@ from datetime import timedelta
 from urllib.parse import urlsplit
 
 from django.conf import settings
+from django.contrib.auth.models import update_last_login
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 from rest_framework_simplejwt.exceptions import TokenBackendError
 from rest_framework_simplejwt.settings import api_settings
 from rest_framework_simplejwt.state import token_backend
-from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken
+from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from .models import RefreshTokenReuse, RevokedRefreshSession
@@ -77,12 +78,20 @@ def origin_allowed(request):
     return host == request.get_host() or host in trusted
 
 
+def start_session(user):
+    """The refresh token of somebody who has just signed in."""
+    update_last_login(None, user)
+    return new_session_token(user)
+
+
 def new_session_token(user, sid=None):
     """A refresh token for `user` in session `sid` (a new session when None).
     The `sid` claim rides along every rotation, so a sign-out can revoke the
     whole session and the reuse window can tell this session from any other."""
     token = RefreshToken.for_user(user)
     token[SID_CLAIM] = sid or uuid.uuid4().hex
+    # As it is sent: `revoke_sessions` reads its session there.
+    OutstandingToken.objects.filter(jti=token[api_settings.JTI_CLAIM]).update(token=str(token))
     return token
 
 
@@ -115,6 +124,14 @@ def revoke_session(token):
     sid = (_payload(token) or {}).get(SID_CLAIM)
     if sid:
         RevokedRefreshSession.objects.get_or_create(sid=sid)
+
+
+def revoke_sessions(user):
+    """Sign `user` out everywhere."""
+    live = OutstandingToken.objects.filter(user=user, blacklistedtoken=None, expires_at__gt=timezone.now())
+    for outstanding in live:
+        revoke_session(outstanding.token)
+        BlacklistedToken.objects.get_or_create(token=outstanding)  # one from before the session id
 
 
 def reusable_session(token):

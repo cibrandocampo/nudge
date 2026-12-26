@@ -15,6 +15,7 @@ const defaultAuth = {
     username: 'testuser',
     email: 'testuser@example.com',
     is_staff: false,
+    method: 'password',
     timezone: 'Europe/Madrid',
     language: 'en',
     daily_notification_time: '08:00:00',
@@ -28,7 +29,13 @@ const defaultAuth = {
   userIsLive: true,
   loading: false,
   isNewUser: false,
+  emailForm: true,
   allowSelfSignup: null,
+  ssoName: null,
+  ssoResult: null,
+  clearSsoResult: vi.fn(),
+  setUp: vi.fn().mockResolvedValue({ is_new: false }),
+  choosePassword: vi.fn().mockResolvedValue({ is_new: false }),
 }
 
 /**

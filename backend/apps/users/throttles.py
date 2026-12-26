@@ -1,12 +1,6 @@
 from rest_framework.throttling import AnonRateThrottle, SimpleRateThrottle, UserRateThrottle
 
 
-class AuthRateThrottle(AnonRateThrottle):
-    """Used by /api/auth/token/."""
-
-    scope = "auth"
-
-
 class RefreshThrottle(AnonRateThrottle):
     """Per-IP rate on /api/auth/refresh/. Every page load refreshes through
     the cookie, and several tabs or devices share one address behind a home
@@ -26,6 +20,19 @@ class LoginVerifyThrottle(AnonRateThrottle):
     """Per-IP rate on /api/auth/login/verify/."""
 
     scope = "login_verify"
+
+
+class PasswordLinkThrottle(AnonRateThrottle):
+    """Per-IP rate on /api/auth/password-link/."""
+
+    scope = "password_link"
+
+
+class OIDCThrottle(AnonRateThrottle):
+    """Per-IP rate on /api/auth/oidc/start/ and callback/: each hit may hold a
+    worker while the provider answers."""
+
+    scope = "oidc"
 
 
 class ChangePasswordThrottle(UserRateThrottle):

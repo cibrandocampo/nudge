@@ -1,0 +1,8 @@
+{% if first_name %}Hi {{ first_name|safe }},{% else %}Hi,{% endif %}
+
+An administrator has approved your access to Nudge.
+
+Sign in with this email address{% if site_url %}: {{ site_url }}{% else %}.{% endif %}
+
+Best,
+the Nudge team

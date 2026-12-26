@@ -102,9 +102,12 @@ What makes it more than a checklist:
   and English, Spanish or Galician — chosen once in Settings, applied on every
   device you sign in to, with an automated accessibility check (axe, WCAG 2.2
   AA rules) on every change.
-- **Yours.** No SaaS, no public registration, no telemetry. Backend and database
-  never leave the Docker network, and the session lives in a cookie the page's
-  scripts cannot read.
+- **Your household's accounts.** Each person signs in with a code by email, a password, or
+  the account they already have on your Synology NAS. Create their accounts, or let them
+  register and approve them, from the phone.
+- **Yours.** No SaaS, no telemetry, and registration closed unless you open it.
+  Backend and database never leave the Docker network, and the session lives in a
+  cookie the page's scripts cannot read.
 
 ## Up and running in 5 minutes
 
@@ -126,7 +129,8 @@ mkdir -p data
 docker compose up -d
 ```
 
-Log in at `/login` with `ADMIN_EMAIL` and `ADMIN_PASSWORD`. Only the frontend
+Go to `/login` with `ADMIN_EMAIL` and `ADMIN_PASSWORD`: that password works once, to choose
+your own. Only the frontend
 container publishes a port; put a reverse proxy in front of it for TLS.
 
 **→ [Full installation guide](docs/install.md)** — secrets, domain, reverse
@@ -138,6 +142,7 @@ proxy, image tags, installing it on a phone.
 |---|---|
 | [Installation](docs/install.md) | The complete walkthrough, from download to phone |
 | [Configuration](docs/configuration.md) | Every environment variable |
+| [Sign in with a NAS](docs/nas-login.md) | Synology SSO Server, step by step |
 | [Upgrading](docs/upgrade.md) | Version-to-version notes, including the v1.x → v2.0.0 Postgres migration |
 | [Backup & restore](docs/backup.md) | Dumping and restoring the database |
 | [Troubleshooting](docs/troubleshooting.md) | Logs, restarts, common failures |

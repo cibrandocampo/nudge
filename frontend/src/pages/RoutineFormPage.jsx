@@ -29,6 +29,7 @@ import layout from '../styles/layout.module.css'
 import s from './RoutineFormPage.module.css'
 import BackLink from '../components/BackLink'
 import OptionCards from '../components/OptionCards'
+import ToggleSwitch from '../components/ToggleSwitch'
 
 function toLocalDateTimeString(date) {
   const y = date.getFullYear()
@@ -628,23 +629,5 @@ export default function RoutineFormPage() {
         )}
       </div>
     </QueryHandler>
-  )
-}
-
-function ToggleSwitch({ checked, onChange, ariaLabel, disabled = false }) {
-  return (
-    <label className={cx(buttons.hit, forms.formToggleSwitch)}>
-      <input
-        type="checkbox"
-        role="switch"
-        checked={checked}
-        onChange={(e) => onChange(e.target.checked)}
-        disabled={disabled}
-        aria-label={ariaLabel}
-      />
-      <span className={forms.formToggleTrack}>
-        <span className={forms.formToggleThumb} />
-      </span>
-    </label>
   )
 }

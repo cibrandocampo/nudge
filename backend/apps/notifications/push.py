@@ -19,6 +19,7 @@ TYPE_CONTACT_ADDED = "contact_added"
 TYPE_ROUTINE_SHARED = "routine_shared"
 TYPE_STOCK_SHARED = "stock_shared"
 TYPE_REGULATORY_DIGEST = "regulatory_digest"
+TYPE_SIGNUP_REQUEST = "signup_request"
 
 _MSGS = {
     "en": {
@@ -36,6 +37,8 @@ _MSGS = {
         "test_body": "It works!",
         "contact_added_title": "New contact",
         "contact_added_body": "{owner} added you as a contact",
+        "signup_request_title": "New access request",
+        "signup_request_body": "{email} wants to use Nudge",
         "routine_shared_title": "{name}",
         "routine_shared_body": "{owner} shared this routine with you",
         "stock_shared_title": "{name}",
@@ -68,6 +71,8 @@ _MSGS = {
         "test_body": "¡Funciona!",
         "contact_added_title": "Nuevo contacto",
         "contact_added_body": "{owner} te ha añadido como contacto",
+        "signup_request_title": "Nueva solicitud de acceso",
+        "signup_request_body": "{email} quiere usar Nudge",
         "routine_shared_title": "{name}",
         "routine_shared_body": "{owner} ha compartido esta rutina contigo",
         "stock_shared_title": "{name}",
@@ -100,6 +105,8 @@ _MSGS = {
         "test_body": "Funciona!",
         "contact_added_title": "Novo contacto",
         "contact_added_body": "{owner} engadiuche como contacto",
+        "signup_request_title": "Nova solicitude de acceso",
+        "signup_request_body": "{email} quere usar Nudge",
         "routine_shared_title": "{name}",
         "routine_shared_body": "{owner} compartiu esta rutina contigo",
         "stock_shared_title": "{name}",
@@ -284,6 +291,16 @@ def notify_contact_added(requester, target):
         title=_m(target, "contact_added_title"),
         body=_m(target, "contact_added_body", owner=requester.display_name),
         type=TYPE_CONTACT_ADDED,
+    )
+
+
+def notify_signup_request(admin, requester):
+    send_push_notification(
+        admin,
+        title=_m(admin, "signup_request_title"),
+        body=_m(admin, "signup_request_body", email=requester.email),
+        type=TYPE_SIGNUP_REQUEST,
+        data={"path": "/settings/users"},
     )
 
 

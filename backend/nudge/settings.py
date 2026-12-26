@@ -3,6 +3,7 @@ from pathlib import Path
 
 import environ
 from celery.schedules import crontab
+from django.core.exceptions import ImproperlyConfigured
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -201,7 +202,6 @@ REST_FRAMEWORK = {
     "EXCEPTION_HANDLER": "apps.core.exception_handler.exception_handler",
     "DEFAULT_THROTTLE_CLASSES": (),
     "DEFAULT_THROTTLE_RATES": {
-        "auth": "9999/minute" if DEBUG else "5/minute",
         # Per-IP rate on /api/auth/refresh/: one per page load and tab.
         "refresh": "9999/minute" if DEBUG else "30/minute",
         # Per-IP rate on /api/auth/login/start/ — every hit can trigger
@@ -210,6 +210,10 @@ REST_FRAMEWORK = {
         # Per-IP rate on /api/auth/login/verify/ — protects the OTP code
         # input from brute force on top of the per-code `attempts` limit.
         "login_verify": "9999/minute" if DEBUG else "10/minute",
+        # Per-IP rate on /api/auth/password-link/.
+        "password_link": "9999/minute" if DEBUG else "10/minute",
+        # Per-IP rate on /api/auth/oidc/start/ and callback/: two hits per sign-in.
+        "oidc": "9999/minute" if DEBUG else "30/minute",
         # Per-email-destination rate on /api/auth/login/start/ — caps
         # how many OTP emails a single address can receive, even if the
         # requests come from different IPs.
@@ -288,12 +292,8 @@ EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD", default="")
 EMAIL_USE_TLS = env.bool("EMAIL_USE_TLS", default=True)
 DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", default="Nudge <noreply@nudge.local>")
 
-# ── Auth: self-signup gate ────────────────────────────────────────────────────
-# When False (default), /api/auth/login/start/ with an unknown email returns
-# 404 — only admin-created accounts can log in. When True, an unknown email
-# is auto-created with auth_method='otp' and is_active=False; verifying the
-# OTP from the welcome email activates the account.
-ALLOW_SELF_SIGNUP = env.bool("ALLOW_SELF_SIGNUP", default=False)
+# ── Auth: registration ────────────────────────────────────────────────────────
+# Who may sign in and register is in the database (`apps/users/accounts.py`).
 
 # Disposable / throwaway email blacklist for self-signup. Defaults to ON in
 # production (DEBUG=False) and OFF in dev. The bundled file in
@@ -311,6 +311,19 @@ DISPOSABLE_EMAIL_ALLOW_DOMAINS = env.list("DISPOSABLE_EMAIL_ALLOW_DOMAINS", defa
 # and (potentially) future deep-link generation. Leave empty to suppress
 # the "nudge.example.com" line in transactional emails.
 NUDGE_SITE_URL = env("NUDGE_SITE_URL", default="")
+
+# ── Auth: identity provider (OpenID Connect) ──────────────────────────────────
+# Signing in with SSO is possible when the three are set. The provider must know
+# `<NUDGE_SITE_URL>/api/auth/oidc/callback/` as the redirect URI.
+OIDC_DISCOVERY_URL = env("OIDC_DISCOVERY_URL", default="").strip()
+OIDC_CLIENT_ID = env("OIDC_CLIENT_ID", default="").strip()
+OIDC_CLIENT_SECRET = env("OIDC_CLIENT_SECRET", default="").strip()
+OIDC_PROVIDER_NAME = env("OIDC_PROVIDER_NAME", default="").strip() or "Synology"
+OIDC_ENABLED = all((OIDC_DISCOVERY_URL, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET))
+if OIDC_ENABLED and not NUDGE_SITE_URL:
+    raise ImproperlyConfigured("OIDC_* needs NUDGE_SITE_URL: the provider sends people back to it.")
+if OIDC_ENABLED and not DEBUG and not OIDC_DISCOVERY_URL.startswith("https://"):
+    raise ImproperlyConfigured("OIDC_DISCOVERY_URL must be https.")
 
 # ── Offline sync safeguards ──────────────────────────────────────────────────
 
@@ -435,3 +448,6 @@ if "test" in sys.argv:
     # raises `FetchDisabled` instead of silently going to the internet.
     REGULATORY_FETCH_ENABLED = False
     PRODUCT_LOOKUP_ENABLED = False
+
+    # The test's to choose, whatever the .env says.
+    OIDC_ENABLED = False

@@ -16,7 +16,7 @@
 #
 # For per-deployment tweaks that should NOT be committed, prefer the
 # DISPOSABLE_EMAIL_EXTRA_DOMAINS / DISPOSABLE_EMAIL_ALLOW_DOMAINS env
-# vars instead (see docs/configuration.md#self-signup).
+# vars instead (see docs/configuration.md#ways-to-sign-in).
 #
 10minutemail.org
 chronicmail.com

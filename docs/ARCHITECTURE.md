@@ -276,12 +276,25 @@ Additionally, `send_scheduled_test` is a one-off Celery task (not periodic) that
 
 ### Authentication
 
-Every user carries an `auth_method` field — either `'otp'` or `'password'` — chosen when the account is created. Self-signups default to OTP; admins creating users manually from Django Admin can pick either. The two methods are orthogonal to `is_staff`: any user can have any method.
+**Each account has one sign-in method and uses only that one** (`User.auth_method`: `sso`, `otp` or `password`). There is no fallback: when the provider is down, the screen says so.
 
-**Login is a two-step wizard, identical on the frontend regardless of method**:
+**What each method allows** is a row of `SignInMethod` that administrators change in `/settings/access`: `off`, `login`, `signup` (self-registration, an administrator approves) or `signup_access` (self-registration, in at once). Password has no self-registration, a database constraint. Without rows, `accounts.DEFAULT_LEVELS` apply: PIN and password on `login`, SSO on `signup`. SSO counts as off without its connection data.
 
-1. `POST /api/auth/login/start/ { email }` — the backend looks up the user by email and answers with `{ method: 'otp' | 'password' }`. For OTP users (and for self-signups when `ALLOW_SELF_SIGNUP=True`) a 6-digit code is hashed, persisted as a `LoginCode` row, and enqueued for email delivery via Celery. Password users get the method back with no email side-effect.
-2. `POST /api/auth/login/verify/ { email, code | password }` — validates the proof and returns `{ access, is_new }` and sets the refresh token as the `nudge_refresh` cookie (httpOnly, `SameSite=Strict`, path `/api/auth/`). The body still carries `refresh` for one version, for installed PWAs that keep it in `localStorage`. `is_new` is true when the user has no `first_name` / `last_name` yet, signalling that the frontend should render the onboarding step (capture name + last name → `PATCH /api/auth/me/`) before the dashboard.
+**The state of an account** (`User.state`) comes from `is_active`, `signup_pending` and `approval_requested_at`:
+
+| State | Meaning | Leaves it by |
+|---|---|---|
+| `active` | Signs in with its method | |
+| `unfinished` | A PIN registration without its first code, or a password account without its password | The code; the link |
+| `waiting` | Registered, needs an administrator | Approving it, or rejecting it (deletes it) |
+| `deactivated` | Closed by an administrator, its sessions revoked | Activating it |
+
+`apps/users/accounts.py` holds every change to an account, a method or a level. The ones that could leave Nudge without an administrator able to sign in run in one transaction that locks the administrators, checks afterwards and undoes the change (`409 last_admin`).
+
+**By email**, two steps whatever the method:
+
+1. `login/start/ { email }` answers `{ method }`. For PIN it also sends a 6-digit code (Celery). An unknown email registers when PIN allows it, `404 user_not_found` otherwise. An SSO account gets `sso`: the screen points to the button.
+2. `login/verify/ { email, code | password }` answers `{ access, is_new }` and sets the refresh token as the `nudge_refresh` cookie (httpOnly, `SameSite=Strict`, path `/api/auth/`). The body still carries `refresh` for one version, for installed PWAs that keep it in `localStorage`. `is_new`: there is no name yet, so the app asks for it before the dashboard. `403 approval_pending`: the code proved the email and the account waits.
 
 **OTP codes** are 6 digits, expire in 10 minutes, allow 5 attempts. Only the SHA-256 hash is stored. A daily Celery beat task (`cleanup_login_codes`) sweeps rows past their `expires_at`.
 
@@ -290,28 +303,48 @@ Every user carries an `auth_method` field — either `'otp'` or `'password'` —
 - `login/start/`: 10/hour per IP (every hit can send an email) plus a separate 3/hour per email destination (defends against an attacker rotating IPs to spam a single inbox).
 - `login/verify/`: 10/minute per IP.
 
-**Self-signup** is gated by the `ALLOW_SELF_SIGNUP` env var (default `False`). When False, unknown emails on `login/start/` return `404 user_not_found`. When True, unknown emails create an `is_active=False`, `signup_pending=True` user with `auth_method='otp'` and trigger a welcome email containing the OTP — the first successful verify activates the account and clears `signup_pending`. An inactive account without that mark was deactivated by an administrator: it gets no code and cannot sign in until it is activated again in Django Admin.
+- `setup/`: shares the rate of `login/verify/`. `password-link/`: 10/minute per IP. `oidc/`: 30/minute per IP.
 
-**Disposable email blocking**: when self-signup is open, registrations from throwaway providers (yopmail, mailinator, guerrillamail, 10minutemail, …) are rejected with `400 disposable_email`. The blocklist lives at `backend/apps/users/disposable_email_domains.txt` — a curated ~80-entry subset of the community-maintained [`disposable-email-domains`](https://github.com/disposable-email-domains/disposable-email-domains) project (CC0-1.0, thanks to its maintainers). It is gated by `BLOCK_DISPOSABLE_EMAIL` (default ON in production, OFF in `DJANGO_DEBUG=True`) and can be extended or trimmed via `DISPOSABLE_EMAIL_EXTRA_DOMAINS` / `DISPOSABLE_EMAIL_ALLOW_DOMAINS`. The check only applies to **new** signups — pre-existing users with such an email keep their account.
+**Accounts made by an administrator** (`/settings/users`): a PIN one is active at once, since the code proves the email. A password one gets an email with a link, `/activate#<uid>.<token>`: Django's signed token, 3 days, void once the password changes, kept nowhere. After the `#` it reaches no server log, and the page takes it out of the address. The same link serves for a forgotten password. It needs `NUDGE_SITE_URL`.
 
-**Frontend config probe**: `GET /api/auth/config/` is public and unauthenticated. It returns `{ allow_self_signup: bool }` so `/login` can render "Sign in" or "Sign in or create an account" without baking the flag into the build. The query inherits the global `staleTime: 30s`, so a server-side flip is picked up on the next page load without manual cache invalidation.
+**Somebody waiting**: every active `is_staff` user gets a push. The users and access screens need the server (never queued, never kept for offline use).
 
-**Branding**: outbound emails (welcome + login code) are sent as multipart text/HTML with the Nudge logo embedded as CID. The HTML footer links back to `NUDGE_SITE_URL` (env var); leave it empty to render just "Nudge" without a link. Templates live in `backend/templates/emails/{login_code,welcome_signup}/{en,es,gl}.body.html` and extend a shared `_layout.html`.
+**The first administrator**: `ensure_admin` creates it from `.env` with `setup_pending`. Its password opens no session (`403 setup_required`, Django Admin included): it only serves for `setup/`, which asks for name, email and another password. `manage.py restore_access <email>` lets an administrator back in from the server.
+
+**SSO (OpenID Connect)**: available when `OIDC_DISCOVERY_URL`, `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET` are set. `backend/oidc_core/` speaks the protocol (discovery, PKCE, code exchange, `id_token` checks) and imports nothing from Django, so other projects can reuse it; `apps/users/oidc.py` decides what a proven identity may do:
+
+1. `start/` asks the provider for its discovery document every time, so one that is down is noticed before the browser leaves, and redirects to it.
+2. `callback/` signs in the account of that issuer and subject **if the email is still the account's**: a provider may use the username as `sub` and give it to somebody else later. Somebody new registers as the SSO level says (an administrator cannot create an SSO account); the email of an account with another method is refused.
+3. It always ends in a redirect to `/login?sso=<result>`, never with an email or a token in the URL.
+
+The trip travels in a signed httpOnly cookie, `nudge_oidc` (`SameSite=Lax`, path `/api/auth/oidc/`, 10 minutes). The refresh cookie stays `Strict`. Setup: [nas-login.md](nas-login.md).
+
+**Disposable email blocking**: when people may register by PIN, registrations from throwaway providers (yopmail, mailinator, guerrillamail, 10minutemail, …) are rejected with `400 disposable_email`. The blocklist lives at `backend/apps/users/disposable_email_domains.txt` — a curated ~80-entry subset of the community-maintained [`disposable-email-domains`](https://github.com/disposable-email-domains/disposable-email-domains) project (CC0-1.0, thanks to its maintainers). It is gated by `BLOCK_DISPOSABLE_EMAIL` (default ON in production, OFF in `DJANGO_DEBUG=True`) and can be extended or trimmed via `DISPOSABLE_EMAIL_EXTRA_DOMAINS` / `DISPOSABLE_EMAIL_ALLOW_DOMAINS`. The check only applies to **new** signups — pre-existing users with such an email keep their account.
+
+**Frontend config probe**: `GET /api/auth/config/` is public and unauthenticated. It returns `{ email_form: bool, allow_self_signup: bool, sso_name: string | null }`, which is what `/login` shows: the email form, "Sign in or register" as its title, and the button. The query inherits the global `staleTime: 30s`, so a server-side flip is picked up on the next page load without manual cache invalidation.
+
+**Branding**: outbound emails (codes, links, approvals) are sent as multipart text/HTML with the Nudge logo embedded as CID. The HTML footer links back to `NUDGE_SITE_URL` (env var); leave it empty to render just "Nudge" without a link. Templates live in `backend/templates/emails/<email>/{en,es,gl}.body.html` and extend a shared `_layout.html`.
 
 **JWT lifetimes**: access tokens last 2 hours, refresh tokens 60 days. The access token lives only in the page's memory (`api/client.js`), never in storage; the refresh token is the httpOnly `nudge_refresh` cookie, out of JavaScript's reach. Every start refreshes once through the cookie and loads the user before the session counts as active; offline, the persisted user stays. On a 401 the client refreshes once (one refresh at a time, serialised across tabs with Web Locks) and resends; only a 401 from the refresh ends the session. That end drops the user's cached data as a sign-out does, here and in the other tabs (`nudge_session_ended`); the queued offline writes wait, and are sent if the same user signs in again or dropped if someone else does. A sign-out leaves a `nudge_signed_out` mark until the server has revoked the cookie, so one made offline is not undone by the next start. A session still in `localStorage` (before v2.10) is handed over once through the refresh body and removed. The long refresh window keeps interactive logins infrequent given each one costs an email round-trip for OTP users.
 
 **Username phase-out**: the legacy `username` field still exists on `AbstractUser` as an internal identifier (auto-generated on self-signup from the email local-part with a numeric suffix on collision). The frontend never renders it — display name is "first + last" (helper `getDisplayName(user)`), falling back to email when names are absent.
 
-The legacy endpoint `POST /api/auth/token/` (username + password) is kept operational for the `/admin/` access flow (`admin-access` view trades a JWT for a Django session). The frontend stops using it.
+**Django Admin** has no sign-in of its own: `/admin/login/` leads to the app, whose Admin button trades the access token for a Django session (`admin-access/`). There the accounts are read-only in what decides how they sign in.
 
 ### REST API — key endpoints
 
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/api/auth/config/` | Public, unauthenticated. Returns `{ allow_self_signup }` so `/login` can adapt its copy |
-| POST | `/api/auth/login/start/` | Step 1 of the email-OTP / password wizard — returns `{ method }` |
+| GET | `/api/auth/config/` | Public, unauthenticated. Returns `{ email_form, allow_self_signup, sso_name }`: what `/login` offers |
+| POST | `/api/auth/login/start/` | Step 1 of the email form — returns `{ method }` |
 | POST | `/api/auth/login/verify/` | Step 2 — accepts `{ code }` or `{ password }`, returns `{ access, is_new }` + the refresh cookie (and `refresh` in the body for one version) |
-| POST | `/api/auth/token/` | Legacy username+password login (kept for `admin-access`) |
+| GET | `/api/auth/oidc/start/` · `/callback/` | The trip to the identity provider and back. Page loads: they answer with redirects, `404` when it is not configured |
+| POST | `/api/auth/setup/` | The first administrator: the `.env` password with their details and a new one. Signs in |
+| POST | `/api/auth/password-link/` | `{ uid, token, password }` from the link of the email. Signs in |
+| GET / PATCH | `/api/auth/access/` | `is_staff` only: the level of each method |
+| GET / POST | `/api/auth/users/` | `is_staff` only: every account, or a new one |
+| PATCH / DELETE | `/api/auth/users/<id>/` | `is_staff` only: name, email, method, role, active. `409` with a `code` (`email_taken`, `last_admin`, `method_off`…) when it cannot be |
+| POST | `/api/auth/users/<id>/approve/` · `/reject/` · `/send-link/` | `is_staff` only: let in somebody who waits, delete the request, or send the link to choose a password |
 | POST | `/api/auth/refresh/` | Rotates the refresh token: `{ access }` + a new cookie. From the cookie (Origin checked) or, for one version, the body (then `refresh` comes back in the body too). A token rotated in the last 10 s (its successor lost on the way, or two tabs at once) is accepted once more within its own session (reuse window, tracked by the `sid` claim every token of a login carries); `401` clears the cookie |
 | POST | `/api/auth/logout/` | Revokes the session: blacklists the refresh token, revokes its `sid` (no token of that login refreshes again) and clears the cookie. Always `204` |
 | GET / PATCH | `/api/auth/me/` | Current user — PATCH accepts `first_name`/`last_name` for onboarding |
@@ -347,7 +380,8 @@ The legacy endpoint `POST /api/auth/token/` (username + password) is kept operat
 
 | Route | Page | Description |
 |-------|------|-------------|
-| `/login` | LoginPage | Credential form, stores JWT |
+| `/login` | LoginPage | SSO button and email form, whichever are on; setting up the first administrator |
+| `/activate` | ActivatePage | Choose a password with the link of the email |
 | `/` | DashboardPage | Due + upcoming routines at a glance |
 | `/routines/new` | RoutineFormPage | Create routine |
 | `/routines/:id` | RoutineDetailPage | Detail, history, edit/delete |
@@ -355,6 +389,8 @@ The legacy endpoint `POST /api/auth/token/` (username + password) is kept operat
 | `/history` | HistoryPage | Paginated global completion log |
 | `/inventory` | InventoryPage | Stock + lot management |
 | `/settings` | SettingsPage | Language, theme, text size, timezone, notification time |
+| `/settings/users`, `/new`, `/:id` | UsersPage, UserFormPage | Administrators: approve, create and change accounts |
+| `/settings/access` | AccessPage | Administrators: what each sign-in method allows |
 
 ### PWA
 
@@ -656,7 +692,7 @@ The weekly rebuild picks up new npm patch versions and base images. Python versi
 | NotificationState model | Prevents duplicate pushes without requiring atomic distributed locks |
 | FEFO for stock | Reduces waste by consuming soonest-to-expire lots first; `NULL` expiry treated as ∞ |
 | No external UI framework | Minimal bundle size for a PWA; the app is content-light |
-| Django Admin for user management | No need to build admin UI; scope is small (~10 users) |
+| Accounts managed in the app, not in Django Admin | The rules (one sign-in method, last administrator, sessions revoked) live in one place, and it works from the phone. Django Admin stays for looking at the data and correcting it |
 | Monorepo | Simplifies Docker build context passing and keeps CI straightforward |
 
 ### Celery vs APScheduler
@@ -712,7 +748,7 @@ In development (`DEBUG=True`) the allowed origins are hardcoded to
 `http://localhost:5173` and `http://127.0.0.1:5173`.
 
 In production, set `CORS_ALLOWED_ORIGINS` in your `.env` to match the domain the
-frontend is served from (e.g. `https://nudge.naseira.es`).
+frontend is served from (e.g. `https://nudge.example.com`).
 
 ### Celery worker + Beat
 

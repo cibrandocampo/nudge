@@ -2,10 +2,14 @@ import os
 import re
 from datetime import timedelta
 from io import StringIO
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from django.conf import settings
+from django.contrib import admin
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Group
+from django.core import mail
 from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from django.core.management import call_command
@@ -13,11 +17,13 @@ from django.db import IntegrityError
 from django.test import TestCase, override_settings
 from django.utils.timezone import now
 from rest_framework.test import APITestCase
+from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
 from rest_framework_simplejwt.tokens import AccessToken, RefreshToken
 
-from .models import FailedLoginAttempt, LoginCode, validate_timezone
+from .models import ExternalIdentity, FailedLoginAttempt, LoginCode, validate_timezone
 from .services import LOGIN_LOCKOUT_ATTEMPTS, LOGIN_LOCKOUT_WINDOW
 from .tasks import cleanup_login_codes
+from .tests_accounts import set_level
 from .throttles import ChangePasswordThrottle
 
 User = get_user_model()
@@ -196,7 +202,6 @@ class SendLoginEmailTaskTest(TestCase):
         )
 
     def _send(self, **overrides):
-        from django.core import mail
 
         from .tasks import send_login_email
 
@@ -442,31 +447,6 @@ class BeatScheduleTest(TestCase):
 # ── /api/auth/login/start/ ───────────────────────────────────────────────────
 
 
-class AuthConfigTest(APITestCase):
-    """`GET /api/auth/config/` — public, unauthenticated. Exposes the
-    feature flags the /login page needs to render the right copy.
-    """
-
-    URL = "/api/auth/config/"
-
-    @override_settings(ALLOW_SELF_SIGNUP=True)
-    def test_returns_allow_self_signup_true_when_enabled(self):
-        response = self.client.get(self.URL)
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json(), {"allow_self_signup": True})
-
-    @override_settings(ALLOW_SELF_SIGNUP=False)
-    def test_returns_allow_self_signup_false_when_disabled(self):
-        response = self.client.get(self.URL)
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json(), {"allow_self_signup": False})
-
-    def test_does_not_require_authentication(self):
-        # No credentials attached. Endpoint must return 200, not 401/403.
-        response = self.client.get(self.URL)
-        self.assertEqual(response.status_code, 200)
-
-
 class LoginStartTest(APITestCase):
     """`POST /api/auth/login/start/` — step 1 of the email-OTP flow.
 
@@ -477,7 +457,7 @@ class LoginStartTest(APITestCase):
     URL = "/api/auth/login/start/"
 
     def setUp(self):
-        from django.core import mail
+        set_level("otp", "signup_access")
         from django.core.cache import cache
 
         mail.outbox = []
@@ -486,9 +466,8 @@ class LoginStartTest(APITestCase):
     def _post(self, email):
         return self.client.post(self.URL, {"email": email}, format="json")
 
-    @override_settings(ALLOW_SELF_SIGNUP=False)
     def test_unknown_email_with_signup_off_returns_404(self):
-        from django.core import mail
+        set_level("otp", "login")
 
         response = self._post("nobody@example.com")
         self.assertEqual(response.status_code, 404)
@@ -496,9 +475,7 @@ class LoginStartTest(APITestCase):
         self.assertEqual(len(mail.outbox), 0)
         self.assertFalse(User.objects.filter(email="nobody@example.com").exists())
 
-    @override_settings(ALLOW_SELF_SIGNUP=True)
     def test_unknown_email_with_signup_on_creates_inactive_user_and_sends_welcome(self):
-        from django.core import mail
 
         response = self._post("fresh@example.com")
         self.assertEqual(response.status_code, 200)
@@ -515,7 +492,6 @@ class LoginStartTest(APITestCase):
         self.assertEqual(user.login_codes.count(), 1)
 
     def test_existing_otp_user_gets_login_code_email(self):
-        from django.core import mail
 
         u = User.objects.create_user(
             username="otp-user",
@@ -534,7 +510,6 @@ class LoginStartTest(APITestCase):
         self.assertEqual(u.login_codes.count(), 1)
 
     def test_existing_password_user_returns_password_method_no_email(self):
-        from django.core import mail
 
         User.objects.create_user(
             username="pw-user",
@@ -558,7 +533,6 @@ class LoginStartTest(APITestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), {"method": "otp"})
 
-    @override_settings(ALLOW_SELF_SIGNUP=True)
     def test_signup_username_collision_gets_numeric_suffix(self):
         # Pre-occupy the username space.
         User.objects.create_user(username="collide", password="pw", email="collide@a.com")
@@ -571,9 +545,8 @@ class LoginStartTest(APITestCase):
         response = self._post("not-an-email")
         self.assertEqual(response.status_code, 400)
 
-    @override_settings(ALLOW_SELF_SIGNUP=True, BLOCK_DISPOSABLE_EMAIL=True)
+    @override_settings(BLOCK_DISPOSABLE_EMAIL=True)
     def test_signup_rejects_disposable_email_when_block_enabled(self):
-        from django.core import mail
 
         response = self._post("attacker@yopmail.com")
         self.assertEqual(response.status_code, 400)
@@ -582,7 +555,7 @@ class LoginStartTest(APITestCase):
         self.assertFalse(User.objects.filter(email="attacker@yopmail.com").exists())
         self.assertEqual(len(mail.outbox), 0)
 
-    @override_settings(ALLOW_SELF_SIGNUP=True, BLOCK_DISPOSABLE_EMAIL=False)
+    @override_settings(BLOCK_DISPOSABLE_EMAIL=False)
     def test_signup_accepts_disposable_email_when_block_disabled(self):
         # Dev default — BLOCK_DISPOSABLE_EMAIL is False so any provider goes through.
         response = self._post("dev@yopmail.com")
@@ -590,7 +563,7 @@ class LoginStartTest(APITestCase):
         self.assertEqual(response.json(), {"method": "otp"})
         self.assertTrue(User.objects.filter(email="dev@yopmail.com").exists())
 
-    @override_settings(ALLOW_SELF_SIGNUP=True, BLOCK_DISPOSABLE_EMAIL=True)
+    @override_settings(BLOCK_DISPOSABLE_EMAIL=True)
     def test_disposable_block_does_not_apply_to_existing_users(self):
         # A pre-existing user on a flagged domain (e.g. before the
         # blacklist was tightened) keeps working. The check only gates
@@ -606,7 +579,6 @@ class LoginStartTest(APITestCase):
         self.assertEqual(response.json(), {"method": "otp"})
 
     def test_deactivated_account_gets_no_code(self):
-        from django.core import mail
 
         for method in ("otp", "password"):
             with self.subTest(method=method):
@@ -623,7 +595,6 @@ class LoginStartTest(APITestCase):
                 self.assertEqual(user.login_codes.count(), 0)
         self.assertEqual(len(mail.outbox), 0)
 
-    @override_settings(ALLOW_SELF_SIGNUP=True)
     def test_unfinished_signup_can_ask_for_another_code(self):
         self._post("again@example.com")
         response = self._post("again@example.com")
@@ -640,7 +611,7 @@ class LoginVerifyTest(APITestCase):
     URL_START = "/api/auth/login/start/"
 
     def setUp(self):
-        from django.core import mail
+        set_level("otp", "signup_access")
         from django.core.cache import cache
 
         mail.outbox = []
@@ -650,7 +621,6 @@ class LoginVerifyTest(APITestCase):
         """Drive login_start via the helper so we exercise the real path,
         then pull the plaintext code from the captured email body. Cheap
         and faithful — avoids relying on internals."""
-        from django.core import mail
 
         from .services import issue_otp
 
@@ -716,9 +686,7 @@ class LoginVerifyTest(APITestCase):
         self.assertEqual(response.status_code, 400)
         self.assertEqual(response.json(), {"error": "invalid"})
 
-    @override_settings(ALLOW_SELF_SIGNUP=True)
     def test_a_finished_signup_stays_out_once_deactivated(self):
-        from django.core import mail
 
         self.client.post(self.URL_START, {"email": "whole@example.com"}, format="json")
         code = re.search(r"\b(\d{6})\b", mail.outbox[-1].body).group(1)
@@ -912,7 +880,7 @@ class LoginRateLimitTest(APITestCase):
     URL_START = "/api/auth/login/start/"
 
     def setUp(self):
-        from django.core import mail
+        set_level("otp", "signup_access")
         from django.core.cache import cache
 
         mail.outbox = []
@@ -941,7 +909,6 @@ class LoginRateLimitTest(APITestCase):
             stack.enter_context(patch.object(cls, "THROTTLE_RATES", rates))
         return stack
 
-    @override_settings(ALLOW_SELF_SIGNUP=True)
     def test_login_start_per_ip_rate_limit(self):
         # 2 should pass, 3rd should be throttled to 429.
         # Each request uses a different email so the per-email throttle
@@ -953,7 +920,6 @@ class LoginRateLimitTest(APITestCase):
             r = self.client.post(self.URL_START, {"email": "ip-rl-3@example.com"}, format="json")
             self.assertEqual(r.status_code, 429)
 
-    @override_settings(ALLOW_SELF_SIGNUP=True)
     def test_login_start_per_email_rate_limit(self):
         # 2 hits on the same email pass; 3rd → 429 even though the IP
         # rate is absurdly high.
@@ -984,48 +950,30 @@ class JwtLifetimesTest(TestCase):
         self.assertEqual(dj_settings.SIMPLE_JWT["REFRESH_TOKEN_LIFETIME"], timedelta(days=60))
 
 
-# ── /api/auth/token/ ─────────────────────────────────────────────────────────
+# ── /api/auth/refresh/ ───────────────────────────────────────────────────────
 
 
-class TokenAuthTest(APITestCase):
+class RefreshTokenTest(APITestCase):
     def setUp(self):
         self.user = User.objects.create_user(username="alice", password="secret", email="alice@example.com")
-        self.url = "/api/auth/token/"
-
-    def test_obtain_token_with_valid_credentials(self):
-        response = self.client.post(self.url, {"username": "alice", "password": "secret"})
-        self.assertEqual(response.status_code, 200)
-        self.assertIn("access", response.json())
-        self.assertIn("refresh", response.json())
-
-    def test_obtain_token_with_wrong_password(self):
-        response = self.client.post(self.url, {"username": "alice", "password": "wrong"})
-        self.assertEqual(response.status_code, 401)
-
-    def test_obtain_token_with_missing_fields(self):
-        response = self.client.post(self.url, {"username": "alice"})
-        self.assertEqual(response.status_code, 400)
+        self.refresh = str(RefreshToken.for_user(self.user))
 
     def test_refresh_token(self):
-        obtain = self.client.post(self.url, {"username": "alice", "password": "secret"})
-        refresh = obtain.json()["refresh"]
-        response = self.client.post("/api/auth/refresh/", {"refresh": refresh})
+        response = self.client.post("/api/auth/refresh/", {"refresh": self.refresh})
         self.assertEqual(response.status_code, 200)
         self.assertIn("access", response.json())
 
     def test_refresh_token_of_deleted_user_returns_401(self):
         # simplejwt alone lets User.DoesNotExist escape as a 500.
-        refresh = self.client.post(self.url, {"username": "alice", "password": "secret"}).json()["refresh"]
         self.user.delete()
-        response = self.client.post("/api/auth/refresh/", {"refresh": refresh})
+        response = self.client.post("/api/auth/refresh/", {"refresh": self.refresh})
         self.assertEqual(response.status_code, 401)
         self.assertEqual(response.json()["code"], "no_active_account")
 
     def test_refresh_token_of_inactive_user_returns_401(self):
-        refresh = self.client.post(self.url, {"username": "alice", "password": "secret"}).json()["refresh"]
         self.user.is_active = False
         self.user.save()
-        response = self.client.post("/api/auth/refresh/", {"refresh": refresh})
+        response = self.client.post("/api/auth/refresh/", {"refresh": self.refresh})
         self.assertEqual(response.status_code, 401)
 
 
@@ -1089,7 +1037,6 @@ class PasswordLockoutTest(APITestCase):
     """T062: wrong passwords lock the account's password login."""
 
     VERIFY = "/api/auth/login/verify/"
-    TOKEN = "/api/auth/token/"
 
     def setUp(self):
         self.user = User.objects.create_user(
@@ -1098,9 +1045,6 @@ class PasswordLockoutTest(APITestCase):
 
     def _verify(self, password):
         return self.client.post(self.VERIFY, {"email": self.user.email, "password": password}, format="json")
-
-    def _token(self, password):
-        return self.client.post(self.TOKEN, {"username": self.user.username, "password": password}, format="json")
 
     def _fail(self, times):
         for _ in range(times):
@@ -1126,26 +1070,6 @@ class PasswordLockoutTest(APITestCase):
         self._fail(LOGIN_LOCKOUT_ATTEMPTS)
         self._verify("wrong")
         self.assertEqual(self.user.failed_logins.count(), LOGIN_LOCKOUT_ATTEMPTS)
-
-    def test_the_token_route_cannot_get_around_the_lock(self):
-        self._fail(LOGIN_LOCKOUT_ATTEMPTS)
-        self.assertEqual(self._token("right-pass-1").status_code, 429)
-
-    def test_failures_on_the_token_route_count(self):
-        for _ in range(LOGIN_LOCKOUT_ATTEMPTS):
-            self.assertEqual(self._token("wrong").status_code, 401)
-        self.assertEqual(self._verify("right-pass-1").status_code, 429)
-
-    def test_a_correct_token_login_resets_the_counter(self):
-        self._fail(LOGIN_LOCKOUT_ATTEMPTS - 1)
-        self.assertEqual(self._token("right-pass-1").status_code, 200)
-        self.assertEqual(self.user.failed_logins.count(), 0)
-
-    def test_the_token_route_handles_an_unknown_or_malformed_username(self):
-        for username in ("nobody", 123):
-            with self.subTest(username=username):
-                response = self.client.post(self.TOKEN, {"username": username, "password": "x"}, format="json")
-                self.assertIn(response.status_code, (400, 401))
 
     def test_the_lock_does_not_touch_the_otp_path(self):
         otp_user = User.objects.create_user(username="otp", email="otp@example.com", auth_method="otp")
@@ -1761,15 +1685,106 @@ class ChangePasswordTest(APITestCase):
 
 
 class UserAdminTest(TestCase):
-    def test_activating_a_signup_by_hand_settles_it(self):
-        from django.contrib.admin.sites import site
+    def setUp(self):
+        self.admin = User.objects.create_superuser("root", "root@example.com", "pw", auth_method="password")
+        self.user = User.objects.create_user("ana", "ana@example.com", "pw", auth_method="password")
+        self.url = f"/admin/users/user/{self.user.pk}/"
+        self.client.force_login(self.admin)
 
-        user = User.objects.create_user(username="p", email="p@example.com", is_active=False, signup_pending=True)
-        user.is_active = True
-        site.get_model_admin(User).save_model(request=None, obj=user, form=None, change=True)
-        user.refresh_from_db()
-        self.assertTrue(user.is_active)
-        self.assertFalse(user.signup_pending)
+    def test_its_own_sign_in_page_leads_to_nudge(self):
+        self.client.logout()
+        for response in (
+            self.client.get("/admin/login/?next=/admin/"),
+            self.client.post("/admin/login/", {"username": "root", "password": "pw"}),
+        ):
+            self.assertEqual((response.status_code, response["Location"]), (302, "/login"))
+        self.assertEqual(self.client.get("/admin/").status_code, 302)  # still nobody
+
+    def test_preferences_change_and_access_does_not(self):
+        response = self.client.post(
+            f"{self.url}change/",
+            {
+                "username": "ana",
+                "first_name": "Ana",
+                "timezone": "Europe/Madrid",
+                "daily_notification_time": "09:00",
+                "language": "gl",
+                "theme": "dark",
+                "text_size": "normal",
+                "date_joined_0": "2026-01-01",
+                "date_joined_1": "00:00:00",
+                "external_identity-TOTAL_FORMS": 0,
+                "external_identity-INITIAL_FORMS": 0,
+                # `is_active`, absent, would be False
+                "is_staff": "on",
+                "is_superuser": "on",
+                "auth_method": "otp",
+                "email": "other@example.com",
+                "password": "other",
+            },
+        )
+        self.assertEqual(response.status_code, 302, response.content[-3000:])
+        before = self.user
+        after = User.objects.get(pk=before.pk)
+        self.assertEqual((after.first_name, after.language), ("Ana", "gl"))
+        for field in ("is_active", "is_staff", "is_superuser", "auth_method", "email", "password"):
+            with self.subTest(field=field):
+                self.assertEqual(getattr(after, field), getattr(before, field))
+
+    def test_an_identity_cannot_be_deleted(self):
+        identity = ExternalIdentity.objects.create(user=self.user, issuer="https://nas", subject="1")
+        self.assertNotContains(self.client.get(f"{self.url}change/"), "external_identity-0-DELETE")
+        self.client.post(
+            f"{self.url}change/",
+            {
+                "username": "ana",
+                "timezone": "UTC",
+                "daily_notification_time": "09:00",
+                "language": "en",
+                "theme": "dark",
+                "text_size": "normal",
+                "date_joined_0": "2026-01-01",
+                "date_joined_1": "00:00:00",
+                "external_identity-TOTAL_FORMS": 1,
+                "external_identity-INITIAL_FORMS": 1,
+                "external_identity-0-id": identity.pk,
+                "external_identity-0-user": self.user.pk,
+                "external_identity-0-DELETE": "on",
+            },
+        )
+        self.assertTrue(ExternalIdentity.objects.filter(pk=identity.pk).exists())
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.theme, "dark")  # the page was saved
+
+    def test_saving_a_page_opened_before_keeps_the_access_of_now(self):
+        site_admin = admin.site.get_model_admin(User)
+        stale = User.objects.get(pk=self.user.pk)
+        User.objects.filter(pk=self.user.pk).update(is_active=False)
+        stale.first_name = "Ana"
+        site_admin.save_model(None, stale, SimpleNamespace(changed_data=["first_name", "contacts"]), True)
+        self.user.refresh_from_db()
+        self.assertEqual((self.user.first_name, self.user.is_active), ("Ana", False))
+
+    def test_tokens_and_groups_are_not_there(self):
+        for model in (OutstandingToken, BlacklistedToken, Group):
+            with self.subTest(model=model):
+                self.assertFalse(admin.site.is_registered(model))
+
+    def test_its_password_page_leads_to_settings(self):
+        self.assertEqual(self.client.get("/admin/password_change/")["Location"], "/settings")
+
+    def test_the_list_shows_the_state(self):
+        User.objects.filter(pk=self.user.pk).update(is_active=False, approval_requested_at=now())
+        self.assertContains(self.client.get("/admin/users/user/"), ">waiting<")
+
+    def test_no_accounts_or_passwords_are_made_or_deleted(self):
+        for url in ("/admin/users/user/add/", f"{self.url}password/", f"{self.url}delete/"):
+            with self.subTest(url=url):
+                self.assertEqual(self.client.get(url).status_code, 403)
+                self.assertEqual(self.client.post(url, {"post": "yes"}).status_code, 403)
+        chosen = {"action": "delete_selected", "_selected_action": self.user.pk, "post": "yes"}
+        self.client.post("/admin/users/user/", chosen)
+        self.assertTrue(User.objects.filter(pk=self.user.pk).exists())
 
 
 # ── /api/auth/admin-access/ ─────────────────────────────────────────────────
@@ -1914,14 +1929,7 @@ class AdminAccessTest(APITestCase):
         self.url = "/api/auth/admin-access/"
 
     def _get_token(self, user):
-        response = self.client.post(
-            "/api/auth/token/",
-            {
-                "username": user.username,
-                "password": "pass",
-            },
-        )
-        return response.json()["access"]
+        return str(AccessToken.for_user(user))
 
     def test_staff_user_redirects_to_admin(self):
         token = self._get_token(self.staff)
@@ -1933,6 +1941,11 @@ class AdminAccessTest(APITestCase):
         token = self._get_token(self.regular)
         response = self.client.post(self.url, {"token": token})
         self.assertEqual(response.status_code, 403)
+
+    def test_deactivated_staff_returns_403(self):
+        token = self._get_token(self.staff)
+        User.objects.filter(pk=self.staff.pk).update(is_active=False)
+        self.assertEqual(self.client.post(self.url, {"token": token}).status_code, 403)
 
     def test_invalid_token_returns_403(self):
         response = self.client.post(self.url, {"token": "garbage"})
@@ -2141,18 +2154,17 @@ class RefreshReuseWindowTest(APITestCase):
         self.assertEqual(self._refresh(lost).status_code, 401)
 
     def test_a_token_without_a_session_id_has_no_reuse_window(self):
-        # /auth/token/ (password login for API clients) issues plain tokens.
-        token = self.client.post("/api/auth/token/", {"username": "reuse", "password": "pw-reuse-1"}).json()["refresh"]
+        token = str(RefreshToken.for_user(self.user))
         self.client.post("/api/auth/refresh/", {"refresh": token}, format="json")
-        self.client.cookies.clear()  # only the plain token, as an API client holds it
+        self.client.cookies.clear()  # only the plain token, as an old client holds it
         self.assertEqual(self.client.post("/api/auth/refresh/", {"refresh": token}, format="json").status_code, 401)
 
     def test_a_token_without_a_session_id_gets_one_on_its_first_refresh(self):
-        # Sessions from before v2.10 (an installed PWA's localStorage) and API
-        # clients' plain tokens: once rotated, the reuse window covers them too.
+        # Sessions from before v2.10 (an installed PWA's localStorage): once
+        # rotated, the reuse window covers them too.
         from .auth_cookies import SID_CLAIM
 
-        plain = self.client.post("/api/auth/token/", {"username": "reuse", "password": "pw-reuse-1"}).json()["refresh"]
+        plain = str(RefreshToken.for_user(self.user))
         self.client.cookies.clear()
         response = self.client.post("/api/auth/refresh/", {"refresh": plain}, format="json")
         self.assertEqual(response.status_code, 200)

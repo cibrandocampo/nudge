@@ -17,6 +17,8 @@ SETTINGS_FIELDS = (
 
 
 class UserSerializer(serializers.ModelSerializer):
+    method = serializers.CharField(source="auth_method", read_only=True)
+
     class Meta:
         model = User
         fields = [
@@ -31,6 +33,7 @@ class UserSerializer(serializers.ModelSerializer):
             "quiet_hours_start",
             "quiet_hours_end",
             "is_staff",
+            "method",
             "language",
             "theme",
             "text_size",
@@ -78,7 +81,7 @@ class LoginStartSerializer(serializers.Serializer):
 class LoginVerifySerializer(serializers.Serializer):
     email = serializers.EmailField()
     code = serializers.CharField(required=False, allow_blank=False)
-    password = serializers.CharField(required=False, allow_blank=False)
+    password = serializers.CharField(required=False, allow_blank=False, trim_whitespace=False)
 
     def to_internal_value(self, data):
         email = data.get("email")
@@ -93,6 +96,21 @@ class LoginVerifySerializer(serializers.Serializer):
             # Both or neither — caller must send exactly one.
             raise serializers.ValidationError(_("Send exactly one of 'code' or 'password'."))
         return attrs
+
+
+class SetupSerializer(serializers.Serializer):
+    email = serializers.EmailField()
+    password = serializers.CharField(trim_whitespace=False)
+    new_email = serializers.EmailField(max_length=User._meta.get_field("email").max_length)
+    first_name = serializers.CharField(max_length=User._meta.get_field("first_name").max_length)
+    last_name = serializers.CharField(max_length=User._meta.get_field("last_name").max_length)
+    new_password = serializers.CharField(trim_whitespace=False)
+
+
+class PasswordLinkSerializer(serializers.Serializer):
+    uid = serializers.IntegerField()
+    token = serializers.CharField()
+    password = serializers.CharField(trim_whitespace=False)
 
 
 class UserUpdateSerializer(serializers.ModelSerializer):
@@ -164,7 +182,11 @@ class UserUpdateSerializer(serializers.ModelSerializer):
         )
         if changed:
             validated_data["settings_updated_at"] = tz_now()
-        return super().update(instance, validated_data)
+        for name, value in validated_data.items():
+            setattr(instance, name, value)
+        # Nothing else: an administrator may be deactivating the account right now.
+        instance.save(update_fields=validated_data)
+        return instance
 
 
 class SafeTokenRefreshSerializer(TokenRefreshSerializer):

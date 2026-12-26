@@ -90,10 +90,11 @@ test.describe('Regulatory data on the product page', () => {
   test('a guest sees the data but neither the refresh nor the offer', async ({ page, context }) => {
     // Share the insulin — whose offer is pending for its owner — with user2,
     // through the API, as the owner.
-    const auth = await context.request.post(`${apiBase}/api/auth/token/`, {
-      data: { username: SEED.user1.username, password: SEED.user1.password },
+    const auth = await context.request.post(`${apiBase}/api/auth/login/verify/`, {
+      data: { email: SEED.user1.email, password: SEED.user1.password },
     })
     const headers = { Authorization: `Bearer ${(await auth.json()).access}` }
+    await context.clearCookies() // the page is not signed in with it
     const contacts = await (await context.request.get(`${apiBase}/api/auth/contacts/`, { headers })).json()
     const maria = (contacts.results ?? contacts).find((c) => c.email === SEED.user2.email)
     const stocks = await (await context.request.get(`${apiBase}/api/stock/?page_size=100`, { headers })).json()
