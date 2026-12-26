@@ -47,10 +47,12 @@ from .auth_cookies import (
 )
 from .email_validation import is_disposable_email
 from .models import User
+from .password_link import InvalidLink, set_password
 from .serializers import (
     ContactSerializer,
     LoginStartSerializer,
     LoginVerifySerializer,
+    PasswordLinkSerializer,
     SafeTokenRefreshSerializer,
     SignupRequestSerializer,
     UserSerializer,
@@ -62,6 +64,7 @@ from .throttles import (
     EmailDestThrottle,
     LoginStartThrottle,
     LoginVerifyThrottle,
+    PasswordLinkThrottle,
     RefreshThrottle,
 )
 
@@ -182,6 +185,27 @@ def login_verify(request):
         record_failed_login(user)
         return invalid
     clear_failed_logins(user)
+    return session_response(user)
+
+
+@api_view(["POST"])
+@authentication_classes([])  # a session of before in the browser does not matter
+@permission_classes([AllowAny])
+@throttle_classes([PasswordLinkThrottle])
+def password_link(request):
+    """`{uid, token, password}`, from the link sent by email: sets the password and
+    answers with a session. 400 `invalid_link` or `weak_password` (with the reason
+    in `detail`), 403 `method_off`."""
+    serializer = PasswordLinkSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    if not is_on(PASSWORD):
+        return Response(METHOD_OFF, status=status.HTTP_403_FORBIDDEN)
+    try:
+        user = set_password(**serializer.validated_data)
+    except InvalidLink:
+        return Response({"error": "invalid_link"}, status=status.HTTP_400_BAD_REQUEST)
+    except ValidationError as exc:
+        return Response({"error": "weak_password", "detail": exc.messages[0]}, status=status.HTTP_400_BAD_REQUEST)
     return session_response(user)
 
 

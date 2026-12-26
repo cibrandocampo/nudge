@@ -22,6 +22,12 @@ class LoginVerifyThrottle(AnonRateThrottle):
     scope = "login_verify"
 
 
+class PasswordLinkThrottle(AnonRateThrottle):
+    """Per-IP rate on /api/auth/password-link/."""
+
+    scope = "password_link"
+
+
 class OIDCThrottle(AnonRateThrottle):
     """Per-IP rate on /api/auth/oidc/start/ and callback/: each hit may hold a
     worker while the provider answers."""

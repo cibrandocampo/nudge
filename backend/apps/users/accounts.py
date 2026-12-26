@@ -17,6 +17,7 @@ from kombu.exceptions import OperationalError
 
 from .auth_cookies import revoke_sessions
 from .models import SignInMethod, User
+from .password_link import require_site_url, send_link
 from .tasks import notify_signup_request, send_account_approved_email
 
 logger = logging.getLogger(__name__)
@@ -157,7 +158,7 @@ def signup_requests():
     return User.objects.filter(is_active=False, approval_requested_at__isnull=False).order_by("approval_requested_at")
 
 
-def approve_signup(pk: int) -> None:
+def approve_signup(pk: int) -> bool | None:
     """Let a waiting account in. Raises `User.DoesNotExist` if it does not wait (any more)."""
     return change_account(pk, {"is_active": True}, among=signup_requests())
 
@@ -237,15 +238,18 @@ def _set_administrator(user: User, value: bool) -> None:
     user.is_staff = user.is_superuser = value
 
 
-def add_account(email: str, auth_method: str, lang: str, is_staff: bool = False, **names) -> User:
-    """An account made by an administrator. With a PIN it works at once: the code
-    proves the email. With a password it is unfinished until the person sets it."""
+def add_account(email: str, auth_method: str, lang: str, is_staff: bool = False, **names) -> tuple[User, bool | None]:
+    """An account made by an administrator, and whether the link to set its
+    password was sent (None if it needs none). With a PIN it works at once: the
+    code proves the email. With a password it is unfinished until the person sets it."""
     if auth_method == SSO:
         raise MethodFixed
     if not is_on(auth_method):
         raise MethodOff
     unfinished = auth_method == PASSWORD
-    return create_account(
+    if unfinished:
+        require_site_url()
+    user = create_account(
         email,
         auth_method,
         lang,
@@ -255,14 +259,17 @@ def add_account(email: str, auth_method: str, lang: str, is_staff: bool = False,
         is_superuser=is_staff,
         **names,
     )
+    return user, send_link(user) if unfinished else None
 
 
-def change_account(pk: int, changes: dict, among=User.objects) -> None:
+def change_account(pk: int, changes: dict, among=User.objects) -> bool | None:
     """Apply the fields given: `first_name`, `last_name`, `email`, `auth_method`,
-    `is_staff`, `is_active`. All of them, or none if one is refused."""
+    `is_staff`, `is_active`. All of them, or none if one is refused.
+    Returns whether the link to set the password was sent; None if none was due."""
     with _keeping_an_administrator():
         user = among.select_for_update().get(pk=pk)
         was_waiting = user.state == User.WAITING
+        before = (user.auth_method, user.state, user.email)
         for name in ("first_name", "last_name"):
             setattr(user, name, changes.get(name, getattr(user, name)))
         email = changes.get("email", user.email).lower()
@@ -281,6 +288,10 @@ def change_account(pk: int, changes: dict, among=User.objects) -> None:
             revoke_sessions(user)
         elif changes.get("is_active") and not user.is_active:
             _let_in(user)
+        needs_link = user.auth_method == PASSWORD and user.state == User.UNFINISHED
+        needs_link = needs_link and before != (user.auth_method, user.state, user.email)
+        if needs_link:
+            require_site_url()
         try:
             with transaction.atomic():
                 user.save()
@@ -288,8 +299,23 @@ def change_account(pk: int, changes: dict, among=User.objects) -> None:
             raise EmailTaken from exc
     if was_waiting and user.state == User.ACTIVE:
         _notify(send_account_approved_email, user.pk)
+    return send_link(user) if needs_link else None
 
 
 def delete_account(pk: int) -> None:
     with _keeping_an_administrator():
         User.objects.select_for_update().get(pk=pk).delete()
+
+
+def restore_administrator(email: str) -> User:
+    """From the server, for one who cannot sign in: an account with a password, and
+    signing in with one turned on. A password it already had keeps working."""
+    with transaction.atomic():
+        user = User.objects.select_for_update().get(email__iexact=email, is_staff=True)
+        SignInMethod.objects.update_or_create(method=PASSWORD, defaults={"level": LOGIN})
+        if user.auth_method != PASSWORD:
+            user.auth_method = PASSWORD
+            user.set_unusable_password()
+        _let_in(user)
+        user.save()
+    return user

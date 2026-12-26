@@ -313,6 +313,7 @@ class ChangeAccountTest(AdministratorTestCase):
         self.patch(user, method="password")
         response = self.client.post(f"{USERS}{user.pk}/approve/")
         self.assertEqual((response.status_code, response.json()["state"]), (200, "unfinished"))
+        self.assertIs(response.json()["link_sent"], True)
         self.assertNotIn("Nudge now", "".join(m.subject for m in mail.outbox))
 
     def test_approve(self):

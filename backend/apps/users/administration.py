@@ -7,7 +7,7 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAdminUser
 from rest_framework.response import Response
 
-from . import accounts
+from . import accounts, password_link
 from .models import AUTH_METHOD_CHOICES, SignInMethod, User
 
 
@@ -32,6 +32,8 @@ def _answer_refusals(view):
             return _refused("method_off", "That sign-in method is off.")
         except accounts.MethodFixed:
             return _refused("method_fixed", "An account cannot change to or from SSO.")
+        except password_link.NoSiteUrl:
+            return _refused("no_site_url", "NUDGE_SITE_URL is not set: the link would lead nowhere.")
         except accounts.LastAdministrator:
             return _refused("last_admin", "No administrator would be able to sign in.")
 
@@ -96,8 +98,12 @@ class AccountSerializer(serializers.ModelSerializer):
         extra_kwargs = {"email": {"validators": []}}
 
 
-def _account(pk: int) -> User:
-    return User.objects.select_related("external_identity").get(pk=pk)
+def _account_response(pk: int, link_sent: bool | None = None, **kwargs) -> Response:
+    """The account as it is now; with `link_sent` when it was due an email."""
+    data = AccountSerializer(User.objects.select_related("external_identity").get(pk=pk)).data
+    if link_sent is not None:
+        data["link_sent"] = link_sent
+    return Response(data, **kwargs)
 
 
 @api_view(["GET", "POST"])
@@ -112,8 +118,8 @@ def user_list(request):
     serializer.is_valid(raise_exception=True)
     data = dict(serializer.validated_data)
     data.pop("is_active", None)  # how it starts depends on the method
-    user = accounts.add_account(lang=request.user.language, **data)
-    return Response(AccountSerializer(_account(user.pk)).data, status=status.HTTP_201_CREATED)
+    user, link_sent = accounts.add_account(lang=request.user.language, **data)
+    return _account_response(user.pk, link_sent, status=status.HTTP_201_CREATED)
 
 
 @api_view(["PATCH", "DELETE"])
@@ -126,13 +132,27 @@ def user_detail(request, pk):
         return Response(status=status.HTTP_204_NO_CONTENT)
     serializer = AccountSerializer(data=request.data, partial=True)
     serializer.is_valid(raise_exception=True)
-    accounts.change_account(pk, serializer.validated_data)
-    return Response(AccountSerializer(_account(pk)).data)
+    return _account_response(pk, accounts.change_account(pk, serializer.validated_data))
 
 
 @api_view(["POST"])
 @permission_classes([IsAdminUser])
 @_answer_refusals
 def user_approve(request, pk):
-    accounts.approve_signup(pk)
-    return Response(AccountSerializer(_account(pk)).data)
+    return _account_response(pk, accounts.approve_signup(pk))
+
+
+@api_view(["POST"])
+@permission_classes([IsAdminUser])
+@_answer_refusals
+def user_send_link(request, pk):
+    """Email the person a link to choose a password: the first one, or a new one."""
+    user = User.objects.get(pk=pk)
+    if not accounts.is_on(User.PASSWORD):
+        raise accounts.MethodOff
+    if not password_link.can_use_link(user):
+        return _refused("no_link", "That account does not use a password, or is closed.")
+    password_link.require_site_url()
+    if not password_link.send_link(user):
+        return Response({"detail": "The email could not be sent."}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+    return Response(status=status.HTTP_204_NO_CONTENT)

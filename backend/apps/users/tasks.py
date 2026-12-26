@@ -47,6 +47,16 @@ def send_account_approved_email(user_id: int) -> None:
     _send_email(user, "account_approved", user.language)
 
 
+@shared_task(name="apps.users.tasks.send_password_link_email", ignore_result=True)
+def send_password_link_email(user_id: int) -> None:
+    """The link to choose a password, for a new account or a new password."""
+    from .password_link import link_for  # it imports this module
+
+    user = User.objects.get(pk=user_id)
+    activation = user.state == User.UNFINISHED
+    _send_email(user, "set_password", user.language, link=link_for(user), activation=activation)
+
+
 @shared_task(name="apps.users.tasks.notify_signup_request", ignore_result=True)
 def notify_signup_request(user_id: int) -> None:
     """Push to every administrator: somebody waits for approval."""

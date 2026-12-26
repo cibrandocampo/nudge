@@ -1,0 +1,11 @@
+{% extends "emails/_layout.html" %}
+
+{% block greeting %}{% if activation %}A túa conta de Nudge está lista{% else %}Un contrasinal novo para Nudge{% endif %}{% endblock %}
+
+{% block intro %}{% if activation %}Un administrador preparou a túa conta de Nudge. Escolle un contrasinal para comezar a usala.{% else %}Un administrador enviouche esta ligazón para que escollas un contrasinal novo. O que tes segue funcionando ata entón.{% endif %}{% endblock %}
+
+{% block button %}Escoller contrasinal{% endblock %}
+
+{% block expiry %}A ligazón serve unha soa vez e caduca en 3 días. Se non agardabas este correo, ignórao.{% endblock %}
+
+{% block signoff %}Saúdos,<br>o equipo de Nudge{% endblock %}

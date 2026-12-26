@@ -88,7 +88,7 @@ class LoginStartSerializer(serializers.Serializer):
 class LoginVerifySerializer(serializers.Serializer):
     email = serializers.EmailField()
     code = serializers.CharField(required=False, allow_blank=False)
-    password = serializers.CharField(required=False, allow_blank=False)
+    password = serializers.CharField(required=False, allow_blank=False, trim_whitespace=False)
 
     def to_internal_value(self, data):
         email = data.get("email")
@@ -103,6 +103,12 @@ class LoginVerifySerializer(serializers.Serializer):
             # Both or neither — caller must send exactly one.
             raise serializers.ValidationError(_("Send exactly one of 'code' or 'password'."))
         return attrs
+
+
+class PasswordLinkSerializer(serializers.Serializer):
+    uid = serializers.IntegerField()
+    token = serializers.CharField()
+    password = serializers.CharField(trim_whitespace=False)
 
 
 class UserUpdateSerializer(serializers.ModelSerializer):

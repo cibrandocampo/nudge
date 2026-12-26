@@ -1,0 +1,11 @@
+{% extends "emails/_layout.html" %}
+
+{% block greeting %}{% if activation %}Your Nudge account is ready{% else %}A new password for Nudge{% endif %}{% endblock %}
+
+{% block intro %}{% if activation %}An administrator has prepared your Nudge account. Choose a password to start using it.{% else %}An administrator has sent you this link to choose a new password. The one you have keeps working until then.{% endif %}{% endblock %}
+
+{% block button %}Choose a password{% endblock %}
+
+{% block expiry %}The link works once and expires in 3 days. If you weren't expecting this email, ignore it.{% endblock %}
+
+{% block signoff %}Best,<br>the Nudge team{% endblock %}

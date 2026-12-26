@@ -210,6 +210,8 @@ REST_FRAMEWORK = {
         # Per-IP rate on /api/auth/login/verify/ — protects the OTP code
         # input from brute force on top of the per-code `attempts` limit.
         "login_verify": "9999/minute" if DEBUG else "10/minute",
+        # Per-IP rate on /api/auth/password-link/.
+        "password_link": "9999/minute" if DEBUG else "10/minute",
         # Per-IP rate on /api/auth/oidc/start/ and callback/: two hits per sign-in.
         "oidc": "9999/minute" if DEBUG else "30/minute",
         # Per-email-destination rate on /api/auth/login/start/ — caps

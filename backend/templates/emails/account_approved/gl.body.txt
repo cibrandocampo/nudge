@@ -1,4 +1,4 @@
-{% if first_name %}Ola {{ first_name }},{% else %}Ola,{% endif %}
+{% if first_name %}Ola {{ first_name|safe }},{% else %}Ola,{% endif %}
 
 Un administrador aprobou o teu acceso a Nudge.
 

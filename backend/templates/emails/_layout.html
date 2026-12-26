@@ -46,6 +46,11 @@ Email-safe rules followed throughout:
               </div>
             </td>
           </tr>{% endif %}
+          {% if link %}<tr>
+            <td style="padding:8px 32px 16px;" align="center">
+              <a href="{{ link }}" style="display:inline-block;padding:14px 28px;background:#454961;border-radius:12px;font-size:16px;font-weight:600;color:#ffffff;text-decoration:none;">{% block button %}{% endblock %}</a>
+            </td>
+          </tr>{% endif %}
           <tr>
             <td style="padding:8px 32px 24px;text-align:center;color:#6b7280;font-size:13px;line-height:1.5;">
               {% block expiry %}{% endblock %}
