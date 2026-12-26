@@ -200,8 +200,6 @@ export const handlers = [
 
   http.delete(`${BASE}/auth/contacts/:id/`, () => new HttpResponse(null, { status: 204 })),
 
-  http.post(`${BASE}/auth/token/`, () => HttpResponse.json({ access: 'fake-access', refresh: 'fake-refresh' })),
-
   http.get(`${BASE}/auth/config/`, () => HttpResponse.json({ allow_self_signup: false })),
 
   http.post(`${BASE}/auth/login/start/`, () => HttpResponse.json({ method: 'otp' })),

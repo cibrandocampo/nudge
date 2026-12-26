@@ -34,8 +34,8 @@ test.describe('session in an httpOnly cookie', () => {
 
   test('a session from before the cookie migrates on the next start', async ({ page, context }) => {
     // The installed PWA of the previous version kept both tokens in storage.
-    const res = await page.request.post('/api/auth/token/', {
-      data: { username: SEED.user1.username, password: SEED.user1.password },
+    const res = await page.request.post('/api/auth/login/verify/', {
+      data: { email: SEED.user1.email, password: SEED.user1.password },
     })
     const legacy = await res.json()
     await context.clearCookies()

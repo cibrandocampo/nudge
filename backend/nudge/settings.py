@@ -202,7 +202,6 @@ REST_FRAMEWORK = {
     "EXCEPTION_HANDLER": "apps.core.exception_handler.exception_handler",
     "DEFAULT_THROTTLE_CLASSES": (),
     "DEFAULT_THROTTLE_RATES": {
-        "auth": "9999/minute" if DEBUG else "5/minute",
         # Per-IP rate on /api/auth/refresh/: one per page load and tab.
         "refresh": "9999/minute" if DEBUG else "30/minute",
         # Per-IP rate on /api/auth/login/start/ — every hit can trigger
