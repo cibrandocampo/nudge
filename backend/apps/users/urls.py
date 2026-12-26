@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import oidc
+from . import administration, oidc
 from .views import (
     admin_access,
     auth_config,
@@ -28,6 +28,10 @@ urlpatterns = [
     path("me/", me, name="auth-me"),
     path("change-password/", change_password, name="change-password"),
     path("admin-access/", admin_access, name="admin-access"),
+    path("access/", administration.access, name="access"),
+    path("users/", administration.user_list, name="user-list"),
+    path("users/<int:pk>/", administration.user_detail, name="user-detail"),
+    path("users/<int:pk>/approve/", administration.user_approve, name="user-approve"),
     path("signup-requests/", signup_request_list, name="signup-request-list"),
     path("signup-requests/<int:pk>/approve/", signup_request_approve, name="signup-request-approve"),
     path("signup-requests/<int:pk>/reject/", signup_request_reject, name="signup-request-reject"),

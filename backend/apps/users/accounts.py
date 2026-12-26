@@ -7,12 +7,15 @@ to change.
 
 import logging
 import re
+from contextlib import contextmanager
 
 from django.conf import settings
+from django.contrib.auth.hashers import UNUSABLE_PASSWORD_PREFIX
 from django.db import IntegrityError, transaction
 from django.utils.timezone import now
 from kombu.exceptions import OperationalError
 
+from .auth_cookies import revoke_sessions
 from .models import SignInMethod, User
 from .tasks import notify_signup_request, send_account_approved_email
 
@@ -93,13 +96,18 @@ def register_by_pin(email: str, lang: str) -> User:
         return User.objects.get(email__iexact=email)
 
 
+def _release_email(email: str) -> None:
+    """Delete the registration that nobody proved, if there is one. In a transaction."""
+    # Locked first, and only then deleted: `delete()` alone would also take one
+    # whose code is entered between its reading and its writing.
+    replaced = list(unproven(email).select_for_update().values_list("pk", flat=True))
+    User.objects.filter(pk__in=replaced).delete()
+
+
 def create_account(email: str, method: str, lang: str, **fields) -> User:
     """A new account for an email that is known to be right. Raises `EmailTaken`."""
     with transaction.atomic():
-        # Locked first, and only then deleted: `delete()` alone would also take one
-        # whose code is entered between its reading and its writing.
-        replaced = list(unproven(email).select_for_update().values_list("pk", flat=True))
-        User.objects.filter(pk__in=replaced).delete()
+        _release_email(email)
         return _create(email, method, lang, **fields)
 
 
@@ -149,24 +157,139 @@ def signup_requests():
     return User.objects.filter(is_active=False, approval_requested_at__isnull=False).order_by("approval_requested_at")
 
 
-def approve_signup(pk: int) -> bool:
-    """Let a waiting account in. False if there is no such request (any more)."""
-    with transaction.atomic():
-        user = signup_requests().select_for_update().filter(pk=pk).first()
-        if user is None:
-            return False
-        user.is_active = True
-        user.approval_requested_at = None
-        user.save(update_fields=["is_active", "approval_requested_at"])
-    _notify(send_account_approved_email, user.pk)
-    return True
+def approve_signup(pk: int) -> None:
+    """Let a waiting account in. Raises `User.DoesNotExist` if it does not wait (any more)."""
+    return change_account(pk, {"is_active": True}, among=signup_requests())
 
 
 def reject_signup(pk: int) -> bool:
-    """Delete a waiting account; the person may ask again. False as above."""
+    """Delete a waiting account; the person may ask again. False if it does not wait (any more)."""
     with transaction.atomic():
         user = signup_requests().select_for_update().filter(pk=pk).first()
         if user is None:
             return False
         user.delete()
     return True
+
+
+# ── What administrators do ────────────────────────────────────────────────────
+
+
+class LastAdministrator(Exception):
+    """No administrator would be able to sign in."""
+
+
+class MethodOff(Exception):
+    """An account cannot start using a method that is off."""
+
+
+class MethodFixed(Exception):
+    """An account cannot change to or from SSO: it would need the person's identity."""
+
+
+def _administrators_able_to_sign_in():
+    levels = sign_in_levels()
+    return (
+        User.objects.filter(is_active=True, is_staff=True, auth_method__in=[m for m in levels if levels[m] != OFF])
+        .exclude(auth_method=PASSWORD, password__startswith=UNUSABLE_PASSWORD_PREFIX)
+        .exclude(auth_method=SSO, external_identity=None)
+    )
+
+
+@contextmanager
+def _keeping_an_administrator():
+    """Around every change that could leave Nudge without an administrator able to
+    sign in. Undoes it and raises `LastAdministrator` if it does."""
+    with transaction.atomic():
+        # One such change at a time: each has to see what the others left.
+        list(User.objects.select_for_update().filter(is_staff=True).order_by("pk").values_list("pk"))
+        had_one = _administrators_able_to_sign_in().exists()
+        yield
+        if had_one and not _administrators_able_to_sign_in().exists():
+            raise LastAdministrator
+
+
+def set_levels(levels: dict[str, str]) -> None:
+    with _keeping_an_administrator():
+        for method, level in levels.items():
+            SignInMethod.objects.update_or_create(method=method, defaults={"level": level})
+
+
+def _let_in(user: User) -> None:
+    """Active, or unfinished while a password account has no password."""
+    user.approval_requested_at = None
+    user.signup_pending = user.auth_method == PASSWORD and not user.has_usable_password()
+    user.is_active = not user.signup_pending
+
+
+def _set_method(user: User, method: str) -> None:
+    if SSO in (method, user.auth_method):
+        raise MethodFixed
+    if not is_on(method):
+        raise MethodOff
+    user.auth_method = method
+    user.set_unusable_password()
+    if user.state in (User.ACTIVE, User.UNFINISHED):
+        _let_in(user)
+
+
+def _set_administrator(user: User, value: bool) -> None:
+    user.is_staff = user.is_superuser = value
+
+
+def add_account(email: str, auth_method: str, lang: str, is_staff: bool = False, **names) -> User:
+    """An account made by an administrator. With a PIN it works at once: the code
+    proves the email. With a password it is unfinished until the person sets it."""
+    if auth_method == SSO:
+        raise MethodFixed
+    if not is_on(auth_method):
+        raise MethodOff
+    unfinished = auth_method == PASSWORD
+    return create_account(
+        email,
+        auth_method,
+        lang,
+        is_active=not unfinished,
+        signup_pending=unfinished,
+        is_staff=is_staff,
+        is_superuser=is_staff,
+        **names,
+    )
+
+
+def change_account(pk: int, changes: dict, among=User.objects) -> None:
+    """Apply the fields given: `first_name`, `last_name`, `email`, `auth_method`,
+    `is_staff`, `is_active`. All of them, or none if one is refused."""
+    with _keeping_an_administrator():
+        user = among.select_for_update().get(pk=pk)
+        was_waiting = user.state == User.WAITING
+        for name in ("first_name", "last_name"):
+            setattr(user, name, changes.get(name, getattr(user, name)))
+        email = changes.get("email", user.email).lower()
+        if email != user.email.lower():
+            _release_email(email)
+            if User.objects.filter(email__iexact=email).exclude(pk=pk).exists():
+                raise EmailTaken
+            user.email = email
+            user.login_codes.all().delete()  # they went to the other address
+        if changes.get("auth_method", user.auth_method) != user.auth_method:
+            _set_method(user, changes["auth_method"])
+        if "is_staff" in changes and changes["is_staff"] != user.is_staff:
+            _set_administrator(user, changes["is_staff"])
+        if changes.get("is_active") is False:
+            user.is_active, user.signup_pending, user.approval_requested_at = False, False, None
+            revoke_sessions(user)
+        elif changes.get("is_active") and not user.is_active:
+            _let_in(user)
+        try:
+            with transaction.atomic():
+                user.save()
+        except IntegrityError as exc:
+            raise EmailTaken from exc
+    if was_waiting and user.state == User.ACTIVE:
+        _notify(send_account_approved_email, user.pk)
+
+
+def delete_account(pk: int) -> None:
+    with _keeping_an_administrator():
+        User.objects.select_for_update().get(pk=pk).delete()

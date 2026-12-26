@@ -174,7 +174,11 @@ class UserUpdateSerializer(serializers.ModelSerializer):
         )
         if changed:
             validated_data["settings_updated_at"] = tz_now()
-        return super().update(instance, validated_data)
+        for name, value in validated_data.items():
+            setattr(instance, name, value)
+        # Nothing else: an administrator may be deactivating the account right now.
+        instance.save(update_fields=validated_data)
+        return instance
 
 
 class SafeTokenRefreshSerializer(TokenRefreshSerializer):

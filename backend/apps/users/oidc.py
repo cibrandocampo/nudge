@@ -29,7 +29,7 @@ from .accounts import (
     tell_administrators,
     unproven,
 )
-from .auth_cookies import new_session_token, set_refresh_cookie
+from .auth_cookies import set_refresh_cookie, start_session
 from .models import ExternalIdentity, User
 from .services import resolve_lang
 from .throttles import OIDCThrottle
@@ -201,7 +201,7 @@ def _register(request, identity: Identity) -> HttpResponseRedirect:
 
 def _signed_in(user: User) -> HttpResponseRedirect:
     response = _to_login("done", user)
-    set_refresh_cookie(response, new_session_token(user))
+    set_refresh_cookie(response, start_session(user))
     return response
 
 

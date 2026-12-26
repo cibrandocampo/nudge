@@ -42,6 +42,7 @@ from .auth_cookies import (
     revoke_session,
     session_revoked,
     set_refresh_cookie,
+    start_session,
     with_session_id,
 )
 from .email_validation import is_disposable_email
@@ -186,7 +187,7 @@ def login_verify(request):
 
 def session_response(user):
     """A new session: the answer of every way in that ends in a request of the page."""
-    refresh = new_session_token(user)
+    refresh = start_session(user)
     is_new = not (user.first_name or user.last_name)
     response = Response(
         {
@@ -354,7 +355,9 @@ def signup_request_list(request):
 @api_view(["POST"])
 @permission_classes([IsAdminUser])
 def signup_request_approve(request, pk):
-    if not approve_signup(pk):
+    try:
+        approve_signup(pk)
+    except User.DoesNotExist:
         return Response({"detail": "Request not found."}, status=status.HTTP_404_NOT_FOUND)
     return Response(status=status.HTTP_204_NO_CONTENT)
 
