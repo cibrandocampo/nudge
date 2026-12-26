@@ -15,6 +15,7 @@ const defaultAuth = {
     username: 'testuser',
     email: 'testuser@example.com',
     is_staff: false,
+    method: 'password',
     timezone: 'Europe/Madrid',
     language: 'en',
     daily_notification_time: '08:00:00',

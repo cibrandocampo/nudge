@@ -32,6 +32,7 @@ export const mockUser = {
   // have something to show when first/last name are absent.
   email: 'testuser@example.com',
   is_staff: false,
+  method: 'password',
   timezone: 'Europe/Madrid',
   language: 'en',
   daily_notification_time: '08:00:00',
@@ -179,7 +180,10 @@ export const handlers = [
 
   http.delete(`${BASE}/stock-groups/:id/`, () => new HttpResponse(null, { status: 204 })),
 
-  http.get(`${BASE}/auth/signup-requests/`, () => HttpResponse.json([])),
+  http.get(`${BASE}/auth/users/`, () => HttpResponse.json([])),
+  http.get(`${BASE}/auth/access/`, () =>
+    HttpResponse.json({ levels: { sso: 'off', otp: 'login', password: 'login' }, sso_configured: false }),
+  ),
 
   http.get(`${BASE}/auth/contacts/`, () => HttpResponse.json([])),
 

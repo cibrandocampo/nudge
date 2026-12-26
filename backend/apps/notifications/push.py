@@ -300,7 +300,7 @@ def notify_signup_request(admin, requester):
         title=_m(admin, "signup_request_title"),
         body=_m(admin, "signup_request_body", email=requester.email),
         type=TYPE_SIGNUP_REQUEST,
-        data={"path": "/settings/requests"},
+        data={"path": "/settings/users"},
     )
 
 

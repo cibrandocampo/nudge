@@ -21,7 +21,8 @@ import RoutineFormPage from './pages/RoutineFormPage'
 import HistoryPage from './pages/HistoryPage'
 import InventoryPage from './pages/InventoryPage'
 import SettingsPage from './pages/SettingsPage'
-import SignupRequestsPage from './pages/SignupRequestsPage'
+import UserFormPage from './pages/UserFormPage'
+import UsersPage from './pages/UsersPage'
 import StockDetailPage from './pages/StockDetailPage'
 import StockFormPage from './pages/StockFormPage'
 import StockGroupsPage from './pages/StockGroupsPage'
@@ -82,13 +83,24 @@ export default function App() {
                         }
                       />
                       <Route
-                        path="/settings/requests"
+                        path="/settings/users"
                         element={
-                          <OfflineRouteGuard key="signup-requests">
-                            <SignupRequestsPage />
+                          <OfflineRouteGuard key="users">
+                            <UsersPage />
                           </OfflineRouteGuard>
                         }
                       />
+                      {['/settings/users/new', '/settings/users/:id'].map((path) => (
+                        <Route
+                          key={path}
+                          path={path}
+                          element={
+                            <OfflineRouteGuard key={path}>
+                              <UserFormPage />
+                            </OfflineRouteGuard>
+                          }
+                        />
+                      ))}
                     </Route>
                   </Route>
                   <Route path="*" element={<Navigate to="/" replace />} />

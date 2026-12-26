@@ -7,7 +7,7 @@ import { useKeyboardOpen } from '../hooks/useKeyboardOpen'
 import { useRoutines } from '../hooks/useRoutines'
 import { useNow } from '../hooks/useNow'
 import { useServerReachable } from '../hooks/useServerReachable'
-import { useSignupRequests } from '../hooks/useSignupRequests'
+import { useWaitingCount } from '../hooks/useAccounts'
 import AutoUpdater from './AutoUpdater'
 import Header from './Header'
 import Icon from './Icon'
@@ -68,7 +68,7 @@ function useSlidingPill(listRef, current) {
 export default function Layout() {
   const { t } = useTranslation()
   const { data: routines = [] } = useRoutines()
-  const { data: signupRequests = [] } = useSignupRequests()
+  const waitingCount = useWaitingCount() ?? 0
   const now = useNow()
   const hasPendingRoutines = routines.some((r) => routineStatus(r, now).is_due)
   const reachable = useServerReachable()
@@ -109,7 +109,7 @@ export default function Layout() {
       label: t('nav.settings'),
       match: ['/settings/*'],
       // For administrators: somebody waits for them (the dot; its count, in the name).
-      waiting: signupRequests.length,
+      waiting: waitingCount,
     },
   ]
 
@@ -151,7 +151,7 @@ export default function Layout() {
             const { to, label, waiting } = item
             const isLocked = !reachable && LOCKED_OFFLINE_ROUTES.has(to)
             const isCurrent = index === activeTab
-            const name = waiting > 0 ? `${label}, ${t('signupRequests.waiting', { count: waiting })}` : label
+            const name = waiting > 0 ? `${label}, ${t('users.waiting', { count: waiting })}` : label
             return (
               <li key={to}>
                 {isLocked ? (

@@ -13,7 +13,7 @@ import { useUpdateMe } from '../hooks/mutations/useUpdateMe'
 import { notifyPushChanged, usePushStatus } from '../hooks/usePushStatus'
 import { useEditMode } from '../hooks/useEditMode'
 import { useServerReachable } from '../hooks/useServerReachable'
-import { useSignupRequests } from '../hooks/useSignupRequests'
+import { useWaitingCount } from '../hooks/useAccounts'
 import AlertBanner from '../components/AlertBanner'
 import ChangePasswordModal from '../components/ChangePasswordModal'
 import Combobox from '../components/Combobox'
@@ -21,6 +21,7 @@ import ConfirmModal from '../components/ConfirmModal'
 import EditToggle from '../components/EditToggle'
 import Icon from '../components/Icon'
 import PendingActions from '../components/PendingActions'
+import ToggleSwitch from '../components/ToggleSwitch'
 import { useToast } from '../components/useToast'
 import { subscribeToPush, unsubscribeFromPush } from '../utils/push'
 import cx from '../utils/cx'
@@ -370,19 +371,21 @@ export default function SettingsPage() {
             <h3 className={s.displayName}>{fullName(user)}</h3>
             {user?.email && <p className={forms.helpText}>{user.email}</p>}
           </div>
-          <button
-            type="button"
-            className={cx(buttons.icon, buttons.outlined)}
-            onClick={() => setShowPwModal(true)}
-            aria-label={t('header.changePassword')}
-            title={t('header.changePassword')}
-          >
-            <Icon name="user-key" />
-          </button>
+          {user?.method === 'password' && (
+            <button
+              type="button"
+              className={cx(buttons.icon, buttons.outlined)}
+              onClick={() => setShowPwModal(true)}
+              aria-label={t('header.changePassword')}
+              title={t('header.changePassword')}
+            >
+              <Icon name="user-key" />
+            </button>
+          )}
         </div>
       </Section>
 
-      {user?.is_staff && <SignupRequestsSection />}
+      {user?.is_staff && <UsersSection />}
 
       <Section
         title={t('settings.contacts')}
@@ -634,18 +637,14 @@ export default function SettingsPage() {
   )
 }
 
-function SignupRequestsSection() {
+function UsersSection() {
   const { t } = useTranslation()
-  const { data: requests } = useSignupRequests()
+  const waiting = useWaitingCount()
   return (
-    <Section title={t('signupRequests.title')}>
-      {requests && (
-        <p className={forms.helpText}>
-          {requests.length > 0 ? t('signupRequests.waiting', { count: requests.length }) : t('signupRequests.empty')}
-        </p>
-      )}
-      <Link to="/settings/requests" className={cx(buttons.btn, requests?.length ? buttons.primary : buttons.secondary)}>
-        {t('signupRequests.review')}
+    <Section title={t('users.title')}>
+      <p className={forms.helpText}>{waiting ? t('users.waiting', { count: waiting }) : t('users.settingsHint')}</p>
+      <Link to="/settings/users" className={cx(buttons.btn, waiting ? buttons.primary : buttons.secondary)}>
+        {t('users.manage')}
       </Link>
     </Section>
   )
@@ -825,23 +824,5 @@ function OptionGroup({ label, options, value, onChange, disabled }) {
         </button>
       ))}
     </div>
-  )
-}
-
-function ToggleSwitch({ checked, onChange, ariaLabel, disabled = false }) {
-  return (
-    <label className={cx(buttons.hit, forms.formToggleSwitch)}>
-      <input
-        type="checkbox"
-        role="switch"
-        checked={checked}
-        onChange={(e) => onChange(e.target.checked)}
-        disabled={disabled}
-        aria-label={ariaLabel}
-      />
-      <span className={forms.formToggleTrack}>
-        <span className={forms.formToggleThumb} />
-      </span>
-    </label>
   )
 }

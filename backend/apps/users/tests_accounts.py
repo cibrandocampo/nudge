@@ -5,7 +5,6 @@ import re
 import subprocess
 import sys
 import threading
-from datetime import timedelta
 from io import StringIO
 from unittest.mock import patch
 
@@ -341,31 +340,19 @@ class AuthConfigTest(APITestCase):
         self.assertIsNone(self.config()["sso_name"])
 
 
-class SignupRequestsTest(APITestCase):
-    URL = "/api/auth/signup-requests/"
+class ApprovalTest(APITestCase):
+    URL = "/api/auth/users/"
 
     def setUp(self):
         mail.outbox = []
         self.admin = User.objects.create_user(username="boss", email="boss@example.com", password="pw", is_staff=True)
         self.client.force_authenticate(self.admin)
 
-    def test_lists_only_the_waiting_accounts_oldest_first(self):
-        for state in ("active", "unfinished", "deactivated"):
-            make_account(state, f"{state}@example.com")
-        late = make_account("waiting", "late@example.com")
-        early = make_account("waiting", "early@example.com")
-        User.objects.filter(pk=early.pk).update(approval_requested_at=now() - timedelta(days=1))
-        ExternalIdentity.objects.create(user=late, issuer="https://nas", subject="1", username="late-nas")
-        body = self.client.get(self.URL).json()
-        self.assertEqual([r["email"] for r in body], ["early@example.com", "late@example.com"])
-        self.assertEqual([r["external_username"] for r in body], [None, "late-nas"])
-        self.assertEqual(set(body[0]), {"id", "email", "external_username", "requested_at"})
-
     def test_approve_activates_and_tells_the_person_in_their_language(self):
         user = make_account("waiting")
         User.objects.filter(pk=user.pk).update(language="gl")
         response = self.client.post(f"{self.URL}{user.pk}/approve/")
-        self.assertEqual(response.status_code, 204)
+        self.assertEqual(response.status_code, 200)
         user.refresh_from_db()
         self.assertTrue(user.is_active)
         self.assertIsNone(user.approval_requested_at)
@@ -380,7 +367,7 @@ class SignupRequestsTest(APITestCase):
             patch("apps.users.accounts.notify_signup_request.delay", side_effect=OperationalError),
             self.assertLogs("apps.users.accounts", "ERROR"),
         ):
-            self.assertEqual(self.client.post(f"{self.URL}{waiting.pk}/approve/").status_code, 204)
+            self.assertEqual(self.client.post(f"{self.URL}{waiting.pk}/approve/").status_code, 200)
             self.assertEqual(accounts.finish_pin_registration(unfinished), "waiting")
 
     def test_notices_give_up_quickly_with_redis_really_down(self):
@@ -429,7 +416,7 @@ class SignupRequestsTest(APITestCase):
 
     def test_administrators_only(self):
         user = make_account("waiting")
-        calls = [("get", self.URL), ("post", f"{self.URL}{user.pk}/approve/"), ("post", f"{self.URL}{user.pk}/reject/")]
+        calls = [("post", f"{self.URL}{user.pk}/approve/"), ("post", f"{self.URL}{user.pk}/reject/")]
         for who, expected in ((make_account("active", "plain@example.com"), 403), (None, 401)):
             self.client.force_authenticate(who)
             for method, url in calls:
@@ -449,7 +436,7 @@ class SignupRequestsTest(APITestCase):
         self.assertEqual(push.call_args.args[0], self.admin)
         self.assertEqual(push.call_args.kwargs["type"], "signup_request")
         self.assertIn(user.email, push.call_args.kwargs["body"])
-        self.assertEqual(push.call_args.kwargs["data"], {"path": "/settings/requests"})
+        self.assertEqual(push.call_args.kwargs["data"], {"path": "/settings/users"})
 
     def test_no_push_for_a_request_already_settled(self):
         user = make_account("active")

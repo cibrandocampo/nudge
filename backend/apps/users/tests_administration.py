@@ -52,6 +52,8 @@ class AdministratorsOnlyTest(AdministratorTestCase):
             ("patch", f"{USERS}{user.pk}/"),
             ("delete", f"{USERS}{user.pk}/"),
             ("post", f"{USERS}{user.pk}/approve/"),
+            ("post", f"{USERS}{user.pk}/reject/"),
+            ("post", f"{USERS}{user.pk}/send-link/"),
         ]
         for who, expected in ((make_account("active", "plain@example.com"), 403), (None, 401)):
             self.client.force_authenticate(who)
@@ -118,12 +120,14 @@ class AccountListTest(AdministratorTestCase):
                 "method": "sso",
                 "is_admin": False,
                 "state": "active",
+                "requested_at": None,
                 "external_username": "nas-name",
                 "last_login": None,
             },
         )
         self.assertTrue(body["boss@example.com"]["is_admin"])
         self.assertIsNone(body["boss@example.com"]["external_username"])
+        self.assertIsNotNone(body["waiting@example.com"]["requested_at"])
 
     def test_signing_in_is_dated(self):
         self.client.force_authenticate(None)

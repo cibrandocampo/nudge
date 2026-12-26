@@ -57,7 +57,7 @@ describe('isCacheableApiRequest', () => {
     expect(ask('/api/auth/oidc/start/', { mode: 'navigate' })).toBe(false)
   })
 
-  it('never keeps the sign-up requests', () => {
-    expect(ask('/api/auth/signup-requests/')).toBe(false)
+  it('never keeps the accounts', () => {
+    expect(ask('/api/auth/users/')).toBe(false)
   })
 })

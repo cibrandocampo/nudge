@@ -17,6 +17,8 @@ SETTINGS_FIELDS = (
 
 
 class UserSerializer(serializers.ModelSerializer):
+    method = serializers.CharField(source="auth_method", read_only=True)
+
     class Meta:
         model = User
         fields = [
@@ -31,6 +33,7 @@ class UserSerializer(serializers.ModelSerializer):
             "quiet_hours_start",
             "quiet_hours_end",
             "is_staff",
+            "method",
             "language",
             "theme",
             "text_size",
@@ -51,16 +54,6 @@ class UserSerializer(serializers.ModelSerializer):
         if request and not request.user.is_staff:
             data.pop("is_staff", None)
         return data
-
-
-class SignupRequestSerializer(serializers.ModelSerializer):
-    requested_at = serializers.DateTimeField(source="approval_requested_at")
-    # The name in the identity provider, for those who came through it.
-    external_username = serializers.CharField(source="external_identity.username")
-
-    class Meta:
-        model = User
-        fields = ["id", "email", "external_username", "requested_at"]
 
 
 class ContactSerializer(serializers.ModelSerializer):

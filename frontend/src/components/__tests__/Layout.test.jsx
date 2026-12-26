@@ -124,7 +124,15 @@ describe('Layout', () => {
   })
 
   it('tells an administrator on the Settings tab that somebody waits', async () => {
-    server.use(http.get(`${BASE}/auth/signup-requests/`, () => HttpResponse.json([{ id: 1 }, { id: 2 }])))
+    server.use(
+      http.get(`${BASE}/auth/users/`, () =>
+        HttpResponse.json([
+          { id: 1, state: 'active' },
+          { id: 2, state: 'waiting' },
+          { id: 3, state: 'waiting' },
+        ]),
+      ),
+    )
     renderWithProviders(<Layout />, { auth: { user: { id: 1, email: 'boss@example.com', is_staff: true } } })
     const settings = await screen.findByRole('link', { name: 'Settings, 2 people are waiting' })
     expect(settings.querySelector('.badge')).not.toBeNull()

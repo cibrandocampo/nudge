@@ -8,7 +8,7 @@ from django.views.decorators.csrf import csrf_exempt
 from rest_framework import status
 from rest_framework.decorators import api_view, authentication_classes, permission_classes, throttle_classes
 from rest_framework.exceptions import AuthenticationFailed, ParseError
-from rest_framework.permissions import AllowAny, IsAdminUser
+from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework_simplejwt.exceptions import InvalidToken, TokenError
 from rest_framework_simplejwt.tokens import AccessToken, RefreshToken
@@ -25,14 +25,11 @@ from .accounts import (
     SIGNUP_ACCESS,
     SSO,
     EmailTaken,
-    approve_signup,
     complete_setup,
     finish_pin_registration,
     is_on,
     register_by_pin,
-    reject_signup,
     sign_in_levels,
-    signup_requests,
     takes_new_people,
 )
 from .auth_cookies import (
@@ -57,7 +54,6 @@ from .serializers import (
     PasswordLinkSerializer,
     SafeTokenRefreshSerializer,
     SetupSerializer,
-    SignupRequestSerializer,
     UserSerializer,
     UserUpdateSerializer,
 )
@@ -421,32 +417,6 @@ def me(request):
         serializer.save()
         return Response(UserSerializer(request.user, context={"request": request}).data)
     return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-
-
-@api_view(["GET"])
-@permission_classes([IsAdminUser])
-def signup_request_list(request):
-    """The accounts waiting for an administrator, oldest first."""
-    waiting = signup_requests().select_related("external_identity")
-    return Response(SignupRequestSerializer(waiting, many=True).data)
-
-
-@api_view(["POST"])
-@permission_classes([IsAdminUser])
-def signup_request_approve(request, pk):
-    try:
-        approve_signup(pk)
-    except User.DoesNotExist:
-        return Response({"detail": "Request not found."}, status=status.HTTP_404_NOT_FOUND)
-    return Response(status=status.HTTP_204_NO_CONTENT)
-
-
-@api_view(["POST"])
-@permission_classes([IsAdminUser])
-def signup_request_reject(request, pk):
-    if not reject_signup(pk):
-        return Response({"detail": "Request not found."}, status=status.HTTP_404_NOT_FOUND)
-    return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 @api_view(["GET", "POST"])

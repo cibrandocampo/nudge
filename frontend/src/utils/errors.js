@@ -12,6 +12,9 @@ const ERROR_CODE_I18N_KEYS = {
   routine_consumption: 'errors.routineConsumption',
   level_outdated: 'errors.levelOutdated',
   container_finished: 'errors.containerFinished',
+  method_off: 'errors.methodOff',
+  last_admin: 'errors.lastAdmin',
+  no_site_url: 'errors.noSiteUrl',
 }
 
 /**

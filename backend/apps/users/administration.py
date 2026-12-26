@@ -76,6 +76,8 @@ class AccountSerializer(serializers.ModelSerializer):
     is_admin = serializers.BooleanField(source="is_staff", required=False)
     is_active = serializers.BooleanField(write_only=True, required=False)
     state = serializers.CharField(read_only=True)
+    # Since when it waits for an administrator; null for the rest.
+    requested_at = serializers.DateTimeField(source="approval_requested_at", read_only=True)
     # The name in the identity provider; null for the rest.
     external_username = serializers.CharField(source="external_identity.username", read_only=True)
 
@@ -90,6 +92,7 @@ class AccountSerializer(serializers.ModelSerializer):
             "is_admin",
             "is_active",
             "state",
+            "requested_at",
             "external_username",
             "last_login",
         ]
@@ -126,7 +129,6 @@ def user_list(request):
 @permission_classes([IsAdminUser])
 @_answer_refusals
 def user_detail(request, pk):
-    """Change an account, or delete it: for a waiting one, that is rejecting it."""
     if request.method == "DELETE":
         accounts.delete_account(pk)
         return Response(status=status.HTTP_204_NO_CONTENT)
@@ -140,6 +142,16 @@ def user_detail(request, pk):
 @_answer_refusals
 def user_approve(request, pk):
     return _account_response(pk, accounts.approve_signup(pk))
+
+
+@api_view(["POST"])
+@permission_classes([IsAdminUser])
+def user_reject(request, pk):
+    """Delete a waiting account. Not one that another administrator has just let in,
+    which is why it is not a plain DELETE."""
+    if not accounts.reject_signup(pk):
+        return Response(NOT_FOUND, status=status.HTTP_404_NOT_FOUND)
+    return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 @api_view(["POST"])

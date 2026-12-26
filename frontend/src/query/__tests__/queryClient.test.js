@@ -53,9 +53,9 @@ describe('queryClient', () => {
     expect((await saved(second, new Error('other'))).queries).toHaveLength(0)
   })
 
-  it("never saves the sign-up requests: they are other people's emails", () => {
+  it("never saves the accounts: they are other people's emails", () => {
     const client = new QueryClient()
-    client.setQueryData(['signup-requests'], [{ id: 1, email: 'ana@example.com' }])
+    client.setQueryData(['accounts'], [{ id: 1, email: 'ana@example.com' }])
     client.setQueryData(['contacts'], [])
     const saved = dehydrate(client, persistOptions.dehydrateOptions).queries
     expect(saved.map((query) => query.queryKey)).toEqual([['contacts']])
