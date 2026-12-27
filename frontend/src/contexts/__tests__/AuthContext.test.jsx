@@ -378,6 +378,29 @@ describe('AuthContext', () => {
     await waitFor(() => expect(qc.getQueryData(['me'])).toEqual(expect.objectContaining({ email: mockUser.email })))
   })
 
+  it('linkStart and linkAccount: the account of the cookie, then its session', async () => {
+    noSession()
+    let sent
+    server.use(
+      http.post(`${BASE}/auth/oidc/link/start/`, () => HttpResponse.json({ email: 'x@y.z', method: 'password' })),
+      http.post(`${BASE}/auth/oidc/link/`, async ({ request }) => {
+        sent = await request.json()
+        return HttpResponse.json({ access: 'linked', is_new: false })
+      }),
+    )
+    const { result } = renderHook(() => useAuth(), { wrapper })
+    await waitFor(() => expect(result.current.loading).toBe(false))
+    expect(await result.current.linkStart()).toEqual({ email: 'x@y.z', method: 'password' })
+    await act(() => result.current.linkAccount({ password: 'pw' }))
+    expect(sent).toEqual({ password: 'pw' })
+    expect(getAccessToken()).toBe('linked')
+
+    server.use(
+      http.post(`${BASE}/auth/oidc/link/start/`, () => HttpResponse.json({ error: 'expired' }, { status: 400 })),
+    )
+    await expect(result.current.linkStart()).rejects.toMatchObject({ message: 'expired', status: 400 })
+  })
+
   it('loginVerify rejects with login_verify_failed on non-2xx', async () => {
     server.use(http.post(`${BASE}/auth/login/verify/`, () => new HttpResponse(null, { status: 400 })))
     const { result } = renderHook(() => useAuth(), { wrapper })

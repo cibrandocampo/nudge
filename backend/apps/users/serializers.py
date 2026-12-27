@@ -78,16 +78,11 @@ class LoginStartSerializer(serializers.Serializer):
         return super().to_internal_value(data)
 
 
-class LoginVerifySerializer(serializers.Serializer):
-    email = serializers.EmailField()
+class ProofSerializer(serializers.Serializer):
+    """What proves that an account is somebody's: a code or a password."""
+
     code = serializers.CharField(required=False, allow_blank=False)
     password = serializers.CharField(required=False, allow_blank=False, trim_whitespace=False)
-
-    def to_internal_value(self, data):
-        email = data.get("email")
-        if isinstance(email, str):
-            data = {**data, "email": email.strip().lower()}
-        return super().to_internal_value(data)
 
     def validate(self, attrs):
         has_code = bool(attrs.get("code"))
@@ -96,6 +91,16 @@ class LoginVerifySerializer(serializers.Serializer):
             # Both or neither — caller must send exactly one.
             raise serializers.ValidationError(_("Send exactly one of 'code' or 'password'."))
         return attrs
+
+
+class LoginVerifySerializer(ProofSerializer):
+    email = serializers.EmailField()
+
+    def to_internal_value(self, data):
+        email = data.get("email")
+        if isinstance(email, str):
+            data = {**data, "email": email.strip().lower()}
+        return super().to_internal_value(data)
 
 
 class SetupSerializer(serializers.Serializer):

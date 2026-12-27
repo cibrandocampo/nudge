@@ -178,7 +178,7 @@ def login_verify(request):
             return Response(APPROVAL_PENDING, status=status.HTTP_403_FORBIDDEN)
         return session_response(user) if state == User.ACTIVE else invalid
 
-    refusal = _wrong_password(user, serializer.validated_data["password"])
+    refusal = wrong_password(user, serializer.validated_data["password"])
     if refusal:
         return refusal
     if user.setup_pending:
@@ -186,7 +186,7 @@ def login_verify(request):
     return session_response(user)
 
 
-def _wrong_password(user, password):
+def wrong_password(user, password):
     """The answer to a password that does not open the account, or None. Wrong ones
     are counted, and too many lock it for a while."""
     if user.state != User.ACTIVE:
@@ -217,7 +217,7 @@ def setup(request):
         return invalid
     if not is_on(PASSWORD):
         return Response(METHOD_OFF, status=status.HTTP_403_FORBIDDEN)
-    refusal = _wrong_password(user, data["password"])
+    refusal = wrong_password(user, data["password"])
     if refusal:
         return refusal
     if data["new_password"] == data["password"]:

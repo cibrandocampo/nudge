@@ -183,6 +183,15 @@ export const SCENES = [
     },
   },
   {
+    id: 'login__link',
+    user: null,
+    run: async ({ page }) => {
+      await answer(page, '**/api/auth/oidc/link/start/', 200, { email: 'cibran@nudge.test', method: 'password' })
+      await go(page, '/login?sso=link')
+      await expect(page.getByRole('heading', { name: 'You already have a Nudge account' })).toBeVisible()
+    },
+  },
+  {
     id: 'login__waiting',
     user: null,
     run: async ({ page }) => {

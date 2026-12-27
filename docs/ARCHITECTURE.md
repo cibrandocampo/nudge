@@ -314,10 +314,10 @@ Additionally, `send_scheduled_test` is a one-off Celery task (not periodic) that
 **SSO (OpenID Connect)**: available when `OIDC_DISCOVERY_URL`, `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET` are set. `backend/oidc_core/` speaks the protocol (discovery, PKCE, code exchange, `id_token` checks) and imports nothing from Django, so other projects can reuse it; `apps/users/oidc.py` decides what a proven identity may do:
 
 1. `start/` asks the provider for its discovery document every time, so one that is down is noticed before the browser leaves, and redirects to it.
-2. `callback/` signs in the account of that issuer and subject **if the email is still the account's**: a provider may use the username as `sub` and give it to somebody else later. Somebody new registers as the SSO level says (an administrator cannot create an SSO account); the email of an account with another method is refused.
+2. `callback/` signs in the account of that issuer and subject **if the email is still the account's**: a provider may use the username as `sub` and give it to somebody else later. Somebody new registers as the SSO level says (an administrator cannot create an SSO account). If an active PIN or password account has that email, the person has to prove that it is theirs: `callback/` ends in `?sso=link`, `link/start/` says which account it is (and emails the code to a PIN one) and `link/` takes the code or the password. The account then signs in only with SSO, whatever the access table says of the method it leaves.
 3. It always ends in a redirect to `/login?sso=<result>`, never with an email or a token in the URL.
 
-The trip travels in a signed httpOnly cookie, `nudge_oidc` (`SameSite=Lax`, path `/api/auth/oidc/`, 10 minutes). The refresh cookie stays `Strict`. Setup: [nas-login.md](nas-login.md).
+The trip, and then the identity that waits to be linked, travel in a signed httpOnly cookie, `nudge_oidc` (`SameSite=Lax`, path `/api/auth/oidc/`, 10 minutes). The refresh cookie stays `Strict`. Setup: [nas-login.md](nas-login.md).
 
 **Disposable email blocking**: when people may register by PIN, registrations from throwaway providers (yopmail, mailinator, guerrillamail, 10minutemail, …) are rejected with `400 disposable_email`. The blocklist lives at `backend/apps/users/disposable_email_domains.txt` — a curated ~80-entry subset of the community-maintained [`disposable-email-domains`](https://github.com/disposable-email-domains/disposable-email-domains) project (CC0-1.0, thanks to its maintainers). It is gated by `BLOCK_DISPOSABLE_EMAIL` (default ON in production, OFF in `DJANGO_DEBUG=True`) and can be extended or trimmed via `DISPOSABLE_EMAIL_EXTRA_DOMAINS` / `DISPOSABLE_EMAIL_ALLOW_DOMAINS`. The check only applies to **new** signups — pre-existing users with such an email keep their account.
 
@@ -339,6 +339,7 @@ The trip travels in a signed httpOnly cookie, `nudge_oidc` (`SameSite=Lax`, path
 | POST | `/api/auth/login/start/` | Step 1 of the email form — returns `{ method }` |
 | POST | `/api/auth/login/verify/` | Step 2 — accepts `{ code }` or `{ password }`, returns `{ access, is_new }` + the refresh cookie (and `refresh` in the body for one version) |
 | GET | `/api/auth/oidc/start/` · `/callback/` | The trip to the identity provider and back. Page loads: they answer with redirects, `404` when it is not configured |
+| POST | `/api/auth/oidc/link/start/` · `/link/` | Link a PIN or password account to the identity of the cookie: `{email, method}`; then `{code}` or `{password}`, which answers with a session |
 | POST | `/api/auth/setup/` | The first administrator: the `.env` password with their details and a new one. Signs in |
 | POST | `/api/auth/password-link/` | `{ uid, token, password }` from the link of the email. Signs in |
 | GET / PATCH | `/api/auth/access/` | `is_staff` only: the level of each method |

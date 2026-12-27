@@ -31,8 +31,9 @@ Defaults proposed here, open to change when approving:
 
 1. **An activation link lasts 3 days and works once.** The same email serves for a forgotten password,
    sent by an administrator. There is no "I forgot my password" on the sign-in screen.
-2. **An email belongs to one account.** Coming by SSO with the email of a PIN or password account is
-   refused, and the message says so. Nothing is linked.
+2. **An email belongs to one account.** Coming by SSO with the email of an active PIN or password
+   account asks for its password or a PIN, and links it: from then on it is an SSO account
+   (decided on 2026-12-27; it is also how existing installations move to SSO).
 3. **Someone with an SSO account who types their email** is told to use the button; no PIN is sent.
 4. **An SSO account whose email changes at the provider** cannot enter until an administrator
    changes it in the users panel too. Synology identifies people by username, which can be given to
@@ -78,7 +79,7 @@ released, go away; `ALLOW_SELF_SIGNUP` stops being read.
 
 ```
  SSO       button ─► provider ─► known? ─ yes ─► active ► in · waiting ► "waiting" · deactivated ► refused
-                                   └ no ─► email taken ► refused
+                                   └ no ─► email of a PIN or password account ► prove it ► linked, in
                                            login only ► "no account"
                                            self-registration ► waiting + push to administrators
                                            … and access ► in
@@ -95,7 +96,7 @@ released, go away; `ALLOW_SELF_SIGNUP` stops being read.
 - **SSO**: the identity is (issuer, subject), one per account, and its email must be the account's. A
   person who enters for the first time gives their name in the step that exists today.
 - **Changing method** (PIN ↔ password): to password sends the activation link, and to PIN erases the
-  password. Changing to or from SSO belongs to the migration conversation.
+  password. To SSO, only the person can, by linking; from SSO, only `restore_access`.
 - **Activation link**: Django's own signed token, valid for 3 days, void once the password changes; no
   table. It travels after `#` in the address, so it reaches no server log. It needs `NUDGE_SITE_URL`.
 
@@ -122,7 +123,7 @@ a password account and prints an activation link.
 | POST | `/api/auth/login/verify/` | As today; `setup_required` for the first administrator |
 | POST | `/api/auth/setup/` | First administrator: the `.env` password with the new details |
 | POST | `/api/auth/password-link/` | Token and new password; signs in |
-| GET | `/api/auth/oidc/start/`, `/callback/` | `link/` goes away |
+| GET | `/api/auth/oidc/start/`, `/callback/` | `link/start/` and `link/` (POST) move an account to SSO |
 | GET / PATCH | `/api/auth/access/` | Administrators: the access table |
 | GET / POST | `/api/auth/users/` | Administrators: list, create |
 | PATCH / DELETE | `/api/auth/users/<id>/` | Administrators: name, email, method, role, active |

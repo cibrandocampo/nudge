@@ -1,5 +1,26 @@
 # Upgrading Nudge
 
+## v2.14.x → v2.15.0 — one way to sign in per account, with a NAS too
+
+Nothing to run: `docker compose pull && docker compose up -d`. The migrations
+apply on start.
+
+- **Existing accounts go on as they are**: whoever signs in with a PIN keeps the PIN,
+  and whoever uses a password keeps it.
+- **`ALLOW_SELF_SIGNUP` is no longer read.** After upgrading nobody new can register
+  until an administrator allows it in **Settings → Ways to sign in**. See
+  [configuration.md](configuration.md#ways-to-sign-in).
+- **Sign in with a Synology NAS (optional).** Set it up with [nas-login.md](nas-login.md).
+- **To move existing people to the NAS, check first that everyone has the same email
+  in Nudge and on the NAS**, and correct it in **Settings → Manage users** or in DSM.
+  Then each person presses the NAS button, and Nudge asks once for their password or a
+  PIN to link the account they already have, with everything in it. From then on they
+  sign in only with the NAS. If the emails differ, Nudge takes them for somebody new:
+  they are refused, wait for approval or start with an empty account, depending on
+  what is ticked for SSO.
+- **Once everybody has moved**, you can turn PIN and password off in **Ways to sign
+  in**. Somebody who had not can still link their account afterwards.
+
 ## v2.14.0 → v2.14.1 — signing out clears the offline copies
 
 Nothing to run: `docker compose pull && docker compose up -d`. No migrations and

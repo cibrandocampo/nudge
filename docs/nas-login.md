@@ -86,6 +86,19 @@ administrator cannot create it beforehand.
 
 The block on disposable email addresses applies only to registering by email.
 
+## People who already have a Nudge account
+
+**Before turning it on, check that everyone has the same email in Nudge and on the NAS.** Correct
+it in **Settings → Manage users** or in DSM.
+
+The first time they press the button, Nudge finds the account with that email and asks for its
+password, or for a PIN sent there. That links the two: the account keeps everything it had and,
+from then on, signs in only with the NAS. There is no approval to give, and it works even with the
+PIN and the password turned off.
+
+If the emails differ, Nudge takes the person for somebody new. Should that happen, delete the new
+account in **Manage users**, make the emails match and have them press the button again.
+
 ## Day to day
 
 - **When the NAS is down**, the button says so. People with a PIN or a password sign in as
@@ -109,7 +122,8 @@ The block on disposable email addresses applies only to registering by email.
 | "Not available right now" | `docker compose logs backend` has the reason. "… belongs to another issuer": the Server URL in SSO Server and the address in `OIDC_DISCOVERY_URL` are not the same. Otherwise the backend may not reach the NAS: this must print 200: `docker compose exec backend python -c "import requests; print(requests.get('<OIDC_DISCOVERY_URL>', timeout=5).status_code)"` |
 | The NAS refuses the request | The redirect URI must match exactly, final slash included |
 | "There is no Nudge account for that Synology account" | Self-registration is off for SSO: turn it on in **Ways to sign in** so that they can register |
-| The email belongs to an account that signs in another way | That person already has a Nudge account with a PIN or a password, and uses that |
+| The email belongs to an account that signs in another way | That account cannot be linked now: it is deactivated, waits for approval, has not finished its first sign-in, or belongs to another account of the NAS. See it in **Manage users** |
+| Linking the account took too long | There are 10 minutes to enter the password or the PIN. Press the button again |
 | The email of the Synology account has changed | Write the new one in **Manage users** |
 | "That Synology account can't get into Nudge" | The account is deactivated |
 | "We couldn't sign you in" | The person cancelled or took over 10 minutes. If the log of the backend says "oidc answer refused", the reason follows: a wrong ID or secret, for example |

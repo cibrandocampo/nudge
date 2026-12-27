@@ -260,6 +260,17 @@ export function AuthProvider({ children }) {
     return res.json()
   }
 
+  // The account to link to the identity the person came back with, which travels in
+  // a cookie: `{ email, method: 'otp' | 'password' }`. Throws `expired` without one.
+  const linkStart = async () => {
+    const res = await fetch(`${BASE_URL}/auth/oidc/link/start/`, { method: 'POST' })
+    if (!res.ok) throw await refusal(res, 'link_start_failed')
+    return res.json()
+  }
+
+  // `{ code }` or `{ password }`: from now on that account signs in with the provider.
+  const linkAccount = (payload) => signInWith('/auth/oidc/link/', payload)
+
   // Step 2. `payload` is either `{ code }` (OTP user) or `{ password }`
   // (password user). On success persists tokens, primes the `me` cache,
   // and resolves with `{ is_new }` so the caller can route to the
@@ -369,6 +380,8 @@ export function AuthProvider({ children }) {
         clearSsoResult: () => setSsoResult(null),
         loginStart,
         loginVerify,
+        linkStart,
+        linkAccount,
         setUp,
         choosePassword,
         completeProfile,

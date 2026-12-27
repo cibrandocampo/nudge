@@ -22,6 +22,8 @@ const defaultAuth = {
   },
   loginStart: vi.fn().mockResolvedValue({ method: 'password' }),
   loginVerify: vi.fn().mockResolvedValue({ is_new: false }),
+  linkStart: vi.fn().mockResolvedValue({ email: 'test@example.com', method: 'password' }),
+  linkAccount: vi.fn().mockResolvedValue({ is_new: false }),
   completeProfile: vi.fn().mockResolvedValue(undefined),
   logout: vi.fn(),
   // Same as the real one: the size of the offline queue at call time.

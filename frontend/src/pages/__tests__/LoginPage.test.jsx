@@ -421,10 +421,4 @@ describe('LoginPage — wizard (T196)', () => {
     expect(screen.queryByText('Home')).not.toBeInTheDocument()
     expect(screen.getByPlaceholderText('First name')).toBeInTheDocument()
   })
-
-  // Note: handleResend (lines 134–145 in LoginPage.jsx) stays uncovered
-  // on purpose — exercising it requires the 30-second cooldown to expire
-  // and the userEvent + fake-timers + waitFor combination fights itself
-  // in subtle ways for ~12 lines of trivial JSX-equivalent logic. The
-  // Codecov patch gate still passes at >95 %.
 })

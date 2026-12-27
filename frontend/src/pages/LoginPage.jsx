@@ -29,6 +29,9 @@ const SSO_NOTICES = {
   off: 'login.sso.off',
   limited: 'login.rateLimited',
   offline: 'login.sso.offline',
+  // An account that was going to be linked: it took too long, or SSO is off now.
+  expired: 'login.sso.linkExpired',
+  method_off: 'login.sso.off',
   use_button: 'login.sso.useButton', // the email typed is of an account that signs in with it
 }
 
@@ -52,6 +55,8 @@ export default function LoginPage() {
     user,
     loginStart,
     loginVerify,
+    linkStart,
+    linkAccount,
     completeProfile,
     isNewUser,
     emailForm,
@@ -64,7 +69,10 @@ export default function LoginPage() {
   const navigate = useNavigate()
   const { t } = useTranslation()
 
-  const [step, setStep] = useState('email') // 'email' | 'otp' | 'waiting' | 'password' | 'setup' | 'name'
+  const [step, setStep] = useState('email') // 'email' | 'linking' | 'otp' | 'waiting' | 'password' | 'setup' | 'name'
+  // The steps `otp` and `password` prove that the account is theirs, to link it to
+  // the provider, instead of signing in.
+  const [linking, setLinking] = useState(false)
   const [ssoNotice, setSsoNotice] = useState(null)
   const [email, setEmail] = useState('')
   const [code, setCode] = useState('')
@@ -94,9 +102,32 @@ export default function LoginPage() {
   useEffect(() => {
     if (!ssoResult || ssoResult === 'done') return
     if (ssoResult === 'pending') setStep('waiting')
+    else if (ssoResult === 'link') setStep('linking')
     else setSsoNotice(ssoResult)
     clearSsoResult()
   }, [ssoResult, clearSsoResult])
+
+  const askForProof = (method) => {
+    setResendCooldown(method === 'otp' ? RESEND_COOLDOWN_SECONDS : 0)
+    setStep(method === 'password' ? 'password' : 'otp')
+  }
+
+  // Which account it is, once: asking sends the code.
+  const linkAsked = useRef(false)
+  useEffect(() => {
+    if (step !== 'linking' || linkAsked.current) return
+    linkAsked.current = true
+    linkStart()
+      .then((account) => {
+        setLinking(true)
+        setEmail(account.email)
+        askForProof(account.method)
+      })
+      .catch((err) => {
+        setStep('email')
+        setSsoNotice(err?.status === 429 ? 'limited' : err?.message)
+      })
+  }, [step, linkStart])
 
   // Resend cooldown ticker — only active during the OTP step.
   useEffect(() => {
@@ -115,6 +146,7 @@ export default function LoginPage() {
 
   const goBackToEmail = () => {
     setStep('email')
+    setLinking(false)
     reset()
   }
 
@@ -130,8 +162,7 @@ export default function LoginPage() {
         setSsoNotice('use_button')
         return
       }
-      setResendCooldown(method === 'otp' ? RESEND_COOLDOWN_SECONDS : 0)
-      setStep(method === 'password' ? 'password' : 'otp')
+      askForProof(method)
     } catch (err) {
       if (EMAIL_ERRORS[err?.message]) failOnField(t(EMAIL_ERRORS[err.message]))
       else if (err?.message === 'approval_pending') setStep('waiting')
@@ -153,12 +184,20 @@ export default function LoginPage() {
   }
 
   const finishLogin = async (payload) => {
-    const { is_new } = await loginVerify(email, payload)
+    const { is_new } = await (linking ? linkAccount(payload) : loginVerify(email, payload))
     if (is_new) {
       setStep('name')
     } else {
       navigate('/')
     }
+  }
+
+  // Whether `err` ends the linking: then, back to the button, saying why.
+  const linkIsOver = (err) => {
+    if (!linking || !['expired', 'method_off'].includes(err?.message)) return false
+    goBackToEmail()
+    setSsoNotice(err.message)
+    return true
   }
 
   // Single source for the OTP submit, used by both the form's onSubmit
@@ -172,6 +211,7 @@ export default function LoginPage() {
     try {
       await finishLogin({ code: codeValue })
     } catch (err) {
+      if (linkIsOver(err)) return
       if (err?.message === 'approval_pending') setStep('waiting')
       else if (err?.status === 429) setError(t('login.rateLimited'))
       else if (err?.message === 'method_off') setError(t('login.errorMethodOff'))
@@ -202,6 +242,7 @@ export default function LoginPage() {
     try {
       await finishLogin({ password })
     } catch (err) {
+      if (linkIsOver(err)) return
       if (err?.message === 'setup_required') setStep('setup')
       else if (err?.status === 429) setError(t('login.rateLimited'))
       else if (err?.message === 'method_off') setError(t('login.errorMethodOff'))
@@ -216,10 +257,11 @@ export default function LoginPage() {
     setError('')
     setInfo('')
     try {
-      await loginStart(email)
+      await (linking ? linkStart() : loginStart(email))
       setInfo(t('login.otpSent'))
       setResendCooldown(RESEND_COOLDOWN_SECONDS)
     } catch (err) {
+      if (linkIsOver(err)) return
       if (err?.status === 429) setError(t('login.rateLimited'))
       else setError(t('login.error'))
     }
@@ -253,7 +295,7 @@ export default function LoginPage() {
 
   return (
     <AuthCard>
-      {ssoResult === 'done' && (
+      {(ssoResult === 'done' || step === 'linking') && (
         <div role="status">
           <h1 className={s.stepTitle}>{t('login.sso.finishing')}</h1>
           <Spinner />
@@ -329,8 +371,10 @@ export default function LoginPage() {
 
       {step === 'otp' && (
         <form ref={formRef} onSubmit={handleOtpSubmit} className={s.form}>
-          <h1 className={s.stepTitle}>{t('login.checkEmail')}</h1>
-          <p className={forms.helpText}>{t('login.checkEmailHint', { email })}</p>
+          <h1 className={s.stepTitle}>{t(linking ? 'login.sso.linkTitle' : 'login.checkEmail')}</h1>
+          <p className={forms.helpText}>
+            {linking ? t('login.sso.linkWithCode', { email, name: ssoLabel }) : t('login.checkEmailHint', { email })}
+          </p>
           <div className={s.otpWrap}>
             <input
               className={s.otpHiddenInput}
@@ -368,7 +412,7 @@ export default function LoginPage() {
           )}
           {info && <p className={forms.helpText}>{info}</p>}
           <button className={cx(buttons.btn, buttons.primary)} type="submit" disabled={loading || code.length !== 6}>
-            {loading ? t('login.submitting') : t('login.verify')}
+            {loading ? t('login.submitting') : t(linking ? 'login.sso.link' : 'login.verify')}
           </button>
           <button type="button" className={s.linkBtn} onClick={handleResend} disabled={resendCooldown > 0}>
             {resendCooldown > 0 ? t('login.resendIn', { seconds: resendCooldown }) : t('login.resend')}
@@ -381,7 +425,8 @@ export default function LoginPage() {
 
       {step === 'password' && (
         <form ref={formRef} onSubmit={handlePasswordSubmit} className={s.form}>
-          <h1 className={s.stepTitle}>{t('login.welcomeBack')}</h1>
+          <h1 className={s.stepTitle}>{t(linking ? 'login.sso.linkTitle' : 'login.welcomeBack')}</h1>
+          {linking && <p className={forms.helpText}>{t('login.sso.linkWithPassword', { email, name: ssoLabel })}</p>}
           <PasswordInput
             autoComplete="current-password"
             placeholder={t('login.password')}
@@ -402,7 +447,7 @@ export default function LoginPage() {
             type="submit"
             disabled={loading || password.length === 0}
           >
-            {loading ? t('login.submitting') : t('login.submit')}
+            {loading ? t('login.submitting') : t(linking ? 'login.sso.link' : 'login.submit')}
           </button>
           <button type="button" className={s.linkBtn} onClick={goBackToEmail}>
             {t('login.back')}

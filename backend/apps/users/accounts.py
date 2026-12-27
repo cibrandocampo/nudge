@@ -16,7 +16,7 @@ from django.utils.timezone import now
 from kombu.exceptions import OperationalError
 
 from .auth_cookies import revoke_sessions
-from .models import SignInMethod, User
+from .models import ExternalIdentity, SignInMethod, User
 from .password_link import require_site_url, send_link
 from .tasks import notify_signup_request, send_account_approved_email
 
@@ -112,6 +112,41 @@ def create_account(email: str, method: str, lang: str, **fields) -> User:
         return _create(email, method, lang, **fields)
 
 
+def can_move_to_sso(user: User, email: str) -> bool:
+    """Whether the person of a PIN or password account can link it to an identity
+    with that email, by proving that the account is theirs."""
+    return (
+        user.auth_method != SSO
+        and user.state == User.ACTIVE
+        and not user.setup_pending  # its password is the one of `.env`
+        and user.email.lower() == email.lower()
+    )
+
+
+def move_to_sso(pk: int, email: str, issuer: str, subject: str, username: str) -> User | None:
+    """From now on the account signs in with that identity and nothing else. None if
+    it cannot any more, or the identity is of another account. Raises `MethodOff`
+    without SSO."""
+    try:
+        with transaction.atomic():
+            user = User.objects.select_for_update().filter(pk=pk).first()
+            if user is None or not can_move_to_sso(user, email):
+                return None
+            # Under the lock: `set_levels` takes the one of every administrator, and
+            # turning SSO off now could leave none able to sign in.
+            if not is_on(SSO):
+                raise MethodOff
+            ExternalIdentity.objects.update_or_create(
+                user=user, defaults={"issuer": issuer, "subject": subject, "username": username[:255]}
+            )
+            user.auth_method = SSO
+            user.set_unusable_password()
+            user.save(update_fields=["auth_method", "password"])
+    except IntegrityError:
+        return None
+    return user
+
+
 def new_account_state(method: str) -> dict:
     """How the account of somebody who has just proved who they are starts."""
     if sign_in_levels()[method] == SIGNUP_ACCESS:
@@ -185,7 +220,8 @@ class MethodOff(Exception):
 
 
 class MethodFixed(Exception):
-    """An account cannot change to or from SSO: it would need the person's identity."""
+    """An administrator cannot change an account to or from SSO: only its person can,
+    by linking it (`move_to_sso`)."""
 
 
 def _administrators_able_to_sign_in():

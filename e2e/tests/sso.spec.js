@@ -64,11 +64,41 @@ test('with self-registration and access, a new person enters at once', async ({ 
   await expect(page.getByPlaceholder('First name')).toBeVisible()
 })
 
-test('the email of an account with another method is refused', async ({ page }) => {
+test('an account with a password is linked with it, and then only uses the provider', async ({ page, context }) => {
+  const person = { username: 'cibran-nas', email: SEED.user1.email }
   await page.goto('/login')
-  await signInAtProvider(page, { username: 'cibran-nas', email: SEED.user1.email })
+  await signInAtProvider(page, person)
+  await expect(page.getByRole('heading', { name: 'You already have a Nudge account' })).toBeVisible()
+  await page.getByPlaceholder('Password').fill('not-this-one')
+  await page.getByRole('button', { name: 'Link and enter' }).click()
   await expect(page.getByRole('alert')).toBeVisible()
-  await expect(button(page)).toBeVisible()
+  await page.getByPlaceholder('Password').fill(SEED.user1.password)
+  await page.getByRole('button', { name: 'Link and enter' }).click()
+  await expect(page.getByText(SEED.routines.takeVitaminD).first()).toBeVisible() // the same account
+
+  await context.clearCookies()
+  await page.goto('/login')
+  await page.getByPlaceholder('Email').fill(person.email)
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await expect(page.getByRole('alert')).toHaveText(/signs in with Synology/)
+  await signInAtProvider(page, person)
+  await expect(page.getByText(SEED.routines.takeVitaminD).first()).toBeVisible()
+})
+
+test('an account with a PIN is linked with a code', async ({ page, playwright, request }) => {
+  const since = Date.now() - 1000
+  const { xoan } = SEED.waiting
+  await asAdmin(playwright, async (api) => {
+    const { id } = (await api.get('users/')).find((user) => user.email === xoan.email)
+    await api.post(`users/${id}/approve/`)
+  })
+  await page.goto('/login')
+  await signInAtProvider(page, xoan)
+  await expect(page.getByRole('heading', { name: 'You already have a Nudge account' })).toBeVisible()
+  // The account is in Galician, and so are its email and the app.
+  const [code] = (await emailText(request, xoan.email, /^Benvido/, since)).match(/\b\d{6}\b/)
+  await page.getByPlaceholder(/code/i).fill(code)
+  await expect(page.getByRole('heading', { name: 'Rutinas', level: 1 })).toBeVisible()
 })
 
 test('with the provider down, the button says so', async ({ page, request }) => {

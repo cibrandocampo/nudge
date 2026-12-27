@@ -1,4 +1,4 @@
-import { createEvent, fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, createEvent, fireEvent, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { setReachable } from '../../offline/reachability'
 import { renderWithProviders } from '../../test/helpers'
@@ -129,6 +129,126 @@ describe('LoginPage — identity provider', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Waiting for approval' })).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Back' }))
     expect(screen.getByPlaceholderText('Email')).toBeInTheDocument()
+  })
+})
+
+describe('LoginPage — an account to link', () => {
+  beforeEach(() => vi.clearAllMocks())
+  const arrive = async (method, auth) => {
+    const linkStart = vi.fn().mockResolvedValue({ email: 'ana@example.com', method })
+    const linkAccount = vi.fn().mockResolvedValue({ is_new: false })
+    const loginVerify = vi.fn()
+    const rendered = render({ ssoResult: 'link', linkStart, linkAccount, loginVerify, ...auth })
+    await screen.findByRole('heading', { level: 1, name: 'You already have a Nudge account' })
+    return { linkStart, linkAccount, loginVerify, ...rendered }
+  }
+
+  it('with its password', async () => {
+    const { user, linkStart, linkAccount, loginVerify } = await arrive('password')
+    expect(screen.getByText(/ana@example.com. Enter its password to link it to Synology/)).toBeInTheDocument()
+    await user.type(screen.getByLabelText('Password'), 'pw')
+    await user.click(screen.getByRole('button', { name: 'Link and enter' }))
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/'))
+    expect(linkAccount).toHaveBeenCalledWith({ password: 'pw' })
+    expect(linkStart).toHaveBeenCalledOnce()
+    expect(loginVerify).not.toHaveBeenCalled()
+  })
+
+  it('with a code', async () => {
+    const { user, linkAccount } = await arrive('otp')
+    expect(screen.getByText(/ana@example.com. Enter the code/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Resend in/ })).toBeDisabled()
+    await typeCode(user)
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/'))
+    expect(linkAccount).toHaveBeenCalledWith({ code: '123456' })
+  })
+
+  it.each([
+    ['otp', 'invalid', 400, 'Invalid or expired code.'],
+    ['otp', 'locked', 429, 'Too many attempts'],
+    ['password', 'locked', 429, 'Too many attempts'],
+    ['password', 'invalid', 400, 'Invalid email or password.'],
+  ])('%s refused with «%s»: stays there', async (method, message, status, text) => {
+    const { user } = await arrive(method, { linkAccount: vi.fn().mockRejectedValue(refusal(message, status)) })
+    if (method === 'otp') await typeCode(user)
+    else await user.type(screen.getByLabelText('Password'), 'pw{Enter}')
+    expect(await screen.findByRole('alert')).toHaveTextContent(text)
+    expect(screen.getByRole('heading', { name: 'You already have a Nudge account' })).toBeInTheDocument()
+  })
+
+  it.each([
+    ['otp', 'expired', 'Linking the account took too long'],
+    ['password', 'expired', 'Linking the account took too long'],
+    ['otp', 'method_off', 'Signing in with Synology is turned off.'],
+    ['password', 'method_off', 'Signing in with Synology is turned off.'],
+  ])('%s, over with «%s»: back to the button', async (method, message, text) => {
+    const { user } = await arrive(method, { linkAccount: vi.fn().mockRejectedValue(refusal(message)) })
+    if (method === 'otp') await typeCode(user)
+    else await user.type(screen.getByLabelText('Password'), 'pw{Enter}')
+    expect(await screen.findByRole('alert')).toHaveTextContent(text)
+    expect(button()).toBeInTheDocument()
+  })
+
+  it.each([
+    [refusal('expired'), 'Linking the account took too long'],
+    [refusal('x', 429), 'Too many attempts'],
+    [new TypeError('Failed to fetch'), "We couldn't sign you in with Synology."],
+  ])('it cannot be asked which: %s', async (error, text) => {
+    render({ ssoResult: 'link', linkStart: vi.fn().mockRejectedValue(error) })
+    expect(await screen.findByRole('alert')).toHaveTextContent(text)
+    expect(button()).toBeInTheDocument()
+  })
+
+  it('going back leaves an ordinary form', async () => {
+    const { user, linkAccount, loginVerify } = await arrive('password', {
+      loginStart: vi.fn().mockResolvedValue({ method: 'password' }),
+    })
+    await user.click(screen.getByRole('button', { name: 'Back' }))
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    await user.type(await screen.findByLabelText('Password'), 'pw{Enter}')
+    await waitFor(() => expect(loginVerify).toHaveBeenCalledWith('ana@example.com', { password: 'pw' }))
+    expect(linkAccount).not.toHaveBeenCalled()
+  })
+})
+
+describe('LoginPage — another code', () => {
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => vi.useRealTimers())
+  const seconds = async (n) => {
+    for (let i = 0; i < n; i++) await act(() => vi.advanceTimersByTimeAsync(1000))
+  }
+  const resend = () => act(async () => fireEvent.click(screen.getByRole('button', { name: 'Resend code' })))
+
+  it('to sign in', async () => {
+    const loginStart = vi.fn().mockResolvedValue({ method: 'otp' })
+    render({ loginStart })
+    fireEvent.change(emailField(), { target: { value: 'ana@example.com' } })
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Continue' })))
+    await seconds(30)
+    await resend()
+    expect(loginStart.mock.calls).toEqual([['ana@example.com'], ['ana@example.com']])
+    expect(screen.getByRole('button', { name: 'Resend in 30s' })).toBeDisabled()
+    await seconds(30)
+    loginStart.mockRejectedValueOnce(refusal('x', 429))
+    await resend()
+    expect(screen.getByRole('alert')).toHaveTextContent('Too many attempts')
+    loginStart.mockRejectedValueOnce(refusal('x', 500))
+    await resend()
+    expect(screen.getByRole('alert')).not.toHaveTextContent('Too many attempts')
+  })
+
+  it('to link the account, until it is too late', async () => {
+    const linkStart = vi.fn().mockResolvedValue({ email: 'ana@example.com', method: 'otp' })
+    const { authValue } = render({ ssoResult: 'link', linkStart })
+    await seconds(31)
+    await resend()
+    expect(linkStart).toHaveBeenCalledTimes(2)
+    expect(authValue.loginStart).not.toHaveBeenCalled()
+    await seconds(30)
+    linkStart.mockRejectedValueOnce(refusal('expired'))
+    await resend()
+    expect(screen.getByRole('alert')).toHaveTextContent('Linking the account took too long')
+    expect(button()).toBeInTheDocument()
   })
 })
 

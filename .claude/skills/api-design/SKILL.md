@@ -103,7 +103,7 @@ rows to prove there is no N+1.
 - `Authorization: Bearer <access token>` (SimpleJWT) on every protected call; the default
   permission is `IsAuthenticated` (`REST_FRAMEWORK` in `settings.py`). Object access through
   filtered querysets and `apps/core/permissions.py` (`IsOwner`).
-- `auth/login/start/` → `otp`, `password` or `sso`; `auth/login/verify/`; `auth/oidc/`; `auth/refresh/`;
+- `auth/login/start/` → `otp`, `password` or `sso`; `auth/login/verify/`; `auth/oidc/` (`link/start/` and `link/` move an account to SSO); `auth/refresh/`;
   `auth/users/` and `auth/access/` are for administrators (`is_staff`);
   `auth/logout/` revokes the refresh token and clears its cookie; `auth/me/` reads and updates the
   profile. The refresh token travels in the httpOnly `nudge_refresh` cookie (path `/api/auth/`);

@@ -1,7 +1,8 @@
 """Sign in with the configured identity provider (OpenID Connect).
 
 `oidc_core` speaks the protocol; here is what a proven identity may do in Nudge:
-enter the SSO account it belongs to or, the first time, register one.
+enter the SSO account it belongs to or, the first time, register one. When a PIN or
+password account has its email, whoever proves that it is theirs moves it to SSO.
 """
 
 import logging
@@ -15,14 +16,22 @@ from django.core.validators import validate_email
 from django.db import IntegrityError, transaction
 from django.http import Http404, HttpResponseRedirect
 from django.views.decorators.http import require_GET
+from rest_framework import status
+from rest_framework.decorators import api_view, authentication_classes, permission_classes, throttle_classes
+from rest_framework.permissions import AllowAny
+from rest_framework.response import Response
 
 from oidc_core import Flow, Identity, InvalidResponse, OIDCClient, OIDCConfig, ProviderUnavailable
 
 from .accounts import (
+    PIN,
     SSO,
     EmailTaken,
+    MethodOff,
+    can_move_to_sso,
     create_account,
     is_on,
+    move_to_sso,
     new_account_state,
     takes_new_people,
     tell_administrators,
@@ -30,17 +39,21 @@ from .accounts import (
 )
 from .auth_cookies import set_refresh_cookie, start_session
 from .models import ExternalIdentity, User
-from .services import resolve_lang
-from .throttles import OIDCThrottle
+from .serializers import ProofSerializer
+from .services import issue_otp, resolve_lang, verify_otp
+from .throttles import EmailDestThrottle, LoginStartThrottle, LoginVerifyThrottle, OIDCThrottle
+from .views import INVALID, METHOD_OFF, session_response, wrong_password
 
 logger = logging.getLogger(__name__)
 
-# The trip to the provider. Lax: the way back is a navigation from another site,
-# which leaves out Strict cookies.
+# One cookie for the trip to the provider and then for the account that waits to be
+# linked; the salt tells them apart. Lax: the way back is a navigation from another
+# site, which leaves out Strict cookies.
 COOKIE = "nudge_oidc"
 COOKIE_PATH = "/api/auth/oidc/"
 COOKIE_AGE = 600  # seconds
-SALT = "users.oidc.flow"
+FLOW = "users.oidc.flow"
+LINK = "users.oidc.link"
 
 
 @lru_cache(maxsize=1)
@@ -63,10 +76,10 @@ def client() -> OIDCClient:
     )
 
 
-def _set_cookie(response, flow: Flow) -> None:
+def _set_cookie(response, value: dict, use: str) -> None:
     response.set_cookie(
         COOKIE,
-        signing.dumps(asdict(flow), salt=SALT),
+        signing.dumps(value, salt=use),
         max_age=COOKIE_AGE,
         path=COOKIE_PATH,
         secure=settings.SESSION_COOKIE_SECURE,
@@ -79,15 +92,16 @@ def _clear_cookie(response) -> None:
     response.delete_cookie(COOKIE, path=COOKIE_PATH, samesite="Lax")
 
 
-def _read_cookie(request) -> Flow | None:
+def _read_cookie(request, use: str) -> dict | None:
     try:
-        return Flow(**signing.loads(request.COOKIES.get(COOKIE, ""), salt=SALT, max_age=COOKIE_AGE))
-    except signing.BadSignature:  # altered, expired or absent
+        return signing.loads(request.COOKIES.get(COOKIE, ""), salt=use, max_age=COOKIE_AGE)
+    except signing.BadSignature:  # altered, expired, absent or of the other use
         return None
 
 
 def _to_login(result: str, user: User | None = None) -> HttpResponseRedirect:
-    """Back to the login screen, which explains `result`. The trip is over."""
+    """Back to the login screen, which explains `result`. The cookie is spent
+    unless the caller sets it again."""
     logger.info("oidc sign-in: %s (user=%s)", result, user.pk if user else None)
     response = HttpResponseRedirect(f"/login?sso={result}")
     response["Cache-Control"] = "no-store"
@@ -115,7 +129,7 @@ def start(request):
         return _to_login("unavailable")
     response = HttpResponseRedirect(url)
     response["Cache-Control"] = "no-store"
-    _set_cookie(response, flow)
+    _set_cookie(response, asdict(flow), FLOW)
     return response
 
 
@@ -127,11 +141,11 @@ def callback(request):
         return _to_login("off")
     if _throttled(request):
         return _to_login("limited")
-    flow = _read_cookie(request)
+    flow = _read_cookie(request, FLOW)
     if flow is None or "error" in request.GET:
         return _to_login("failed")
     try:
-        identity = provider.complete(flow, request.GET.get("code", ""), request.GET.get("state", ""))
+        identity = provider.complete(Flow(**flow), request.GET.get("code", ""), request.GET.get("state", ""))
     except ProviderUnavailable as exc:
         logger.warning("oidc provider unavailable: %s", exc)
         return _to_login("unavailable")
@@ -151,7 +165,7 @@ def _admit(request, identity: Identity) -> HttpResponseRedirect:
 
     user = known.user
     if user.auth_method != SSO:
-        return _to_login("email_taken", user)
+        return _email_taken(user, identity)
     # A provider may use the username as `sub` and give it to somebody else later:
     # the email tells them apart, and an administrator can change it here too.
     if user.email.lower() != identity.email.lower():
@@ -170,10 +184,11 @@ def _find(identity: Identity) -> ExternalIdentity | None:
 
 
 def _register(request, identity: Identity) -> HttpResponseRedirect:
-    if User.objects.filter(email__iexact=identity.email).exclude(pk__in=unproven(identity.email)).exists():
+    holder = User.objects.filter(email__iexact=identity.email).exclude(pk__in=unproven(identity.email)).first()
+    if holder:
         if _find(identity):  # it was this person, in another tab, a moment ago
             return _admit(request, identity)
-        return _to_login("email_taken")
+        return _email_taken(holder, identity)
     if not takes_new_people(SSO):
         return _to_login("no_account")
     try:
@@ -193,6 +208,86 @@ def _register(request, identity: Identity) -> HttpResponseRedirect:
         tell_administrators(user)
         return _to_login("pending", user)
     return _signed_in(user)
+
+
+def _email_taken(user: User, identity: Identity) -> HttpResponseRedirect:
+    """The provider does not vouch for the email: the person has to prove that the
+    account is theirs, with what it uses until now."""
+    if not can_move_to_sso(user, identity.email):
+        return _to_login("email_taken", user)
+    response = _to_login("link", user)
+    _set_cookie(response, {"user": user.pk, **asdict(identity)}, LINK)
+    return response
+
+
+class LinkDestThrottle(EmailDestThrottle):
+    """The same count of emails per address, which here is in the cookie."""
+
+    def destination(self, request):
+        return (_read_cookie(request, LINK) or {}).get("email")
+
+
+def _to_link(request) -> tuple[User, dict] | None:
+    pending = _read_cookie(request, LINK)
+    user = pending and User.objects.filter(pk=pending["user"]).first()
+    return (user, pending) if user and can_move_to_sso(user, pending["email"]) else None
+
+
+EXPIRED = {"error": "expired"}
+
+
+@api_view(["POST"])
+@authentication_classes([])
+@permission_classes([AllowAny])
+@throttle_classes([LoginStartThrottle, LinkDestThrottle])
+def link_start(request):
+    """The account that the cookie wants to link: `{email, method}`, with the code
+    already on its way for `otp`. Whether that method is on does not matter: it is
+    the last time the account uses it."""
+    if not is_on(SSO):
+        return Response(METHOD_OFF, status=status.HTTP_403_FORBIDDEN)
+    found = _to_link(request)
+    if found is None:
+        return Response(EXPIRED, status=status.HTTP_400_BAD_REQUEST)
+    user, _ = found
+    if user.auth_method == PIN:
+        issue_otp(user, is_signup=False, lang=user.language)
+    return Response({"email": user.email, "method": user.auth_method})
+
+
+@api_view(["POST"])
+@authentication_classes([])
+@permission_classes([AllowAny])
+@throttle_classes([LoginVerifyThrottle])
+def link(request):
+    """`{code}` or `{password}`, whichever the account uses: moves it to SSO and
+    answers with a session. The identity comes from the cookie, never from the body."""
+    if not is_on(SSO):
+        return Response(METHOD_OFF, status=status.HTTP_403_FORBIDDEN)
+    serializer = ProofSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    found = _to_link(request)
+    if found is None:
+        return Response(EXPIRED, status=status.HTTP_400_BAD_REQUEST)
+    user, pending = found
+    invalid = Response(INVALID, status=status.HTTP_400_BAD_REQUEST)
+    code = serializer.validated_data.get("code")
+    if (code is not None) != (user.auth_method == PIN):
+        return invalid
+    if code is None:
+        refusal = wrong_password(user, serializer.validated_data["password"])
+        if refusal:
+            return refusal
+    elif not verify_otp(user, code):
+        return invalid
+    try:
+        user = move_to_sso(user.pk, pending["email"], pending["issuer"], pending["subject"], pending["username"])
+    except MethodOff:
+        return Response(METHOD_OFF, status=status.HTTP_403_FORBIDDEN)
+    logger.info("oidc link: %s", user.pk if user else "refused")
+    response = session_response(user) if user else Response(EXPIRED, status=status.HTTP_400_BAD_REQUEST)
+    _clear_cookie(response)
+    return response
 
 
 def _signed_in(user: User) -> HttpResponseRedirect:

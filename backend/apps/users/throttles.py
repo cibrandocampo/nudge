@@ -52,8 +52,11 @@ class EmailDestThrottle(SimpleRateThrottle):
 
     scope = "email_dest"
 
+    def destination(self, request):
+        return request.data.get("email")
+
     def get_cache_key(self, request, view):
-        email = (request.data.get("email") or "").lower().strip()
+        email = (self.destination(request) or "").lower().strip()
         if not email:
             return None
         return f"throttle_email_dest_{email}"

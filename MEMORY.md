@@ -248,6 +248,9 @@ them.
   typed, no `email_verified`, `form_post` refused. It redirects only to port 15173, so the preview project can
   check the way there but not the way back. `POST /control {"down": true}` stops it **for everyone**: set it
   back. The seed leaves accounts in every state (nerea waits and is linked to it).
+- **What the fake NAS does not copy**: the real SSO Server (seen 2026-12-27) answers `400 server_error` to the code when
+  the SHA-256 of the PKCE verifier has a zero byte, one trip in eight. `oidc_core` never uses such a verifier; only its
+  unit test guards it. DSM's form also rejects `http://localhost` as a redirect URI: try the real one over HTTPS.
 - **Specs that change accounts or the access table call `resetSeed` before and after** (T298): it also puts the
   administrator back with the password of `.env`. `asAdmin` (`helpers/accounts.js`) calls the API in a
   session of its own.
@@ -440,9 +443,9 @@ them.
 
 ## Current context
 - **One sign-in method per account** (`docs/plans/sign-in-and-accounts.md`, T289–T299, branch
-  `feat/nas-login-oidc`, PR #287, a draft). It replaces `nas-login-oidc.md` (T280–T288). **Not to be released
-  until moving existing installations is agreed with the user** (v2.15.0): `ALLOW_SELF_SIGNUP` is no longer
-  read. Phone checks in `docs/tasks/PHONE_QA_PENDING.md`. Later, its own plan: `oidc_core` as a package
+  `feat/nas-login-oidc`, PR #287, a draft). It replaces `nas-login-oidc.md` (T280–T288). Existing accounts keep
+  their method; the person moves to SSO by pressing its button and proving the account with its password or a PIN
+  (decided 2026-12-27; the emails must match). For v2.15.0: `ALLOW_SELF_SIGNUP` is no longer read. Phone checks in `docs/tasks/PHONE_QA_PENDING.md`. Later, its own plan: `oidc_core` as a package
   shared with the FastAPI template.
 - **Master plan `docs/plans/template-alignment-and-release.md`** (2026-11-28): phases 1–3 merged
   (#155, #162, #174; the differences inventory is `docs/design/template-differences.md`, issues
