@@ -10,6 +10,14 @@ apply on start.
 - **`ALLOW_SELF_SIGNUP` is no longer read.** After upgrading nobody new can register
   until an administrator allows it in **Settings → Ways to sign in**. See
   [configuration.md](configuration.md#ways-to-sign-in).
+- **Check `NUDGE_SITE_URL`.** The links of the emails start with it: without it, an
+  account with a password cannot be created or sent a link to choose a new one.
+- **Django Admin has no sign-in of its own.** `/admin/` leads to Nudge's login: sign in
+  there and press **Admin** at the top. Accounts are now managed in **Settings → Manage
+  users**, and `/api/auth/token/` is gone, in case a script of yours used it.
+- **Security.** A deactivated account that signed in with a PIN could ask for another
+  one and become active again. It now stays deactivated until an administrator
+  activates it: if you deactivated somebody, check it in **Manage users** after upgrading.
 - **Sign in with a Synology NAS (optional).** Set it up with [nas-login.md](nas-login.md).
 - **To move existing people to the NAS, check first that everyone has the same email
   in Nudge and on the NAS**, and correct it in **Settings → Manage users** or in DSM.

@@ -16,6 +16,7 @@ Checked with DSM 7. Another OIDC provider should work too: see
 - [2. Configure Nudge](#2-configure-nudge)
 - [3. Try it](#3-try-it)
 - [Who can open an account](#who-can-open-an-account)
+- [People who already have a Nudge account](#people-who-already-have-a-nudge-account)
 - [Day to day](#day-to-day)
 - [If something fails](#if-something-fails)
 
@@ -23,9 +24,9 @@ Checked with DSM 7. Another OIDC provider should work too: see
 
 - **Nudge and the NAS both need a domain with valid HTTPS.** The Nudge backend must also
   reach the NAS at its public address from inside the container.
-- **Each person needs an email on the NAS** (DSM: Control Panel → User & Group). An email
-  belongs to one Nudge account: somebody who already has one with a PIN or a password cannot
-  come in from the NAS with the same email.
+- **Each person needs an email on the NAS** (DSM: Control Panel → User & Group). Somebody
+  who already uses Nudge needs the same one there, to
+  [link their account](#people-who-already-have-a-nudge-account).
 - **Keep one administrator that signs in with a password**, so a NAS that is down does not
   keep everybody out.
 

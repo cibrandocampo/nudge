@@ -1,7 +1,7 @@
 # Sign-in methods and accounts
 
-Replaces [nas-login-oidc.md](nas-login-oidc.md), whose code is on the same branch (PR #287, not
-merged). That design let an account come in several ways, with the email as a fallback for the NAS.
+Replaces [nas-login-oidc.md](nas-login-oidc.md). Both were
+merged in PR #287. That design let an account come in several ways, with the email as a fallback for the NAS.
 The user found it too complicated. The rule is now:
 
 > **Each account has one sign-in method and uses only that one.** If the provider is down, Nudge
