@@ -64,8 +64,8 @@ class OIDCClient:
 
     def begin(self) -> tuple[str, Flow]:
         """The URL to send the browser to, and the flow to keep for its return."""
-        flow = Flow(*(secrets.token_urlsafe(32) for _ in range(3)))
-        challenge = base64.urlsafe_b64encode(hashlib.sha256(flow.verifier.encode()).digest()).rstrip(b"=")
+        flow = Flow(*(secrets.token_urlsafe(32) for _ in range(2)), _verifier())
+        challenge = base64.urlsafe_b64encode(_sha256(flow.verifier)).rstrip(b"=")
         params = {
             "response_type": "code",
             "client_id": self.config.client_id,
@@ -201,6 +201,18 @@ class OIDCClient:
         if response.status_code != 200:
             raise ProviderUnavailable(f"unexpected answer from the provider ({response.status_code})")
         return _json_object(response)
+
+
+def _sha256(text: str) -> bytes:
+    return hashlib.sha256(text.encode()).digest()
+
+
+def _verifier() -> str:
+    """A PKCE verifier whose hash has no zero byte. Synology SSO Server (DSM 7)
+    refuses the code of the others: one sign-in in eight failed."""
+    while 0 in _sha256(verifier := secrets.token_urlsafe(32)):
+        pass
+    return verifier
 
 
 def _json_object(response: requests.Response) -> dict:

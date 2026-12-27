@@ -111,6 +111,14 @@ class BeginTest(ClientTest):
         self.assertNotIn(flow.verifier, url)
         self.assertNotIn("response_mode", query)  # Synology fails with form_post
 
+    def test_a_verifier_whose_hash_has_a_zero_byte_is_not_used(self):
+        # Synology SSO Server refuses the code of such a verifier. These two were
+        # used with a real one: the first failed, the second did not.
+        refused, accepted = "4AAR2LRyi0oLSNrtaQmo_9rsB65RJiZe2C5VEeP321w", "8r8CUIx1p4rTXIVFUnHpRGVAq3hGKGpa-Hn0xjgjl8M"
+        with patch("oidc_core.client.secrets.token_urlsafe", side_effect=["st", "no", refused, accepted]):
+            _, flow = self.client.begin()
+        self.assertEqual(flow, Flow(state="st", nonce="no", verifier=accepted))
+
     def test_pkce_challenge_matches_the_rfc_7636_example(self):
         with patch(
             "oidc_core.client.secrets.token_urlsafe", return_value="dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
