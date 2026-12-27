@@ -9,7 +9,7 @@ select = ["E", "F", "W", "I"]
 "*/migrations/*" = ["E501"]
 
 [tool.coverage.run]
-source = ["apps", "nudge"]
+source = ["apps", "nudge", "oidc_core"]
 branch = false
 # Patterns use fnmatch — `*` does NOT cross `/`, so multi-segment paths
 # (e.g. `apps/routines/tests.py`) need `**/` to match the prefix.

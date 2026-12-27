@@ -1,0 +1,8 @@
+{% if first_name %}Hola {{ first_name|safe }},{% else %}Hola,{% endif %}
+
+Un administrador ha aprobado tu acceso a Nudge.
+
+Inicia sesión con esta dirección de correo{% if site_url %}: {{ site_url }}{% else %}.{% endif %}
+
+Recibe un saludo,
+el equipo de Nudge

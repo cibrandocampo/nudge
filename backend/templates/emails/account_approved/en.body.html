@@ -1,0 +1,9 @@
+{% extends "emails/_layout.html" %}
+
+{% block greeting %}You can use Nudge now{% endblock %}
+
+{% block intro %}An administrator has approved your access to Nudge.{% endblock %}
+
+{% block expiry %}{% if site_url %}<a href="{{ site_url }}" style="color:#454961;">Sign in with this email address</a>{% else %}Sign in with this email address{% endif %}{% endblock %}
+
+{% block signoff %}Best,<br>the Nudge team{% endblock %}

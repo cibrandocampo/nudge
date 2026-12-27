@@ -1,12 +1,6 @@
 from rest_framework.throttling import AnonRateThrottle, SimpleRateThrottle, UserRateThrottle
 
 
-class AuthRateThrottle(AnonRateThrottle):
-    """Used by /api/auth/token/."""
-
-    scope = "auth"
-
-
 class RefreshThrottle(AnonRateThrottle):
     """Per-IP rate on /api/auth/refresh/. Every page load refreshes through
     the cookie, and several tabs or devices share one address behind a home
@@ -28,6 +22,19 @@ class LoginVerifyThrottle(AnonRateThrottle):
     scope = "login_verify"
 
 
+class PasswordLinkThrottle(AnonRateThrottle):
+    """Per-IP rate on /api/auth/password-link/."""
+
+    scope = "password_link"
+
+
+class OIDCThrottle(AnonRateThrottle):
+    """Per-IP rate on /api/auth/oidc/start/ and callback/: each hit may hold a
+    worker while the provider answers."""
+
+    scope = "oidc"
+
+
 class ChangePasswordThrottle(UserRateThrottle):
     """Per-user rate on /api/auth/change-password/: a stolen session must not
     be able to guess the current password."""
@@ -45,8 +52,11 @@ class EmailDestThrottle(SimpleRateThrottle):
 
     scope = "email_dest"
 
+    def destination(self, request):
+        return request.data.get("email")
+
     def get_cache_key(self, request, view):
-        email = (request.data.get("email") or "").lower().strip()
+        email = (self.destination(request) or "").lower().strip()
         if not email:
             return None
         return f"throttle_email_dest_{email}"

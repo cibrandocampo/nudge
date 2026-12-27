@@ -33,7 +33,8 @@ class IdempotencyMiddleware:
     has finished, or 409 + Retry-After while it is still running (the offline
     queue waits and resends the same key). A reused key with a different body
     returns 422. Error responses are not cached: their reservation is deleted,
-    so a retry runs the view again.
+    so a retry runs the view again. Neither is one that sets a cookie: it opens a
+    session, and its body carries the tokens.
 
     Requests without the header, non-mutations, non-/api/ paths and
     unauthenticated requests pass through untouched.
@@ -77,7 +78,7 @@ class IdempotencyMiddleware:
         # before it reaches this layer, and a 500 drops the reservation below.
         response = self.get_response(request)
 
-        if 200 <= response.status_code < 300:
+        if 200 <= response.status_code < 300 and not response.cookies:
             record.status = IdempotencyRecord.COMPLETED
             record.response_status = response.status_code
             record.response_body = self._parse_response_body(response)

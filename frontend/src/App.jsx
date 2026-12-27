@@ -13,6 +13,7 @@ import { ToastProvider } from './components/Toast'
 import { useSyncToasts } from './hooks/useSyncToasts'
 import { forceSync, initSyncWorker } from './offline/sync'
 import { persistOptions, queryClient, refreshRestoredCache } from './query/queryClient'
+import ActivatePage from './pages/ActivatePage'
 import LoginPage from './pages/LoginPage'
 import DashboardPage from './pages/DashboardPage'
 import RoutineDetailPage from './pages/RoutineDetailPage'
@@ -20,6 +21,9 @@ import RoutineFormPage from './pages/RoutineFormPage'
 import HistoryPage from './pages/HistoryPage'
 import InventoryPage from './pages/InventoryPage'
 import SettingsPage from './pages/SettingsPage'
+import AccessPage from './pages/AccessPage'
+import UserFormPage from './pages/UserFormPage'
+import UsersPage from './pages/UsersPage'
 import StockDetailPage from './pages/StockDetailPage'
 import StockFormPage from './pages/StockFormPage'
 import StockGroupsPage from './pages/StockGroupsPage'
@@ -51,6 +55,7 @@ export default function App() {
                 <OverlayHistory />
                 <Routes>
                   <Route path="/login" element={<LoginPage />} />
+                  <Route path="/activate" element={<ActivatePage />} />
                   <Route element={<ProtectedRoute />}>
                     <Route element={<Layout />}>
                       <Route path="/" element={<DashboardPage />} />
@@ -78,6 +83,33 @@ export default function App() {
                           </OfflineRouteGuard>
                         }
                       />
+                      <Route
+                        path="/settings/users"
+                        element={
+                          <OfflineRouteGuard key="users">
+                            <UsersPage />
+                          </OfflineRouteGuard>
+                        }
+                      />
+                      <Route
+                        path="/settings/access"
+                        element={
+                          <OfflineRouteGuard key="access">
+                            <AccessPage />
+                          </OfflineRouteGuard>
+                        }
+                      />
+                      {['/settings/users/new', '/settings/users/:id'].map((path) => (
+                        <Route
+                          key={path}
+                          path={path}
+                          element={
+                            <OfflineRouteGuard key={path}>
+                              <UserFormPage />
+                            </OfflineRouteGuard>
+                          }
+                        />
+                      ))}
                     </Route>
                   </Route>
                   <Route path="*" element={<Navigate to="/" replace />} />

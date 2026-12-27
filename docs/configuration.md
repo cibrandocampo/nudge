@@ -15,7 +15,7 @@ These must be set before first startup:
 | `DJANGO_SECRET_KEY` | Secret key for Django cryptographic signing. Generate with: `openssl rand -hex 50` (avoid keys with `$` or `&` — they break Docker Compose variable interpolation) |
 | `POSTGRES_PASSWORD` | Password for the PostgreSQL database |
 | `REDIS_PASSWORD` | Password for Redis authentication |
-| `ADMIN_PASSWORD` | Password for the default admin user (created on first boot) |
+| `ADMIN_PASSWORD` | First password of the administrator, good only for setting that account up |
 | `VAPID_PRIVATE_KEY` | Private key for Web Push notifications. Generate with: `pip install py-vapid && vapid --gen` |
 | `VAPID_PUBLIC_KEY` | Public key for Web Push notifications (generated with the private key) |
 
@@ -24,12 +24,17 @@ These must be set before first startup:
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `ADMIN_USERNAME` | `admin` | Username for the default admin account (internal identifier; not shown in the UI) |
-| `ADMIN_EMAIL` | `admin@example.com` | Email for the default admin account — used to log in via the email wizard |
-| `ADMIN_PASSWORD` | — | Password for the default admin account |
+| `ADMIN_EMAIL` | `admin@example.com` | Email of the first administrator, to sign in the first time. You can change it when setting the account up |
+| `ADMIN_PASSWORD` | — | Its password for the first sign-in only |
 
-The admin user is created automatically on first startup if no superuser exists. It lands with `auth_method="password"` so you can log in immediately through the email wizard at `/login` (enter `ADMIN_EMAIL`, then the password) **without needing SMTP configured first** — handy because the OTP path needs working email to deliver codes, but this bootstrap account doesn't.
+The account is created on startup when there is no administrator. The first time you go to
+`/login` with `ADMIN_EMAIL` and `ADMIN_PASSWORD`, Nudge asks for your name, your email and a
+password of your own, and that same account becomes a normal administrator. It needs no SMTP.
 
-The bootstrap is idempotent and only runs while there is no superuser in the database: changing `ADMIN_PASSWORD` later in `.env` and restarting does **not** rotate the existing user's password. After first boot, change it from the Django admin panel (`/admin/`).
+**`ADMIN_PASSWORD` works only for that.** It opens no session, not even in Django Admin, and
+stops working once the account is set up; changing it in `.env` later has no effect. If no
+administrator can sign in, see
+[troubleshooting.md](troubleshooting.md#no-administrator-can-sign-in).
 
 ## Django settings
 
@@ -94,7 +99,7 @@ This applies the rotation policy globally to all containers.
 
 ## Email (SMTP)
 
-The email-OTP login flow ships outbound messages through Django's
+Nudge sends PIN codes, links to choose a password and approvals through Django's
 standard email backends. All settings are env-driven so swapping
 providers requires no code changes.
 
@@ -126,18 +131,34 @@ In tests (`manage.py test`) the backend is forced to `locmem`
 regardless of the env value so test code can assert on
 `django.core.mail.outbox`.
 
-## Self-signup
+## Ways to sign in
+
+Each account signs in one way: SSO (an [identity provider](#sign-in-with-an-identity-provider-oidc)),
+a PIN by email or a password. Which ones are on, and who may register, is decided by an
+administrator in **Settings → Ways to sign in**, and applies at once:
+
+| | Sign in | Self-registration | Self-registration and access |
+|---|---|---|---|
+| SSO | ✓ | ✓ (as it comes) | ✓ |
+| PIN by email | ✓ (as it comes) | ✓ | ✓ |
+| Password | ✓ (as it comes) | — | — |
+
+- **Self-registration**: the person registers and waits until an administrator approves them.
+- **Self-registration and access**: the person comes in at once.
+- **Password** accounts are created by an administrator, in **Settings → Manage users**. The person gets an
+  email with a link, valid for 3 days and one use, to choose the password. The same link serves
+  for a forgotten one. It needs `NUDGE_SITE_URL` and working [email](#email-smtp).
+- Turning a way off stops new sign-ins; open sessions go on. Deactivating an account ends its
+  sessions.
+- Nudge refuses a change that would leave no administrator able to sign in.
+
+Registering by email needs working SMTP too. These variables limit which addresses may do it:
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `ALLOW_SELF_SIGNUP` | `False` | When `True`, an unknown email on `POST /api/auth/login/start/` creates a new `is_active=False` user with `auth_method='otp'` and triggers a welcome email containing the OTP. When `False`, unknown emails return `404 user_not_found` — only admin-created accounts can log in. |
 | `BLOCK_DISPOSABLE_EMAIL` | `True` in production (`DJANGO_DEBUG=False`), `False` in development | Reject self-signup attempts from disposable / throwaway mailbox providers (yopmail, mailinator, guerrillamail, 10minutemail, …). The blocklist is bundled at `backend/apps/users/disposable_email_domains.txt` plus the hand-curated `disposable_email_domains.local.txt` alongside it (see below). Only applies to **new** signups — existing users with such an email keep their account. The frontend wizard surfaces the rejection as a localised "use a permanent email address" error. |
 | `DISPOSABLE_EMAIL_EXTRA_DOMAINS` | _empty_ | Comma-separated list of additional domains to block on top of the bundled file. Useful for blocking providers spotted in the wild without forking the bundled list. Example: `throwaway.example,burner.test`. |
 | `DISPOSABLE_EMAIL_ALLOW_DOMAINS` | _empty_ | Comma-separated list of domains to remove from the effective blocklist. Useful when a bundled entry is too aggressive for your deployment. Example: `mailinator.com`. |
-
-Leave `ALLOW_SELF_SIGNUP` at the default (`False`) until ready to open
-registration. The admin can flip it on temporarily (e.g. during an
-onboarding window) and back off later without restarting any data.
 
 The bundled disposable list is a mirror of the excellent
 community-maintained
@@ -162,11 +183,27 @@ original curated list that upstream lacks. Add to it whenever you want a
 domain blocked for **every** deployment; use the env vars above when the
 change is specific to **one** deployment.
 
+## Sign in with an identity provider (OIDC)
+
+Adds a "Sign in with …" button to the login screen. The step-by-step guide for a
+Synology NAS is [nas-login.md](nas-login.md).
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `OIDC_DISCOVERY_URL` | _empty_ | The provider's discovery document, over `https`. On Synology: `https://<nas>/webman/sso/.well-known/openid-configuration` |
+| `OIDC_CLIENT_ID` | _empty_ | Application ID given by the provider |
+| `OIDC_CLIENT_SECRET` | _empty_ | Application secret given by the provider |
+| `OIDC_PROVIDER_NAME` | `Synology` | The name on the button |
+
+The button appears when the first three are set and SSO is on in
+[Ways to sign in](#ways-to-sign-in), as it is to begin with. `NUDGE_SITE_URL` is then required:
+the redirect URI to register is `<NUDGE_SITE_URL>/api/auth/oidc/callback/`.
+
 ## Branding
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `NUDGE_SITE_URL` | _empty_ | Public URL of this Nudge instance, e.g. `https://nudge.example.com`. Used in the outbound email footer (rendered as "Nudge · `<host>`" with `<host>` linking to this URL). Leave empty to show just "Nudge" with no link. No trailing slash. |
+| `NUDGE_SITE_URL` | _empty_ | Public URL of this Nudge instance, e.g. `https://nudge.example.com`. The links of the emails start with it, so **accounts with a password need it**: without it they cannot be created or sent a link. So does the redirect URI of an identity provider. It is also the link in the footer of the emails. No trailing slash. |
 
 ## Web Push (VAPID)
 

@@ -57,7 +57,7 @@ class SeedView(APIView):
         if not seed_allowed():
             return Response(status=403)
         try:
-            call_command("seed")
+            call_command("seed", setup_pending=request.data.get("setup_pending") is True)
         except CommandError:
             return Response(status=409)  # It looks like a real database.
         return Response(status=204)

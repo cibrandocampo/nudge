@@ -1,0 +1,1 @@
+{% if activation %}Tu cuenta de Nudge está lista{% else %}Una contraseña nueva para Nudge{% endif %}

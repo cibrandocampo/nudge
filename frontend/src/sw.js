@@ -11,7 +11,7 @@ import {
   markFromCache,
   offlineFallbackMarkerPlugin,
 } from './swCacheFallback'
-import { notificationTargetUrl } from './swRouting'
+import { isCacheableApiRequest, notificationTargetUrl } from './swRouting'
 
 // Remove caches from older Workbox versions that are no longer needed.
 cleanupOutdatedCaches()
@@ -67,7 +67,7 @@ self.addEventListener('message', (event) => {
 })
 
 registerRoute(
-  ({ url, request }) => url.pathname.startsWith('/api/') && request.method === 'GET',
+  isCacheableApiRequest,
   new NetworkFirst({
     cacheName: API_CACHE,
     networkTimeoutSeconds: 4,
@@ -168,6 +168,7 @@ const TYPE_ICONS = {
   routine_shared: 'users',
   stock_shared: 'package',
   contact_added: 'user-plus',
+  signup_request: 'user-plus',
   regulatory_digest: 'alert-triangle',
 }
 

@@ -41,6 +41,21 @@ class MiddlewareTest(APITestCase):
         self.assertEqual(response.status_code, 201)
         self.assertEqual(IdempotencyRecord.objects.count(), 0)
 
+    # ── An answer that opens a session ───────────────────────────────────────
+    def test_an_answer_that_opens_a_session_is_not_stored(self):
+        # A browser with a Django Admin session: the middleware knows the user.
+        User.objects.filter(pk=self.user.pk).update(auth_method="password")
+        self.client.force_login(self.user)
+        response = self.client.post(
+            "/api/auth/login/verify/",
+            {"email": "alice@example.com", "password": "pw"},
+            format="json",
+            HTTP_IDEMPOTENCY_KEY="sign-in",
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertIn("nudge_refresh", response.cookies)
+        self.assertFalse(IdempotencyRecord.objects.exists())
+
     # ── First request + replay (same body) ───────────────────────────────────
     def test_first_request_creates_record_and_replay_returns_cached(self):
         payload = {"name": "Replay", "interval_hours": 12, "is_active": True}

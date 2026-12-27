@@ -1,0 +1,113 @@
+.page,
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+/* Focused by script after a request goes away; it is not a control. */
+.title:focus {
+  outline: none;
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin: 0.25rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.request {
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.who {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+  /* A long email breaks instead of running off the card. */
+  overflow-wrap: anywhere;
+}
+
+.name {
+  margin: 0;
+  color: var(--c-text);
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+
+.accounts {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.accounts > li + li {
+  border-top: 1px solid var(--c-border-inner);
+}
+
+.account {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.75rem 1rem;
+  color: var(--c-text-2);
+  text-decoration: none;
+}
+
+.account:hover {
+  background: color-mix(in srgb, var(--c-primary) 6%, transparent);
+}
+
+.account:focus-visible {
+  outline: 2px solid var(--c-primary);
+  outline-offset: -2px; /* the card cuts what sticks out */
+}
+
+.state {
+  color: var(--c-warning-text);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+
+.toggleRow {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+/* Side by side; stacked when large text leaves no room. */
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.actions > button {
+  flex: 1 1 8rem;
+}
+
+.heading {
+  margin: 0;
+}

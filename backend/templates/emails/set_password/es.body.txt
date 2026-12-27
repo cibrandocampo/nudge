@@ -1,0 +1,10 @@
+{% if first_name %}Hola {{ first_name|safe }},{% else %}Hola,{% endif %}
+
+{% if activation %}Un administrador ha preparado tu cuenta de Nudge. Elige una contraseña para empezar a usarla.{% else %}Un administrador te ha enviado este enlace para que elijas una contraseña nueva. La que tienes sigue funcionando hasta entonces.{% endif %}
+
+Elegir contraseña: {{ link|safe }}
+
+El enlace sirve una sola vez y caduca en 3 días. Si no esperabas este correo, ignóralo.
+
+Recibe un saludo,
+el equipo de Nudge

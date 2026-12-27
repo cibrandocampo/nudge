@@ -265,9 +265,9 @@ describe('LoginPage — wizard (T196)', () => {
 
   // ── Email-step copy reflects ALLOW_SELF_SIGNUP ──────────────────────────
 
-  it('Shows "Sign in or create an account" when self-signup is enabled', () => {
+  it('Shows "Sign in or register" when self-signup is enabled', () => {
     renderWithProviders(<LoginPage />, { auth: { user: null, allowSelfSignup: true } })
-    expect(screen.getByRole('heading', { level: 1, name: 'Sign in or create an account' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: 'Sign in or register' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Sign in' })).not.toBeInTheDocument()
   })
 
@@ -275,7 +275,7 @@ describe('LoginPage — wizard (T196)', () => {
     renderWithProviders(<LoginPage />, { auth: { user: null, allowSelfSignup: false } })
     // The first screen has its h1 (#169).
     expect(screen.getByRole('heading', { level: 1, name: 'Sign in' })).toBeInTheDocument()
-    expect(screen.queryByText('Sign in or create an account')).not.toBeInTheDocument()
+    expect(screen.queryByText('Sign in or register')).not.toBeInTheDocument()
   })
 
   it('shows no title until the auth config has loaded, yet keeps a hidden h1', () => {
@@ -284,7 +284,7 @@ describe('LoginPage — wizard (T196)', () => {
     // h1 for assistive tech (#169), hidden from sight.
     const heading = screen.getByRole('heading', { level: 1, name: 'Sign in' })
     expect(heading.className).toMatch(/srOnly/)
-    expect(screen.queryByText('Sign in or create an account')).not.toBeInTheDocument()
+    expect(screen.queryByText('Sign in or register')).not.toBeInTheDocument()
     // The form is still usable while loading — the email input is mounted.
     expect(screen.getByPlaceholderText('Email')).toBeInTheDocument()
   })
@@ -421,10 +421,4 @@ describe('LoginPage — wizard (T196)', () => {
     expect(screen.queryByText('Home')).not.toBeInTheDocument()
     expect(screen.getByPlaceholderText('First name')).toBeInTheDocument()
   })
-
-  // Note: handleResend (lines 134–145 in LoginPage.jsx) stays uncovered
-  // on purpose — exercising it requires the 30-second cooldown to expire
-  // and the userEvent + fake-timers + waitFor combination fights itself
-  // in subtle ways for ~12 lines of trivial JSX-equivalent logic. The
-  // Codecov patch gate still passes at >95 %.
 })

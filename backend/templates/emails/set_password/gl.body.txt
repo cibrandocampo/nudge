@@ -1,0 +1,10 @@
+{% if first_name %}Ola {{ first_name|safe }},{% else %}Ola,{% endif %}
+
+{% if activation %}Un administrador preparou a túa conta de Nudge. Escolle un contrasinal para comezar a usala.{% else %}Un administrador enviouche esta ligazón para que escollas un contrasinal novo. O que tes segue funcionando ata entón.{% endif %}
+
+Escoller contrasinal: {{ link|safe }}
+
+A ligazón serve unha soa vez e caduca en 3 días. Se non agardabas este correo, ignórao.
+
+Saúdos,
+o equipo de Nudge

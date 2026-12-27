@@ -92,11 +92,26 @@ docker compose restart backend
 3. Check Celery logs for push-related errors.
 4. Ensure the domain matches the one used when generating VAPID keys.
 
-### User cannot log in
+### Somebody cannot sign in
 
-1. Check that the user exists in Django Admin: `https://nudge.naseira.es/admin/`
-2. Reset password from Django Admin if needed.
-3. Check backend logs for auth errors.
+1. Open the account in **Settings → Manage users**: it says how they sign in, and whether they
+   have not finished registering, wait for approval or are deactivated.
+2. A forgotten password: **Send link to choose a password**, on that same page.
+3. Their way to sign in may be off: **Settings → Ways to sign in**.
+4. Check the backend logs, and [nas-login.md](nas-login.md#if-something-fails) for SSO.
+
+### No administrator can sign in
+
+For example, all of them use the NAS and it is down. On the server, with the email of an
+administrator:
+
+```bash
+docker compose exec backend python manage.py restore_access admin@example.com
+```
+
+It turns signing in with a password on, makes that account a password one and prints a link
+(`/activate#…`): open it on the address of your Nudge within 3 days and choose a password.
+If the account was already set up, `ADMIN_PASSWORD` is of no use here.
 
 ---
 

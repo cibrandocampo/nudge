@@ -55,6 +55,32 @@ services:
     networks:
       - nudge_net
 
+  # A fake NAS to sign in with (dev/oidc_provider/server.py). The browser uses the
+  # host port, the backend the service name.
+  oidc:
+    build:
+      context: ..
+      dockerfile: dev/Dockerfile.backend
+    entrypoint: ["python", "-u", "/oidc/server.py"]
+    environment:
+      OIDC_CLIENT_ID: "nudge-dev"
+      OIDC_CLIENT_SECRET: "nudge-dev-secret"
+      PUBLIC_URL: "http://localhost:19000"
+      INTERNAL_URL: "http://oidc:9000"
+      REDIRECT_URIS: "http://localhost:15173/api/auth/oidc/callback/"
+    volumes:
+      - ./oidc_provider:/oidc:ro
+    ports:
+      - "127.0.0.1:19000:9000"
+    networks:
+      - nudge_net
+    init: true
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:9000/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
   backend:
     build:
       context: ..
@@ -83,10 +109,13 @@ services:
       EMAIL_HOST_USER: "${EMAIL_HOST_USER:-}"
       EMAIL_HOST_PASSWORD: "${EMAIL_HOST_PASSWORD:-}"
       DEFAULT_FROM_EMAIL: "${DEFAULT_FROM_EMAIL:-Nudge <noreply@nudge.local>}"
-      # Open self-signup by default in dev so the email-wizard registration
-      # path is reachable without extra setup. Override to `False` in `.env`
-      # if you want to test the admin-only login flow locally.
-      ALLOW_SELF_SIGNUP: "${ALLOW_SELF_SIGNUP:-True}"
+      # Fixed, not read from .env: a real NAS set there is for production, and the
+      # E2E suite must never reach it.
+      NUDGE_SITE_URL: "http://localhost:15173"
+      OIDC_DISCOVERY_URL: "http://oidc:9000/.well-known/openid-configuration"
+      OIDC_CLIENT_ID: "nudge-dev"
+      OIDC_CLIENT_SECRET: "nudge-dev-secret"
+      OIDC_PROVIDER_NAME: "Synology"
     volumes:
       - ../backend:/app
     ports:
@@ -108,6 +137,9 @@ services:
     env_file: ../.env
     environment:
       DJANGO_DEBUG: "True"
+      # Signing in belongs to `backend`; the NAS that .env may set is for production.
+      OIDC_DISCOVERY_URL: ""
+      NUDGE_SITE_URL: "http://localhost:15173" # the links of the emails, as in `backend`
       DATABASE_URL: "postgresql://${POSTGRES_USER:-nudge}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-nudge}"
       REDIS_URL: "redis://:${REDIS_PASSWORD}@redis:6379/0"
       # See backend service above — celery is what actually executes
@@ -142,6 +174,8 @@ services:
     env_file: ../.env
     environment:
       DJANGO_DEBUG: "True"
+      # Signing in belongs to `backend`; the NAS that .env may set is for production.
+      OIDC_DISCOVERY_URL: ""
       DATABASE_URL: "postgresql://${POSTGRES_USER:-nudge}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-nudge}"
       REDIS_URL: "redis://:${REDIS_PASSWORD}@redis:6379/0"
     volumes:

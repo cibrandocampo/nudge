@@ -101,18 +101,22 @@ The app answers on the configured port; the Django admin lives at `/admin/`.
 
 ## First login
 
-Go to `/login` and enter `ADMIN_EMAIL` and `ADMIN_PASSWORD`. The bootstrap admin
-is created with `auth_method="password"`, so it works immediately — no SMTP
-required to get in.
+Go to `/login` and enter `ADMIN_EMAIL` and `ADMIN_PASSWORD`. Nudge asks for your name, your
+email and a password of your own, and that account becomes a normal administrator. No SMTP is
+needed to get in. **The password of `.env` works only this once.**
 
-That bootstrap runs only while no superuser exists: changing `ADMIN_PASSWORD` in
-`.env` later does **not** rotate the password. Change it from `/admin/` instead.
+To let other people in, open **Settings** as the administrator:
 
-To let other people register themselves you need `ALLOW_SELF_SIGNUP=True` **and**
-working SMTP, because that path delivers a one-time code by email. Both are
-covered in [configuration.md](configuration.md#self-signup) and
-[configuration.md](configuration.md#email-smtp); the login flow itself is
-described in [ARCHITECTURE.md](ARCHITECTURE.md#authentication).
+- **Manage users** creates an account, with a PIN by email or a password.
+- **Ways to sign in** decides whether people may register themselves, and whether you
+  approve each one.
+
+Everything here that goes by email (PINs, links to choose a password, approvals) needs working
+[email](configuration.md#email-smtp); the links need `NUDGE_SITE_URL` too. See
+[configuration.md](configuration.md#ways-to-sign-in).
+
+Do your users have an account on a Synology NAS? They can sign in with it: see
+[nas-login.md](nas-login.md).
 
 ## Which tag to run
 

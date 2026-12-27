@@ -1,0 +1,11 @@
+{% extends "emails/_layout.html" %}
+
+{% block greeting %}{% if activation %}Tu cuenta de Nudge está lista{% else %}Una contraseña nueva para Nudge{% endif %}{% endblock %}
+
+{% block intro %}{% if activation %}Un administrador ha preparado tu cuenta de Nudge. Elige una contraseña para empezar a usarla.{% else %}Un administrador te ha enviado este enlace para que elijas una contraseña nueva. La que tienes sigue funcionando hasta entonces.{% endif %}{% endblock %}
+
+{% block button %}Elegir contraseña{% endblock %}
+
+{% block expiry %}El enlace sirve una sola vez y caduca en 3 días. Si no esperabas este correo, ignóralo.{% endblock %}
+
+{% block signoff %}Recibe un saludo,<br>el equipo de Nudge{% endblock %}

@@ -2,7 +2,7 @@ import { IsRestoringProvider, QueryClient, QueryClientProvider } from '@tanstack
 import { persistQueryClientSubscribe } from '@tanstack/react-query-persist-client'
 import { renderHook, act, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { enqueue, list } from '../../offline/queue'
 import { persister, queryClient } from '../../query/queryClient'
 import { server } from '../../test/mocks/server'
@@ -330,19 +330,18 @@ describe('AuthContext', () => {
     expect(localStorage.getItem('access_token')).toBeNull()
   })
 
-  it('loginStart rejects with user_not_found on 404', async () => {
-    server.use(http.post(`${BASE}/auth/login/start/`, () => new HttpResponse(null, { status: 404 })))
+  it.each([
+    ['user_not_found', 404],
+    ['disposable_email', 400],
+    ['method_off', 403],
+  ])('loginStart rejects with the reason of the server: %s', async (error, status) => {
+    server.use(http.post(`${BASE}/auth/login/start/`, () => HttpResponse.json({ error }, { status })))
     const { result } = renderHook(() => useAuth(), { wrapper })
     await waitFor(() => expect(result.current.loading).toBe(false))
-
-    await expect(
-      act(async () => {
-        await result.current.loginStart('ghost@y.z')
-      }),
-    ).rejects.toThrow('user_not_found')
+    await expect(result.current.loginStart('x@y.z')).rejects.toMatchObject({ message: error, status })
   })
 
-  it('loginStart rejects with login_start_failed on other non-2xx', async () => {
+  it('loginStart rejects with login_start_failed when it gives none', async () => {
     server.use(http.post(`${BASE}/auth/login/start/`, () => new HttpResponse(null, { status: 429 })))
     const { result } = renderHook(() => useAuth(), { wrapper })
     await waitFor(() => expect(result.current.loading).toBe(false))
@@ -352,42 +351,6 @@ describe('AuthContext', () => {
         await result.current.loginStart('x@y.z')
       }),
     ).rejects.toThrow('login_start_failed')
-  })
-
-  it('loginStart rejects with disposable_email on 400 with that body', async () => {
-    server.use(
-      http.post(`${BASE}/auth/login/start/`, () => HttpResponse.json({ error: 'disposable_email' }, { status: 400 })),
-    )
-    const { result } = renderHook(() => useAuth(), { wrapper })
-    await waitFor(() => expect(result.current.loading).toBe(false))
-
-    await expect(
-      act(async () => {
-        await result.current.loginStart('x@yopmail.com')
-      }),
-    ).rejects.toThrow('disposable_email')
-  })
-
-  it('loginStart rejects with status=400 when 400 carries a different error body', async () => {
-    // Covers the fall-through after the `disposable_email` short-circuit:
-    // a 400 with any other shape gets wrapped as login_start_failed +
-    // status=400 so the caller can branch on the status field.
-    server.use(
-      http.post(`${BASE}/auth/login/start/`, () => HttpResponse.json({ error: 'something_else' }, { status: 400 })),
-    )
-    const { result } = renderHook(() => useAuth(), { wrapper })
-    await waitFor(() => expect(result.current.loading).toBe(false))
-
-    let caught
-    await act(async () => {
-      try {
-        await result.current.loginStart('x@y.z')
-      } catch (e) {
-        caught = e
-      }
-    })
-    expect(caught?.message).toBe('login_start_failed')
-    expect(caught?.status).toBe(400)
   })
 
   // ── loginVerify ─────────────────────────────────────────────────────────
@@ -413,6 +376,29 @@ describe('AuthContext', () => {
     expect(localStorage.getItem('access_token')).toBeNull()
     expect(localStorage.getItem('refresh_token')).toBeNull()
     await waitFor(() => expect(qc.getQueryData(['me'])).toEqual(expect.objectContaining({ email: mockUser.email })))
+  })
+
+  it('linkStart and linkAccount: the account of the cookie, then its session', async () => {
+    noSession()
+    let sent
+    server.use(
+      http.post(`${BASE}/auth/oidc/link/start/`, () => HttpResponse.json({ email: 'x@y.z', method: 'password' })),
+      http.post(`${BASE}/auth/oidc/link/`, async ({ request }) => {
+        sent = await request.json()
+        return HttpResponse.json({ access: 'linked', is_new: false })
+      }),
+    )
+    const { result } = renderHook(() => useAuth(), { wrapper })
+    await waitFor(() => expect(result.current.loading).toBe(false))
+    expect(await result.current.linkStart()).toEqual({ email: 'x@y.z', method: 'password' })
+    await act(() => result.current.linkAccount({ password: 'pw' }))
+    expect(sent).toEqual({ password: 'pw' })
+    expect(getAccessToken()).toBe('linked')
+
+    server.use(
+      http.post(`${BASE}/auth/oidc/link/start/`, () => HttpResponse.json({ error: 'expired' }, { status: 400 })),
+    )
+    await expect(result.current.linkStart()).rejects.toMatchObject({ message: 'expired', status: 400 })
   })
 
   it('loginVerify rejects with login_verify_failed on non-2xx', async () => {
@@ -731,6 +717,20 @@ describe('AuthContext', () => {
       expect(sent).toEqual([])
     })
 
+    it('stops the notifications of whoever was here when someone else signs in, not of the same user', async () => {
+      const { pushManager } = await navigator.serviceWorker.ready
+      const unsubscribe = vi.fn().mockResolvedValue(true)
+      pushManager.getSubscription.mockResolvedValue({ unsubscribe })
+      onTestFinished(() => pushManager.getSubscription.mockResolvedValue(null))
+      const result = await endedSession()
+      await signInAs(result, mockUser)
+      await waitFor(() => expect(localStorage.getItem(ENDED_USER_KEY)).toBeNull())
+      expect(unsubscribe).not.toHaveBeenCalled()
+
+      await signInAs(result, { ...mockUser, id: mockUser.id + 1 }) // over the open session
+      await waitFor(() => expect(unsubscribe).toHaveBeenCalledOnce())
+    })
+
     it('drops them too when someone else is found signed in at a start', async () => {
       const sent = received()
       localStorage.setItem(ENDED_USER_KEY, String(mockUser.id + 1))
@@ -837,6 +837,74 @@ describe('AuthContext', () => {
   })
 
   // ── public API shape ────────────────────────────────────────────────────
+
+  it.each([
+    ['setUp', 'setup', { email: 'a@x.com', new_password: 'p' }],
+    ['choosePassword', 'password-link', { uid: '3', token: 't', password: 'p' }],
+  ])('%s signs in with what the server answers', async (method, path, payload) => {
+    noSession()
+    let body
+    server.use(
+      http.post(`${BASE}/auth/${path}/`, async ({ request }) => {
+        body = await request.json()
+        return HttpResponse.json({ access: 'fresh', is_new: true })
+      }),
+    )
+    const { result } = renderHook(() => useAuth(), { wrapper })
+    await waitFor(() => expect(result.current.loading).toBe(false))
+    await act(async () => expect(await result.current[method](payload)).toEqual({ is_new: true }))
+    expect(body).toEqual(payload)
+    expect(getAccessToken()).toBe('fresh')
+    expect(result.current.user).not.toBeNull()
+  })
+
+  it('a refusal carries the code, the reason and the status', async () => {
+    noSession()
+    server.use(
+      http.post(`${BASE}/auth/password-link/`, () =>
+        HttpResponse.json({ error: 'weak_password', detail: 'Too common.' }, { status: 400 }),
+      ),
+    )
+    const { result } = renderHook(() => useAuth(), { wrapper })
+    await waitFor(() => expect(result.current.loading).toBe(false))
+    await expect(result.current.choosePassword({})).rejects.toMatchObject({
+      message: 'weak_password',
+      detail: 'Too common.',
+      status: 400,
+    })
+  })
+
+  it('signing in where somebody else was does not send their queued writes', async () => {
+    const sent = vi.fn()
+    server.use(
+      http.post(`${BASE}/auth/password-link/`, () => HttpResponse.json({ access: 'fresh', is_new: false })),
+      http.post(`${BASE}/routines/5/log/`, () => {
+        sent()
+        return HttpResponse.json({}, { status: 201 })
+      }),
+    )
+    const { result } = renderHook(() => useAuth(), { wrapper })
+    await waitFor(() => expect(result.current.user).not.toBeNull())
+    await enqueue(queueEntry('previous'))
+    server.use(http.get(`${BASE}/auth/me/`, () => HttpResponse.json({ id: 77, username: 'other' })))
+    await act(() => result.current.choosePassword({ uid: '77', token: 't', password: 'p' }))
+    await waitFor(async () => expect(await list()).toEqual([]))
+    expect(result.current.user.id).toBe(77)
+    expect(sent).not.toHaveBeenCalled()
+    await waitFor(() => expect(localStorage.getItem(ENDED_USER_KEY)).toBeNull())
+  })
+
+  it('knows whether there is an email form, and offers it when the server fails to say', async () => {
+    server.use(http.get(`${BASE}/auth/config/`, () => HttpResponse.json({ email_form: false, sso_name: 'NAS' })))
+    const first = renderHook(() => useAuth(), { wrapper })
+    expect(first.result.current.emailForm).toBeNull()
+    await waitFor(() => expect(first.result.current.emailForm).toBe(false))
+    first.unmount()
+    qc.clear()
+    server.use(http.get(`${BASE}/auth/config/`, () => HttpResponse.error()))
+    const second = renderHook(() => useAuth(), { wrapper })
+    await waitFor(() => expect(second.result.current.emailForm).toBe(true))
+  })
 
   it('useAuth exposes the new context shape', async () => {
     noSession()

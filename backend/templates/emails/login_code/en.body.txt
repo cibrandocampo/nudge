@@ -1,4 +1,4 @@
-{% if first_name %}Hi {{ first_name }},{% else %}Hi,{% endif %}
+{% if first_name %}Hi {{ first_name|safe }},{% else %}Hi,{% endif %}
 
 Your Nudge sign-in code is:
 

@@ -2,20 +2,24 @@ import os
 
 from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand
+from django.db.models import Q
 
 
 class Command(BaseCommand):
-    help = "Creates a default superuser if none exists. Reads credentials from env vars."
+    help = (
+        "Creates the first administrator from ADMIN_EMAIL and ADMIN_PASSWORD if there is none. "
+        "That password only serves to set the account up, on the first sign-in."
+    )
 
     def handle(self, *args, **kwargs):
         User = get_user_model()
 
-        if User.objects.filter(is_superuser=True).exists():
+        if User.objects.filter(Q(is_superuser=True) | Q(is_staff=True)).exists():
             self.stdout.write("Superuser already exists — skipping.")
             return
 
         username = os.environ.get("ADMIN_USERNAME", "admin")
-        email = os.environ.get("ADMIN_EMAIL", "")
+        email = os.environ.get("ADMIN_EMAIL", "").lower()
         password = os.environ.get("ADMIN_PASSWORD")
 
         if not password:
@@ -34,5 +38,6 @@ class Command(BaseCommand):
             email=email,
             password=password,
             auth_method="password",
+            setup_pending=True,
         )
         self.stdout.write(self.style.SUCCESS(f'Superuser "{username}" created.'))

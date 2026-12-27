@@ -60,15 +60,18 @@ The admin auto-detects language from the browser's `Accept-Language` header.
 
 ## Registering models
 
-Pattern used in `apps/users/admin.py`:
+See `apps/users/admin.py`. What decides how an account signs in (email, method, password, active, roles)
+is read-only there, and accounts are not created or deleted: that is done in the app's Settings, where
+`apps/users/accounts.py` applies the rules. `readonly_fields` is what protects them: a new field that
+decides access goes there too. `fieldsets` is explicit and does not add to `BaseUserAdmin.fieldsets`, which
+would bring back groups and permissions as editable:
 
 ```python
 @admin.register(User)
 class UserAdmin(BaseUserAdmin):
-    fieldsets = BaseUserAdmin.fieldsets + (
-        ("Nudge settings", {"fields": ("timezone", "daily_notification_time", "language")}),
+    readonly_fields = ("password", "email", "auth_method", "is_active", "is_staff", "is_superuser")
+    fieldsets = (
+        ("Access (changed in Nudge's Settings)", {"fields": ("email", "auth_method", ...)}),
+        ("Nudge settings", {"fields": ("timezone", "language", ...)}),
     )
-    list_display = ["username", "email", "timezone", "is_staff", "is_active"]
-    list_filter = ["is_staff", "is_active", "timezone"]
-    search_fields = ["username", "email"]
 ```

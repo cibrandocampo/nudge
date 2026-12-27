@@ -84,7 +84,7 @@ To test that endpoints respond correctly from the host:
 ```bash
 curl -s -o /dev/null -w "%{http_code}" http://localhost:8000/api/health/        # 200
 curl -s -o /dev/null -w "%{http_code}" http://localhost:8000/api/routines/       # 401
-curl -s -o /dev/null -w "%{http_code}" http://localhost:8000/api/auth/token/     # 405 (GET on POST-only)
+curl -s -o /dev/null -w "%{http_code}" http://localhost:8000/api/auth/refresh/   # 405 (GET on POST-only)
 ```
 
 ## Service Worker in dev
