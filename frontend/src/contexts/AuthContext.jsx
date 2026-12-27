@@ -21,7 +21,7 @@ import { clear as clearQueue, list as listQueue } from '../offline/queue'
 import { forceSync } from '../offline/sync'
 import { persister } from '../query/queryClient'
 import { clearApiCache } from '../swCacheFallback'
-import { unsubscribeFromPush } from '../utils/push'
+import { forgetPushSubscription, unsubscribeFromPush } from '../utils/push'
 import { forgetSsoTrip, readSsoResult } from '../utils/sso'
 
 export const AuthContext = createContext(null)
@@ -225,13 +225,16 @@ export function AuthProvider({ children }) {
 
   // The first user known after the server ended a session, by signing in or at
   // a start: the queued writes go out if they are theirs and are dropped if
-  // not. Until then the queue sends nothing (offline/sync.js).
+  // not, and the push subscription too. Until then the queue sends nothing (offline/sync.js).
   const userId = session === 'active' ? user?.id : undefined
   useEffect(() => {
     const endedUser = localStorage.getItem(ENDED_USER_KEY)
     if (userId === undefined || !endedUser) return
     const claimQueue = async () => {
-      if (endedUser !== String(userId)) await clearQueue()
+      if (endedUser !== String(userId)) {
+        forgetPushSubscription().catch(() => {}) // not awaited: the service worker may take its time
+        await clearQueue()
+      }
       localStorage.removeItem(ENDED_USER_KEY)
       await forceSync()
     }

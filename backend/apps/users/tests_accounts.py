@@ -519,6 +519,11 @@ class SetupTest(APITestCase):
         self.assertTrue(self.admin.is_staff and self.admin.is_superuser and not self.admin.setup_pending)
         self.assertEqual(self.verify("uxia@example.com", "a-Long-one-91").status_code, 200)
 
+    def test_it_goes_on_in_the_language_of_the_browser(self):
+        self.client.credentials(HTTP_ACCEPT_LANGUAGE="es-ES,es;q=0.9")
+        self.assertEqual(self.set_up().status_code, 200)
+        self.assertEqual(self.admin.language, "es")
+
     def test_the_password_of_the_env_dies(self):
         self.set_up(new_email="admin@example.com")
         self.ensure_admin()  # the next start of the server
@@ -553,8 +558,10 @@ class SetupTest(APITestCase):
             self.assertEqual(self.set_up().status_code, 429)
 
     def test_two_setups_at_once(self):
-        self.assertIsNotNone(accounts.complete_setup(self.admin.pk, "a@x.com", "1", first_name="A", last_name="A"))
-        self.assertIsNone(accounts.complete_setup(self.admin.pk, "b@x.com", "2", first_name="B", last_name="B"))
+        self.assertIsNotNone(
+            accounts.complete_setup(self.admin.pk, "a@x.com", "1", "en", first_name="A", last_name="A")
+        )
+        self.assertIsNone(accounts.complete_setup(self.admin.pk, "b@x.com", "2", "en", first_name="B", last_name="B"))
         self.assertEqual(User.objects.get().email, "a@x.com")
 
     def test_refusals(self):

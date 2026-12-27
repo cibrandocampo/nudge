@@ -2,7 +2,7 @@ import { IsRestoringProvider, QueryClient, QueryClientProvider } from '@tanstack
 import { persistQueryClientSubscribe } from '@tanstack/react-query-persist-client'
 import { renderHook, act, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { enqueue, list } from '../../offline/queue'
 import { persister, queryClient } from '../../query/queryClient'
 import { server } from '../../test/mocks/server'
@@ -692,6 +692,20 @@ describe('AuthContext', () => {
       await waitFor(() => expect(localStorage.getItem(ENDED_USER_KEY)).toBeNull())
       expect(await list()).toEqual([])
       expect(sent).toEqual([])
+    })
+
+    it('stops the notifications of whoever was here when someone else signs in, not of the same user', async () => {
+      const { pushManager } = await navigator.serviceWorker.ready
+      const unsubscribe = vi.fn().mockResolvedValue(true)
+      pushManager.getSubscription.mockResolvedValue({ unsubscribe })
+      onTestFinished(() => pushManager.getSubscription.mockResolvedValue(null))
+      const result = await endedSession()
+      await signInAs(result, mockUser)
+      await waitFor(() => expect(localStorage.getItem(ENDED_USER_KEY)).toBeNull())
+      expect(unsubscribe).not.toHaveBeenCalled()
+
+      await signInAs(result, { ...mockUser, id: mockUser.id + 1 }) // over the open session
+      await waitFor(() => expect(unsubscribe).toHaveBeenCalledOnce())
     })
 
     it('drops them too when someone else is found signed in at a start', async () => {

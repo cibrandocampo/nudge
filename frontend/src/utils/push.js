@@ -40,6 +40,17 @@ export async function unsubscribeFromPush() {
   await subscription.unsubscribe()
 }
 
+/**
+ * Stop the notifications of whoever used this browser before. Without telling the
+ * backend, which only takes it from its owner: it drops the subscription when the
+ * next push to it is refused.
+ */
+export async function forgetPushSubscription() {
+  const registration = await navigator.serviceWorker.ready
+  const subscription = await registration.pushManager.getSubscription()
+  await subscription?.unsubscribe()
+}
+
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 function urlBase64ToUint8Array(base64String) {

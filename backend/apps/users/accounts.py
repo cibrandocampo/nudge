@@ -325,7 +325,7 @@ def restore_administrator(email: str) -> User:
 # ── The first administrator ───────────────────────────────────────────────────
 
 
-def complete_setup(pk: int, email: str, password: str, **names) -> User | None:
+def complete_setup(pk: int, email: str, password: str, lang: str, **names) -> User | None:
     """Turn the account made from `.env` into a normal administrator. None if that
     is done already. Raises `EmailTaken`."""
     with transaction.atomic():
@@ -337,6 +337,7 @@ def complete_setup(pk: int, email: str, password: str, **names) -> User | None:
         if User.objects.filter(email__iexact=email).exclude(pk=pk).exists():
             raise EmailTaken
         user.email, user.first_name, user.last_name = email, names["first_name"], names["last_name"]
+        user.language = lang
         user.set_password(password)
         user.setup_pending = False
         try:

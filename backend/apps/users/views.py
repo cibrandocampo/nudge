@@ -229,6 +229,7 @@ def setup(request):
             user.pk,
             data["new_email"],
             data["new_password"],
+            resolve_lang(request),
             first_name=data["first_name"],
             last_name=data["last_name"],
         )
