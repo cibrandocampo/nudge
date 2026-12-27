@@ -442,10 +442,11 @@ them.
   (T229 lost and recovered them this way).
 
 ## Current context
-- **One sign-in method per account** (`docs/plans/sign-in-and-accounts.md`, T289–T299, branch
-  `feat/nas-login-oidc`, PR #287, a draft). It replaces `nas-login-oidc.md` (T280–T288). Existing accounts keep
+- **One sign-in method per account** (`docs/plans/sign-in-and-accounts.md`, T289–T299, merged
+  2026-12-27 in #287, for v2.15.0). It replaces `nas-login-oidc.md` (T280–T288). Existing accounts keep
   their method; the person moves to SSO by pressing its button and proving the account with its password or a PIN
-  (decided 2026-12-27; the emails must match). For v2.15.0: `ALLOW_SELF_SIGNUP` is no longer read. Phone checks in `docs/tasks/PHONE_QA_PENDING.md`. Later, its own plan: `oidc_core` as a package
+  (decided 2026-12-27; the emails must match). iPhone checks pending in
+  `docs/tasks/PHONE_QA_PENDING.md`. Later, its own plan: `oidc_core` as a package
   shared with the FastAPI template.
 - **Master plan `docs/plans/template-alignment-and-release.md`** (2026-11-28): phases 1–3 merged
   (#155, #162, #174; the differences inventory is `docs/design/template-differences.md`, issues
