@@ -196,6 +196,7 @@ class Command(BaseCommand):
         if admin is None:
             return
         admin.setup_pending, admin.is_active, admin.auth_method = setup_pending, True, User.PASSWORD
+        admin.language = "en"  # the specs read the screen in English
         if os.environ.get("ADMIN_EMAIL") and os.environ.get("ADMIN_PASSWORD"):
             admin.email = os.environ["ADMIN_EMAIL"].lower()
             if not admin.check_password(os.environ["ADMIN_PASSWORD"]):

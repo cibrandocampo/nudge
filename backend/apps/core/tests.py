@@ -276,14 +276,14 @@ class SeedCommandTest(TestCase):
 
     def test_creates_expected_fixture(self):
         # An unrelated superuser must survive the wipe; non-superusers must not.
-        admin = User.objects.create_superuser("admin", "admin@example.com", "pw", setup_pending=True)
+        admin = User.objects.create_superuser("admin", "admin@example.com", "pw", setup_pending=True, language="es")
         second = User.objects.create_superuser("second", "second@example.com", "pw")  # made by a spec
         doomed = User.objects.create_user(username="doomed", password="pw", email="doomed@example.com")
 
         call_command("seed")
 
         admin.refresh_from_db()
-        self.assertEqual((admin.setup_pending, admin.auth_method), (False, "password"))
+        self.assertEqual((admin.setup_pending, admin.auth_method, admin.language), (False, "password", "en"))
         self.assertFalse(User.objects.filter(pk=second.pk).exists())
         self.assertFalse(User.objects.filter(pk=doomed.pk).exists())
 
