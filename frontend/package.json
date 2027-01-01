@@ -20,9 +20,9 @@
     "generate-icons": "pwa-assets-generator"
   },
   "dependencies": {
-    "@tanstack/query-async-storage-persister": "~5.108",
-    "@tanstack/react-query": "~5.108",
-    "@tanstack/react-query-persist-client": "~5.108",
+    "@tanstack/query-async-storage-persister": "~5.109",
+    "@tanstack/react-query": "~5.109",
+    "@tanstack/react-query-persist-client": "~5.109",
     "i18next": "~27.2",
     "i18next-browser-languagedetector": "~8.3",
     "idb-keyval": "~6.3",
